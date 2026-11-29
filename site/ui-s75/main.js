@@ -17,6 +17,7 @@ let root = null;
 export function mount(B) {
   U.B = B;
   U.s = B.s;
+  layout();
   const { set, def } = loadSettings(B.defaults);
   let recent = [];
   try { recent = JSON.parse(store.get("s75-recent") ?? "[]"); } catch { recent = []; }
@@ -168,8 +169,10 @@ function draw() {
 
 function layout() {
   const w = innerWidth, hgt = innerHeight;
+  const was = `${U.layout}${U.land}`;
   U.layout = w >= 1268 && hgt >= 621 ? "desktop" : "phone";
   U.land = U.layout === "phone" && w >= 560 && hgt < 621;
+  if (U.S && was !== `${U.layout}${U.land}`) U.S.zoom = R.loadZoom();
 }
 
 // What the 250 ms tick redraws for: "frame" each tick (Please wait's

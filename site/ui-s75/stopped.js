@@ -41,7 +41,9 @@ function lastScreen(st) {
   const ls = st.lastScreen;
   const size = ls ?? U.B.panel(st.device) ?? { w: 132, h: 176 };
   const maxW = desk ? 330 : Math.min(innerWidth, 480) - 40 - 12;
-  const scale = Math.min(maxW / size.w, (desk ? 440 : g.lh) / size.h);
+  // as tall as the screen at Max, whatever the zoom: the EXIT details over it
+  // are drawn at their full size
+  const scale = Math.min(maxW / size.w, (desk ? 440 : g.lcd.h * g.maxScale) / size.h);
   const w = Math.round(size.w * scale);
   const hh = Math.round(size.h * scale);
   const exit = !!st.exit;

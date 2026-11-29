@@ -16,20 +16,24 @@ const STOPPING_AFTER = 5000;
 
 /* ---------------- zoom (README 6, Zoom) ---------------- */
 
+// Each layout keeps its own zoom: the percentages are device pixels, so a
+// desktop's 175% would be a tiny screen on a phone at 2x, and a browser's
+// device emulation shares the desktop's storage. Desktop keeps the old keys.
+const zoomKey = (k) => (U.layout === "desktop" ? k : `${k}-${U.land ? "land" : "phone"}`);
 export function loadZoom() {
-  const v = Number(store.get("s75-zoom"));
+  const v = Number(store.get(zoomKey("s75-zoom")));
   return v >= 50 ? v : null;
 }
 // the last custom zoom picked, kept while Max is on, so going back to
 // Custom zoom restores it
 function lastCustom() {
-  const v = Number(store.get("s75-zoom-custom"));
+  const v = Number(store.get(zoomKey("s75-zoom-custom")));
   return v >= 50 ? v : null;
 }
 function saveZoom(z) {
   U.S.zoom = z;
-  store.set("s75-zoom", z == null ? "" : String(z));
-  if (z != null) store.set("s75-zoom-custom", String(z));
+  store.set(zoomKey("s75-zoom"), z == null ? "" : String(z));
+  if (z != null) store.set(zoomKey("s75-zoom-custom"), String(z));
   U.invalidate();
 }
 
