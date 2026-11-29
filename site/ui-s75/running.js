@@ -20,9 +20,16 @@ export function loadZoom() {
   const v = Number(store.get("s75-zoom"));
   return v >= 50 ? v : null;
 }
+// the last custom zoom picked, kept while Max is on, so going back to
+// Custom zoom restores it
+function lastCustom() {
+  const v = Number(store.get("s75-zoom-custom"));
+  return v >= 50 ? v : null;
+}
 function saveZoom(z) {
   U.S.zoom = z;
   store.set("s75-zoom", z == null ? "" : String(z));
+  if (z != null) store.set("s75-zoom-custom", String(z));
   U.invalidate();
 }
 
@@ -61,43 +68,64 @@ function sideWordWidth() {
   }
   return w;
 }
+// On desktop the keypad is as wide as the screen (owner), and its keys
+// keep their shape: a key row is that width / 7.6. Below 30px the key
+// labels collide, so a small screen (a small custom zoom, or Max on a
+// window under ~660px tall) gets a keypad wider than itself.
+function tiedKh(g, s) {
+  return Math.max(30, (g.lcd.w * s) / 7.6);
+}
+// the largest scale whose screen, with the keypad that goes with it, fits
+// roomH (everything else in the body's height already taken off)
+function tiedMax(g, roomH, maxS) {
+  const fits = (s) => s * g.lcd.h + 7 * tiedKh(g, s) <= roomH;
+  if (fits(maxS)) return maxS;
+  let lo = 0, hi = maxS;
+  for (let i = 0; i < 40; i++) {
+    const m = (lo + hi) / 2;
+    if (fits(m)) lo = m; else hi = m;
+  }
+  return lo;
+}
+
+// the UI's root is the window rounded down to even pixels (s75.css .s75),
+// so the geometry is too
+const evenDown = (v) => (CSS.supports("width: round(down, 1px, 2px)") ? Math.floor(v / 2) * 2 : v);
+
 export function bodyGeom() {
   const desk = U.layout === "desktop";
   const dpr = devicePixelRatio || 1;
   const lcd = lcdSize();
-  const W = innerWidth, H = innerHeight;
+  const W = evenDown(innerWidth), H = evenDown(innerHeight);
   const g = { desk, dpr, lcd };
   if (desk) {
-    g.kh = Math.max(30, Math.min(42, (H - 120) * 0.05));
     g.tabW = 34;
     g.side = 40;
-    g.bezel = 6;
     g.padTop = 14; g.padBottom = 22; g.padX = 8; g.gap = 10;
     g.shrinkX = g.padX; g.shrinkBottom = g.padBottom;
-    g.availW = W - 2 * (14 + 396) - 2 * 6 - 2 * g.padX - 2 * g.side - 2 * g.bezel;
+    g.availW = W - 2 * (14 + 396) - 2 * 6 - 2 * g.padX - 2 * g.side;
     // the keypad is under the screen: the whole body, its bottom included,
     // fits below the top bar (README 6)
-    g.availH = H - 58 - 14 - g.padTop - g.padBottom - g.gap - (7 * g.kh + 36) - 2 * g.bezel;
+    g.roomH = H - 58 - 14 - g.padTop - g.padBottom - g.gap - 36;
+    g.availH = tiedMax(g, g.roomH, Math.max(0, g.availW / lcd.w)) * lcd.h;
   } else if (U.land) {
     g.kh = Math.max(26, Math.min(56, (H - 46 - 24 - 36) / 7));
     g.tabW = 14;
     g.side = 14;
-    g.bezel = 6;
     g.padTop = 12; g.padBottom = 8; g.padX = 6; g.gap = 12;
     g.shrinkX = g.padX; g.shrinkBottom = g.padBottom;   // as at Max, in landscape
     const padW = g.kh * 7.2;
-    g.availW = W - 2 * g.padX - padW - g.gap - 2 * (g.side + 6) - 2 * g.bezel;
-    g.availH = H - 46 - g.padTop - g.padBottom - 2 * g.bezel;
+    g.availW = W - 2 * g.padX - padW - g.gap - 2 * (g.side + 6);
+    g.availH = H - 46 - g.padTop - g.padBottom;
   } else {
     const bw = Math.min(W, 480);
     g.kh = Math.max(30, Math.min(72, 0.0508 * (H - 12), 0.131 * bw));
     g.tabW = 12;
     g.side = 12;
-    g.bezel = 6;
     g.padTop = 13; g.padBottom = 8; g.padX = 6; g.gap = 8;
     g.shrinkX = 8; g.shrinkBottom = 14;
-    g.availW = bw - 2 * g.padX - 2 * (g.side + 6) - 2 * g.bezel;
-    g.availH = H - 46 - g.padTop - g.padBottom - g.gap - (7 * g.kh + 36) - 2 * g.bezel;
+    g.availW = bw - 2 * g.padX - 2 * (g.side + 6);
+    g.availH = H - 46 - g.padTop - g.padBottom - g.gap - (7 * g.kh + 36);
   }
   // a side key that prints a word ("MP3" on the KE970) widens its columns
   // to the word, as the old page's .tabs-wide did; the LCD pays for it
@@ -128,6 +156,15 @@ export function bodyGeom() {
   g.scale = g.fits ? want / 100 / dpr : g.maxScale;
   g.lw = Math.round(lcd.w * g.scale * 100) / 100;
   g.lh = Math.round(lcd.h * g.scale * 100) / 100;
+  if (desk) {
+    g.kh = tiedKh(g, g.scale);
+    g.padW = g.kh * 7.6;
+    // at Max the body is as tall as the panels (owner, .pbody.fill): when
+    // the width is what limits the screen, the keys take the spare height,
+    // up to 30% taller than their shape; the rest opens above the keypad
+    if (!g.fits) g.kh = Math.min(g.kh * 1.3, Math.max(g.kh, (g.roomH - g.lh) / 7));
+    g.padH = 7 * g.kh + 36;
+  }
   return g;
 }
 
@@ -146,18 +183,25 @@ export function phoneBody({ fullscreen = false } = {}) {
     // the whole window; in landscape the keypad is beside the screen, as on
     // the landscape body, elsewhere under it
     const fs = { ...g };
-    const W = innerWidth, H = innerHeight;
+    const W = evenDown(innerWidth), H = evenDown(innerHeight);
     if (U.land) {
-      fs.availW = W - 2 * g.padX - g.padW - g.gap - 2 * (g.side + 6) - 2 * g.bezel;
-      fs.availH = H - g.padTop - g.padBottom - 2 * g.bezel;
+      fs.availW = W - 2 * g.padX - g.padW - g.gap - 2 * (g.side + 6);
+      fs.availH = H - g.padTop - g.padBottom;
     } else {
-      fs.availW = W - 2 * g.padX - 2 * (g.side + 6) - 2 * g.bezel;
-      fs.availH = H - g.padTop - g.padBottom - g.gap - g.padH - 2 * g.bezel;
+      fs.availW = W - 2 * g.padX - 2 * (g.side + 6);
+      fs.availH = g.desk
+        ? tiedMax(g, H - g.padTop - g.padBottom - g.gap - 36, Math.max(0, fs.availW / g.lcd.w)) * g.lcd.h
+        : H - g.padTop - g.padBottom - g.gap - g.padH;
     }
     const max = Math.min(fs.availW / g.lcd.w, fs.availH / g.lcd.h);
     const scale = g.custom && g.fits && g.scale <= max ? g.scale : max;
     g.lw = g.lcd.w * scale;
     g.lh = g.lcd.h * scale;
+    if (g.desk) {
+      g.kh = tiedKh(g, scale);
+      g.padH = 7 * g.kh + 36;
+      g.padW = g.kh * 7.6;
+    }
   }
   U.phoneDrawn = true;
   const model = B.boardLabel(U.s.ranDevice ?? U.s.currentDevice ?? "").replace(/^\S+\s+/, "");
@@ -170,12 +214,13 @@ export function phoneBody({ fullscreen = false } = {}) {
   const style = {
     "--key-h": g.kh + "px", "--pad-h": g.padH + "px", "--pad-w": g.padW + "px", "--kgap": "6px",
     "--tab-w": g.tabW + "px", "--box-h": g.lh + "px", "--box-w": g.lw + "px", "--side": g.side + "px",
-    "--lw": g.lw + "px", "--lh": g.lh + "px", "--bezel": g.bezel + "px",
+    "--lw": g.lw + "px", "--lh": g.lh + "px",
     "--pb-t": g.padTop + "px", "--pb-x": g.padX + "px", "--pb-b": g.padBottom + "px",
     "--pb-sx": g.shrinkX + "px", "--pb-sb": g.shrinkBottom + "px",
   };
   const shrink = g.custom && g.fits;
-  return h("div", { class: ["pbody", shrink ? "shrink" : "", fullscreen ? "fsbody" : "", sd.l ? "" : "noleft", sd.r ? "" : "noright"],
+  const fill = g.desk && !shrink && !fullscreen;
+  return h("div", { class: ["pbody", shrink ? "shrink" : "", fill ? "fill" : "", fullscreen ? "fsbody" : "", sd.l ? "" : "noleft", sd.r ? "" : "noright"],
     key: "pbody", style, role: "group", "aria-label": "Phone" },
   h("i", { class: "slot", "aria-hidden": "true" }),
   h("div", { class: "srow" },
@@ -681,7 +726,7 @@ function zoomSection({ desk } = {}) {
   const g = bodyGeom();
   const custom = S.zoom != null;
   const noCustom = g.steps.length === 0;
-  const cur = custom ? S.zoom : defaultCustom(g);
+  const cur = custom ? S.zoom : lastCustom() ?? defaultCustom(g);
   return [
     lab("Screen:"),
     row({ kind: "radio", on: !custom || noCustom, label: "Max size possible", value: `${g.maxPct}%`,
@@ -952,7 +997,7 @@ function topBar(width) {
   const n = netState();
   const left = barLeft(n, "topbar");
   const right = (ghost) => ghost ? h("span", { class: "ics" }, statusIcons().children) : statusIcons();
-  return h("div", { class: ["topbar", S.barFree?.topbar ? "zfree" : ""], key: "topbar", style: { width: Math.max(448, width) + "px" } },
+  return h("div", { class: ["topbar", S.barFree?.topbar ? "zfree" : ""], key: "topbar", style: { width: 2 * Math.round(width / 2) + "px" } },
     zones(left, [
       h("i", { class: "sep" }),
       h("b", { class: "rt", "aria-label": `Run time, ${spokenRun(S.run?.secs ?? 0)}` }, runTime()),
@@ -994,7 +1039,7 @@ export function runningView() {
   if (desk) {
     const body = phoneBody();
     const g = bodyGeom();
-    const bodyW = 2 * g.padX + 2 * g.side + 2 * g.bezel + g.lw + 8;
+    const bodyW = 2 * g.padX + 2 * g.side + 2 * 6 + g.lw;
     return h("div", { class: "runv", key: "run" },
       topBar(U.S.deskBodyW ?? bodyW),
       h("div", { class: "panel left", key: "pl" }, runPanel()),

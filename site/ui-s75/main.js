@@ -556,16 +556,20 @@ function listbox({ id, value, options, onPick, label }) {
       if (el.__opened) return;
       el.__opened = true;
       requestAnimationFrame(() => {
-        // no room below in its panel or screen: it opens upwards, or is cut
-        // to the room there is (it scrolls)
+        // the whole list if its panel or screen has the room for it, below
+        // the field or else above it; only when neither side has, the larger
+        // side, cut to its room (the rest scrolls)
         const r = el.getBoundingClientRect();
+        const full = el.scrollHeight + (el.offsetHeight - el.clientHeight);
         const box = (el.parentElement.closest(".sb") ?? document.documentElement).getBoundingClientRect();
-        const below = box.bottom - r.top, above = r.top - 36 - box.top;
-        if (r.bottom > box.bottom + 0.5) {
-          S.ddPlace = above >= r.height || above > below ? { id, up: true, maxH: above < r.height ? Math.floor(above) - 4 : null }
-            : { id, up: false, maxH: Math.floor(below) - 4 };
-          invalidate();
-        } else S.ddPlace = null;
+        const below = box.bottom - r.top - 4, above = r.top - 36 - box.top - 4;
+        const place = full <= below ? null
+          : full <= above || above > below ? { id, up: true, maxH: full <= above ? null : Math.floor(above) }
+          : { id, up: false, maxH: Math.floor(below) };
+        S.ddPlace = place;
+        el.classList.toggle("up", !!place?.up);
+        el.style.maxHeight = place?.maxH ? place.maxH + "px" : "";
+        if (place) invalidate();
         el.focus({ preventScroll: true });
         el.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
       });

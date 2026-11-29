@@ -182,7 +182,10 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   const got = await layout(page);
   const fits = await ev(page, () => {
     const r = document.getElementById("s75").getBoundingClientRect();
-    return document.documentElement.scrollWidth <= innerWidth && r.width === innerWidth && r.height === innerHeight;
+    // the root is the window rounded down to even pixels (s75.css), so its
+    // pixel-font text never lands on half pixels
+    return document.documentElement.scrollWidth <= innerWidth
+      && r.width === innerWidth - (innerWidth % 2) && r.height === innerHeight - (innerHeight % 2);
   });
   ok(`3 layout at ${w}x${h} is ${want}, no page scroll`, got === want && fits, `${got}, fits ${fits}`);
   if (want === "desktop") {
@@ -859,10 +862,11 @@ if (!process.env.SKIP_BOOT) {
     && !!document.querySelector(".deskbody .pbody")));
   const tc = await barCentre(page, ".topbar");
   ok("5 desktop: separator, run time with name and separator centred on the bar", tc && tc.off <= 1, JSON.stringify(tc));
-  ok("5 desktop: the bar is as wide as the body and at least 448px", await ev(page, () => {
+  // the bar is as wide as the body (owner), to the even pixel
+  ok("5 desktop: the bar is as wide as the body, centred over it", await ev(page, () => {
     const t = document.querySelector(".topbar").getBoundingClientRect(), b = document.querySelector(".deskbody .pbody").getBoundingClientRect();
-    return t.width >= 448 && Math.abs((t.left + t.right) / 2 - (b.left + b.right) / 2) <= 1;
-  }));
+    return Math.abs(t.width - b.width) <= 1.5 && Math.abs((t.left + t.right) / 2 - (b.left + b.right) / 2) <= 1;
+  }), JSON.stringify(await ev(page, () => [document.querySelector(".topbar").getBoundingClientRect().width, document.querySelector(".deskbody .pbody").getBoundingClientRect().width])));
 
   // the slow warning, once the clock is no longer banked (the boot covers the
   // banked half): the run panel's title says it while the host keeps the

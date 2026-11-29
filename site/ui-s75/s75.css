@@ -27,7 +27,19 @@ body { background: linear-gradient(#addb39, #adeb42 25%, #c6f76b 45%, #c6f76b 65
   -webkit-tap-highlight-color: transparent;
   user-select: none; -webkit-user-select: none;
 }
+/* Firefox draws text at fractional positions, which smears the pixel fonts.
+   Everything inside is laid out in even pixels (2x fonts, even line heights
+   and box widths), so an even root keeps every centred box, and its text,
+   on whole pixels whatever the window size */
+@supports (width: round(down, 1px, 2px)) {
+  .s75 { inset: 0 auto auto 0; width: round(down, 100%, 2px); height: round(down, 100%, 2px); }
+}
 .s75 * { box-sizing: border-box; }
+/* text worth copying is selectable (owner): paragraphs, info boxes (the
+   phone number), the desktop top bar. Controls, the phone and the bars that
+   act on a tap are not, so a double-click or long press there still acts */
+.s75 :is(p, .ib, .topbar) { user-select: text; -webkit-user-select: text; }
+.s75 :is(button, [role=button], .sk, .tt, .stbar) :is(p, .ib) { user-select: none; -webkit-user-select: none; }
 /* the phone's keys keep the page's own font, not the firmware's (README rule 8) */
 .s75 .keypad, .s75 .aux-keys-left, .s75 .aux-keys-right {
   font-family: system-ui, "Segoe UI", Roboto, sans-serif; font-size: 16px; line-height: normal; font-weight: 400;
@@ -109,12 +121,16 @@ body { background: linear-gradient(#addb39, #adeb42 25%, #c6f76b 45%, #c6f76b 65
 
 /* ---------- info box ---------- */
 .ib { margin: 2px 4px 6px; border: 2px solid var(--olive); background: rgba(255,255,240,.6); }
-.ibr { display: flex; align-items: flex-start; gap: 6px; padding: 1px 3px 0 6px; min-height: 31px; }
+/* a value too wide to sit beside its label takes the next line, right-aligned;
+   only if it is still too wide there does its text break (a long host in
+   the Network row), its picture staying with the first piece */
+.ibr { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 6px; padding: 1px 3px 0 6px; min-height: 31px; }
 .ibr + .ibr { border-top: 1px dotted #7d8a22; }
 .ibl { flex: none; font: 20px/24px "S75 Tiny"; color: #5b5208; padding-top: 6px; }
 .fname { word-break: break-all; }
 .devhead { flex: none; background: #fffff7; padding-bottom: 4px; }
-.ibv { flex: 1; min-width: 0; text-align: right; font: 30px/30px "S75 Medium"; overflow-wrap: anywhere; }
+.ibv { flex: 1 0 auto; max-width: 100%; text-align: right; font: 30px/30px "S75 Medium"; overflow-wrap: anywhere; }
+.ibv .nobr .nw { white-space: normal; }
 .ibv .nw { font: 24px/30px "S75 Small"; }
 .ibv .ki { vertical-align: -3px; margin-right: 4px; }
 .ibv .nobr { white-space: nowrap; }
@@ -172,7 +188,7 @@ body { background: linear-gradient(#addb39, #adeb42 25%, #c6f76b 45%, #c6f76b 65
 .ddf:disabled { background: #d6dbc6; color: #4a4d42; cursor: default; }
 .ddf:disabled .dda { background: #d6dbc6; color: #4a4d42; }
 .ddl { position: absolute; left: 0; right: 0; top: 36px; z-index: 30; background: #fff; border: 2px solid var(--olive);
-  max-height: calc(9 * 34px + 4px); overflow-y: auto; }
+  overflow-y: auto; }
 .ddl.up { top: auto; bottom: 100%; }
 .ddl .opt { display: block; width: 100%; padding: 0 8px; font: 30px/34px "S75 Medium"; white-space: nowrap; text-align: left; }
 .ddl .opt[aria-selected="true"] { background: var(--body); font-weight: 700; }
@@ -240,7 +256,7 @@ body { background: linear-gradient(#addb39, #adeb42 25%, #c6f76b 45%, #c6f76b 65
 .dstrip { text-align: center; font: 30px/32px "S75 Medium"; color: #7b7d7b; min-height: 34px; padding-top: 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .pwd { margin: 0 46px; height: 200px; background: #fffff7; border: 2px solid var(--olive); display: flex; align-items: center; padding-left: 30px; gap: 24px; }
 .pwd img { width: 34px; height: 154px; }
-.pwd b { font: 700 32px/34px "S75 Medium"; color: #313031; }
+.pwd b { font: 700 30px/34px "S75 Medium"; color: #313031; }
 .pwt { background: linear-gradient(#fffbff, #f7f3ef); padding-bottom: 8px; }
 .ptx { margin: 14px 16px 0; font: 30px/32px "S75 Medium"; overflow-wrap: anywhere; }
 .pbar { margin: 12px 16px 4px; height: 30px; background: #fff; }
@@ -313,7 +329,9 @@ body { background: linear-gradient(#addb39, #adeb42 25%, #c6f76b 45%, #c6f76b 65
 .s75 .topbar .rt { text-align: right; }
 
 /* ---------- desktop top bar and panels ---------- */
-.topbar { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); height: 40px; min-width: 448px;
+/* as wide as the phone body (owner), and no narrower than what it never cuts;
+   centred by its margins, not a transform, so its text stays on whole pixels */
+.topbar { position: absolute; top: 14px; left: 0; right: 0; margin: 0 auto; height: 40px; min-width: min-content;
   display: flex; align-items: center; gap: 6px; padding: 0 8px; background: var(--title); border: 2px solid #000; color: #fff; white-space: nowrap; }
 .topbar .num, .topbar .rt { font: 700 30px/30px "S75 Medium"; text-shadow: 2px 2px 0 #1e2400; }
 .topbar .num.dim { opacity: .5; }
@@ -334,8 +352,8 @@ body { background: linear-gradient(#addb39, #adeb42 25%, #c6f76b 45%, #c6f76b 65
   box-shadow: inset 0 2px 0 rgba(255,255,255,.18), inset 0 -3px 0 rgba(0,0,0,.45), inset 2px 0 0 rgba(255,255,255,.07), inset -2px 0 0 rgba(0,0,0,.3), 0 8px 22px rgba(30,50,0,.35); }
 .pbody .slot { position: absolute; top: 4px; left: 50%; margin-left: -30px; width: 60px; height: 5px; border-radius: 3px; background: #111316; }
 /* the row is the screen box's height, whatever the side keys would like */
-.pbody .srow { display: grid; grid-template-columns: var(--side) auto var(--side); grid-template-rows: calc(var(--lh) + 2 * var(--bezel)); column-gap: 6px; align-items: start; }
-.pbody .lcdbox { position: relative; background: #000; padding: var(--bezel); }
+.pbody .srow { display: grid; grid-template-columns: var(--side) auto var(--side); grid-template-rows: var(--lh); column-gap: 6px; align-items: start; }
+.pbody .lcdbox { position: relative; background: #000; }
 .pbody .lcd-wrap { width: var(--lw) !important; height: var(--lh) !important; aspect-ratio: auto !important; max-height: none !important; }
 .pbody #lcd { border-radius: 0 !important; box-shadow: none !important; image-rendering: pixelated; }
 /* the side keys are as tall as the screen box at most: a long column (the
@@ -353,6 +371,8 @@ body { background: linear-gradient(#addb39, #adeb42 25%, #c6f76b 45%, #c6f76b 65
 .lay-phone.land .pbody { max-width: none; flex-direction: row; justify-content: center; align-items: flex-start; gap: 12px; }
 .lay-desk .deskbody { position: absolute; top: 58px; bottom: 14px; left: 416px; right: 416px; display: flex; justify-content: center; align-items: flex-start; }
 .lay-desk .pbody { border-radius: 34px; --gap: 10px; }
+.lay-desk .pbody.fill { align-self: stretch; }
+.lay-desk .pbody.fill .keypad { margin-top: auto; }
 .lay-desk .topbar { top: 14px; }
 .fsview { position: absolute; inset: 0; background: #000; display: flex; justify-content: center; align-items: center; z-index: 30; }
 .fsview .pbody { border-radius: 30px; }
