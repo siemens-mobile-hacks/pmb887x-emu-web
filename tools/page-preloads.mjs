@@ -1,0 +1,36 @@
+// The page's module graph as the list site/index.html's loader preloads
+// (its "modules" comment), so a slow link fetches every module at once
+// instead of one import level per round trip.
+//   node tools/page-preloads.mjs           rewrite the list
+//   node tools/page-preloads.mjs --check   exit 1 when it is stale
+// Roots: app.js and the UI it imports dynamically (ui-s75/main.js).
+import fs from "node:fs";
+import path from "node:path";
+
+const SITE = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "site");
+const ROOTS = ["app.js", "ui-s75/main.js"];
+const IMPORT = /^\s*(?:import|export)\s[^;]*?from\s*["'](\.{1,2}\/[^"']+)["']|^\s*import\s*["'](\.{1,2}\/[^"']+)["']/gm;
+
+const seen = new Set();
+const order = [];
+function walk(rel) {
+  if (seen.has(rel)) return;
+  seen.add(rel);
+  const src = fs.readFileSync(path.join(SITE, rel), "utf8");
+  for (const m of src.matchAll(IMPORT)) walk(path.posix.join(path.posix.dirname(rel), m[1] ?? m[2]));
+  order.push(rel);
+}
+ROOTS.forEach(walk);
+
+const block = order.map((f) => JSON.stringify(f)).join(", ");
+const file = path.join(SITE, "index.html");
+const html = fs.readFileSync(file, "utf8");
+const re = /(const modules = \[\/\* modules: tools\/page-preloads\.mjs \*\/)[^\]]*(\];)/;
+if (!re.test(html)) { console.error("page-preloads: no module list in the loader of site/index.html"); process.exit(2); }
+const next = html.replace(re, `$1 ${block}$2`);
+if (process.argv.includes("--check")) {
+  if (next !== html) { console.error("page-preloads: the module list in site/index.html is stale; run node tools/page-preloads.mjs"); process.exit(1); }
+} else if (next !== html) {
+  fs.writeFileSync(file, next);
+  console.log(`page-preloads: ${order.length} modules`);
+}

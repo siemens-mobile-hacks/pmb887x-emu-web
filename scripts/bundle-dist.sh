@@ -10,6 +10,7 @@
 #   BUNDLE_TESTS=1  ...              + tcgisa/tcgbench test images
 #   BUNDLE_SYMBOLS=1 ...             + qemu-system-arm.js.symbols (profiling)
 #   BUNDLE_OUT=dir GZIP_LEVEL=6 ...  alternate destination / faster gzip
+#   PRERENDER=0 ...                  no prerendered start screen (tools/prerender.mjs)
 #
 # dist/manifest.sha256 covers every shipped file (sidecars included):
 # `cd dist && sha256sum -c manifest.sha256` verifies a copy or a deploy.
@@ -48,6 +49,8 @@ engines="dist"
 for f in $page $images; do
   [ -f "$SITE/$f" ] || fail "site/$f missing"
 done
+# index.html's modulepreload list must name the page's modules as they are
+node "$WEB_DIR/tools/page-preloads.mjs" --check || fail "run node tools/page-preloads.mjs"
 [ -f "$SITE/ui-s75/main.js" ] || fail "site/ui-s75/main.js missing"
 # a page file added to site/ but not to the lists above would only be
 # missed in production
@@ -106,6 +109,16 @@ if [ "${BUNDLE_SYMBOLS:-0}" = 1 ]; then
     f="$SITE/$d/qemu-system-arm.js.symbols"
     if [ -f "$f" ]; then cp "$f" "$OUT/$d/"; fi
   done
+fi
+
+# -------------------------------------------------------------- prerender --
+
+# The start screen in index.html, shown before the scripts are in on a slow
+# link (tools/prerender.mjs: playwright-core and its chromium, as the other
+# tools). PRERENDER=0 ships the page without it.
+if [ "${PRERENDER:-1}" = 1 ]; then
+  (cd "$WEB_DIR/tools" && node prerender.mjs "$OUT") ||
+    fail "prerender failed (tools/prerender.mjs; PRERENDER=0 bundles without the prerendered start screen)"
 fi
 
 # ------------------------------------------------------------ gz sidecars --

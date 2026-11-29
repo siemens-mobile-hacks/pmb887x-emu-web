@@ -149,6 +149,8 @@ function draw() {
   U.phoneDrawn = false;
   root.className = ["s75", U.layout === "desktop" ? "lay-desk" : "lay-phone", U.land ? "land" : "", U.S.dragging ? "drag" : ""].filter(Boolean).join(" ");
   patch(root, view());
+  // the bundle's prerendered start screen (tools/prerender.mjs) is done
+  if (!draw.done) { draw.done = true; for (const el of document.querySelectorAll(".s75pre")) el.remove(); }
   syncInert();
   // the control that opened what just closed, now that it is usable again
   const f = U.S.focusAfter;
@@ -1075,7 +1077,7 @@ function pleaseWait() {
       h("div", { class: "pwz" },
         h("p", { class: "dstrip" }, fontSafe(name)),
         h("div", { class: "pwd" },
-          h("img", { src: new URL(`assets/wait/wait-${lit}.png`, import.meta.url).href, width: 34, height: 154, alt: "" }),
+          h("img", { src: new URL(`assets/wait/wait-${lit}.webp`, import.meta.url).href, width: 34, height: 154, alt: "" }),
           h("b", null, "Please wait"))),
       h("div", { class: "pwt", role: "status" },
         h("p", { class: "ptx" }, task),

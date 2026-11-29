@@ -2,11 +2,19 @@
    section 2 and mock/*.html). The fonts and pictures are the firmware's and
    live in ui-s75/assets/, so they can be swapped in one place. */
 
-@font-face { font-family: "S75 Medium"; src: url("assets/fonts/S75PixelMedium-Regular.woff2") format("woff2"); font-weight: 400; }
-@font-face { font-family: "S75 Medium"; src: url("assets/fonts/S75PixelMedium-Bold.woff2") format("woff2"); font-weight: 700; }
-@font-face { font-family: "S75 Small"; src: url("assets/fonts/S75PixelSmall-Regular.woff2") format("woff2"); font-weight: 400; }
-@font-face { font-family: "S75 Small"; src: url("assets/fonts/S75PixelSmall-Bold.woff2") format("woff2"); font-weight: 700; }
-@font-face { font-family: "S75 Tiny"; src: url("assets/fonts/S75PixelTiny-Italic.woff2") format("woff2"); font-weight: 400; }
+/* each font in two parts (scripts/split-fonts.py): the core every page draws
+   (Latin, and Russian, which can be typed in any field), and the rest,
+   fetched only for a page that shows such characters */
+@font-face { font-family: "S75 Medium"; src: url("assets/fonts/S75PixelMedium-Regular.core.woff2") format("woff2"); font-weight: 400; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
+@font-face { font-family: "S75 Medium"; src: url("assets/fonts/S75PixelMedium-Regular.rest.woff2") format("woff2"); font-weight: 400; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
+@font-face { font-family: "S75 Medium"; src: url("assets/fonts/S75PixelMedium-Bold.core.woff2") format("woff2"); font-weight: 700; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
+@font-face { font-family: "S75 Medium"; src: url("assets/fonts/S75PixelMedium-Bold.rest.woff2") format("woff2"); font-weight: 700; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
+@font-face { font-family: "S75 Small"; src: url("assets/fonts/S75PixelSmall-Regular.core.woff2") format("woff2"); font-weight: 400; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
+@font-face { font-family: "S75 Small"; src: url("assets/fonts/S75PixelSmall-Regular.rest.woff2") format("woff2"); font-weight: 400; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
+@font-face { font-family: "S75 Small"; src: url("assets/fonts/S75PixelSmall-Bold.core.woff2") format("woff2"); font-weight: 700; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
+@font-face { font-family: "S75 Small"; src: url("assets/fonts/S75PixelSmall-Bold.rest.woff2") format("woff2"); font-weight: 700; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
+@font-face { font-family: "S75 Tiny"; src: url("assets/fonts/S75PixelTiny-Italic.core.woff2") format("woff2"); font-weight: 400; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
+@font-face { font-family: "S75 Tiny"; src: url("assets/fonts/S75PixelTiny-Italic.rest.woff2") format("woff2"); font-weight: 400; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
 
 body { background: linear-gradient(#addb39, #adeb42 25%, #c6f76b 45%, #c6f76b 65%, #b5eb42 85%, #addb39); }
 /* the emulator's nodes until the UI places them (index.html) */

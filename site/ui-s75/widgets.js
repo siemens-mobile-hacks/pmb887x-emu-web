@@ -19,8 +19,8 @@ const CROP_SIZE = {
   sb_signal_full: [28, 10], sync: [14, 14], xch: [240, 102],
 };
 
-export const fwSrc = (n) => asset(`fw/${n}.png`);
-export const cropSrc = (n) => asset(`crops/${n}.png`);
+export const fwSrc = (n) => asset(`fw/${n}.webp`);
+export const cropSrc = (n) => asset(`crops/${n}.webp`);
 
 // a firmware picture at 2x; alt only where it carries meaning
 export function fw(n, { alt = "", cls, scale = 2 } = {}) {

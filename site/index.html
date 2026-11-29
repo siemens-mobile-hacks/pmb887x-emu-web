@@ -8,6 +8,12 @@
      with nothing to subtract. Without it the viewport is the safe area. -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>qemu-pmb887x — Siemens/LG phone emulator (WASM)</title>
+<!-- the start screen's fonts (their core parts, s75.css) and the styles;
+     the scripts follow them (the loader at the end of the body) -->
+<link rel="preload" href="ui-s75/assets/fonts/S75PixelMedium-Regular.core.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="ui-s75/assets/fonts/S75PixelMedium-Bold.core.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="ui-s75/assets/fonts/S75PixelSmall-Regular.core.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="ui-s75/assets/fonts/S75PixelTiny-Italic.core.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="ui-s75/s75.css">
 </head>
@@ -38,6 +44,20 @@
      changes, errors, captures, key recalculation -->
 <div id="live-region" class="sr-only" role="status" aria-live="polite"></div>
 
-<script type="module" src="app.js"></script>
+<!-- app.js and every module it imports, fetched at once, but only when the
+     styles (this script waits for them) and the start screen's fonts are in,
+     or 3 s on: on a slow link the scripts would share the line with them and
+     hold the first paint up. The list: tools/page-preloads.mjs -->
+<script id="boot">
+{
+  const modules = [/* modules: tools/page-preloads.mjs */ "keyboards.js", "siemensfw.js", "fullflashes.js", "recalc.js", "gprs-net.js", "gsm-relay.js", "mic.js", "sdcard.js", "ua.js", "settings.js", "gsm-badge.js", "otp.js", "exit-report.js", "boards.js", "app.js", "ui-s75/vdom.js", "ui-s75/fontcps.js", "ui-s75/ctx.js", "ui-s75/icons.js", "ui-s75/widgets.js", "ui-s75/format.js", "ui-s75/prestart.js", "ui-s75/help.js", "ui-s75/running.js", "ui-s75/stopped.js", "ui-s75/scrollbars.js", "ui-s75/main.js"];
+  const go = () => {
+    for (const href of modules) document.head.append(Object.assign(document.createElement("link"), { rel: "modulepreload", href }));
+    document.body.append(Object.assign(document.createElement("script"), { type: "module", src: "app.js" }));
+  };
+  const fonts = ['1em "S75 Medium"', 'bold 1em "S75 Medium"', '1em "S75 Small"', '1em "S75 Tiny"'].map((f) => document.fonts.load(f, "A"));
+  Promise.race([Promise.all(fonts), new Promise((r) => setTimeout(r, 3000))]).then(go, go);
+}
+</script>
 </body>
 </html>

@@ -558,7 +558,8 @@ function bootAccessory(conf) {
 }
 
 async function loadBoards() {
-  const res = await fetch("dist/boards.tar");
+  // low: on a slow link the start screen's fonts and pictures go first
+  const res = await fetch("dist/boards.tar", { priority: "low" });
   if (!res.ok) throw new Error(`dist/boards.tar: HTTP ${res.status}`);
   boardsBuf = await res.arrayBuffer();
   const files = [];
@@ -3647,12 +3648,15 @@ boardsReady = loadBoards().catch((e) => {
   return null; // resolved-with-null: boot() re-checks boardsBuf below
 });
 
-// The engine prefetch: once the page itself is up — an idle callback
-// where there is one, a short timeout where there is not; either way the
-// fetch is async and page load never waits for it — pull the qemu wasm
-// and the small Siemens keys tool in the background, so Start finds them
-// ready instead of downloading them then. ensureEngine() (what boot()
-// calls) shares the very same in-flight download when Start beats it.
+// The engine prefetch: once the UI is drawn with its fonts and pictures
+// (uiShown, below; on a slow link the megabytes would otherwise hold them
+// up) and then an idle callback where there is one, a short timeout where
+// there is not — pull the qemu wasm and the small Siemens keys tool in the
+// background, so Start finds them ready instead of downloading them then.
+// ensureEngine() (what boot() calls) shares the very same in-flight
+// download when Start beats it.
+let uiShown;
+const uiShownP = new Promise((r) => { uiShown = r; });
 {
   const kick = () => {
     // Start is blocked on a page that is not cross-origin isolated; device
@@ -3673,8 +3677,7 @@ boardsReady = loadBoards().catch((e) => {
   const idle = "requestIdleCallback" in window
     ? (f) => requestIdleCallback(f, { timeout: 4000 })
     : (f) => setTimeout(f, 800);
-  if (document.readyState === "complete") idle(kick);
-  else addEventListener("load", () => idle(kick), { once: true });
+  uiShownP.then(() => idle(kick));
 }
 
 /* ------------------------------------------------------------------ */
@@ -3926,7 +3929,12 @@ const uiBridge = {
 
 import("./ui-s75/main.js")
   .then((m) => m.mount(uiBridge))
-  .catch((e) => console.error("[ui-s75]", e));
+  // the first draw is a frame away; a layout after it asks for the fonts
+  .then(() => new Promise((r) => requestAnimationFrame(() => { void document.body.offsetHeight; r(); })))
+  .then(() => document.fonts.ready)
+  .then(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))))
+  .catch((e) => console.error("[ui-s75]", e))
+  .finally(uiShown);
 
 // ?suite= runs headlessly (tools/tcgisa.mjs): the same path as pressing
 // Start. Last, so the whole page is wired before it fires.
