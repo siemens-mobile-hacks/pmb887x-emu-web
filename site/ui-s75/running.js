@@ -928,7 +928,7 @@ function statusIcons() {
   const ic = (cls, label, name) => h("span", { class: cls, role: "img", "aria-label": label }, icon(name));
   return h("span", { class: "ics" },
     s.micSupported ? ic(s.micOn ? "" : "off", s.micOn ? "Mic on" : "Mic off", s.micOn ? "px9-mic" : "px9-micoff") : null,
-    ic(s.soundOn ? "" : "off", s.soundOn ? "Sound on" : "Sound off", "px9-spk"),
+    ic(s.soundOn ? "" : "off", s.soundOn ? "Sound on" : "Sound off", s.soundOn ? "px9-spk" : "px9-spkoff"),
     card ? ic(cardFailed() ? "amber" : "", `Memory card: ${name}${cardFailed() ? ", sync failed" : ""}`, "px9-card") : null);
 }
 
