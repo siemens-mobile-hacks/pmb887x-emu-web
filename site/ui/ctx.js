@@ -1,4 +1,4 @@
-// What every part of the S75 UI shares: the bridge into app.js (B), this
+// What every part of the UI shares: the bridge into app.js (B), this
 // draw's snapshot of its state (s), the UI's own state (S) and the
 // navigation calls main.js fills in.
 
@@ -21,7 +21,19 @@ import { store } from "../settings.js";
 import { MEDIUM_CPS, SMALL_CPS } from "./fontcps.js";
 export { store };
 
-const SETTINGS_KEY = "s75-settings";
+// The UI's keys were "s75-*" until 2026-11-29: each moves to its "ui-*" name
+// once, a key already there winning. Here, at this module's evaluation,
+// because every UI module reads storage through this one's store, and the
+// whole module graph is evaluated before app.js calls mount().
+try {
+  for (const old of Object.keys(localStorage).filter((k) => k.startsWith("s75-"))) {
+    const now = "ui-" + old.slice(4);
+    if (localStorage.getItem(now) == null) localStorage.setItem(now, localStorage.getItem(old));
+    localStorage.removeItem(old);
+  }
+} catch { /* site data blocked: nothing was remembered */ }
+
+const SETTINGS_KEY = "ui-settings";
 
 export function loadSettings(defaults) {
   const def = {

@@ -10,20 +10,20 @@
 <title>qemu-pmb887x — Siemens/LG phone emulator (WASM)</title>
 <!-- the start screen's fonts (their core parts: style.css's @font-face) and
      the stylesheet; the scripts follow them (the loader at the end of the body) -->
-<link rel="preload" href="ui-s75/assets/fonts/S75PixelMedium-Regular.core.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="ui-s75/assets/fonts/S75PixelMedium-Bold.core.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="ui-s75/assets/fonts/S75PixelSmall-Regular.core.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="ui-s75/assets/fonts/S75PixelSmall-Bold.core.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="ui-s75/assets/fonts/S75PixelTiny-Italic.core.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="ui/assets/fonts/S75PixelMedium-Regular.core.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="ui/assets/fonts/S75PixelMedium-Bold.core.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="ui/assets/fonts/S75PixelSmall-Regular.core.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="ui/assets/fonts/S75PixelSmall-Bold.core.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="ui/assets/fonts/S75PixelTiny-Italic.core.woff2" as="font" type="font/woff2" crossorigin>
 <!-- nothing (not even the green) until the start screen's fonts are in, or
      3 s on: the loader at the end of the body lifts it, so the screen shows
      whole, never as boxes without text or with a stand-in font -->
-<style>html.fonts-wait body { background: none !important; } html.fonts-wait .s75pre { visibility: hidden; }</style>
+<style>html.fonts-wait body { background: none !important; } html.fonts-wait .ui-pre { visibility: hidden; }</style>
 <script>document.documentElement.classList.add("fonts-wait");</script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<!-- The page is the UI (ui-s75/), which app.js mounts. These are the
+<!-- The page is the UI (ui/), which app.js mounts. These are the
      emulator's own nodes, which the UI places in its phone body. -->
 <div class="emu-nodes">
   <!-- keyboards.js fills the side keys and the keypad per phone layout -->
@@ -58,7 +58,7 @@
      hold the first paint up. The list: tools/page-preloads.mjs -->
 <script id="boot">
 {
-  const modules = [/* modules: tools/page-preloads.mjs */ "keyboards.js", "siemensfw.js", "fullflashes.js", "recalc.js", "gprs-net.js", "gsm-relay.js", "mic.js", "sdcard.js", "ua.js", "settings.js", "gsm-badge.js", "otp.js", "exit-report.js", "boards.js", "app.js", "ui-s75/vdom.js", "ui-s75/fontcps.js", "ui-s75/ctx.js", "ui-s75/icons.js", "ui-s75/widgets.js", "ui-s75/pictures.js", "ui-s75/format.js", "ui-s75/prestart.js", "ui-s75/help.js", "ui-s75/running.js", "ui-s75/stopped.js", "ui-s75/scrollbars.js", "ui-s75/main.js"];
+  const modules = [/* modules: tools/page-preloads.mjs */ "keyboards.js", "siemensfw.js", "fullflashes.js", "recalc.js", "gprs-net.js", "gsm-relay.js", "mic.js", "sdcard.js", "ua.js", "settings.js", "gsm-badge.js", "otp.js", "exit-report.js", "boards.js", "app.js", "ui/vdom.js", "ui/fontcps.js", "ui/ctx.js", "ui/icons.js", "ui/widgets.js", "ui/pictures.js", "ui/format.js", "ui/prestart.js", "ui/help.js", "ui/running.js", "ui/stopped.js", "ui/scrollbars.js", "ui/main.js"];
   const go = () => {
     document.documentElement.classList.remove("fonts-wait");
     for (const href of modules) document.head.append(Object.assign(document.createElement("link"), { rel: "modulepreload", href }));

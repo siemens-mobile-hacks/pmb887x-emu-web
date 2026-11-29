@@ -1,4 +1,4 @@
-// Numbers as the S75 UI writes them (README section 6 and 11).
+// Numbers as the UI writes them (README section 6 and 11).
 
 const MiB = 1024 * 1024;
 

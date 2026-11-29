@@ -94,7 +94,7 @@ while ((Date.now() - t0) / 1000 < maxSecs) {
     // failing
     try {
       await clickControl(p, "sound", { timeout: 5000 });
-      const on = await p.evaluate(() => window.__s75.B.s.soundOn);
+      const on = await p.evaluate(() => window.__uiCtx.B.s.soundOn);
       console.log(`  -- sound ${on ? "unmuted" : "muted"} --`);
     } catch (e) {
       console.log(`  -- sound control not reachable; not toggled (${String(e.message || e).split("\n")[0].slice(0, 100)}) --`);

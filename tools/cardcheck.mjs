@@ -75,7 +75,7 @@ await page.goto(`http://127.0.0.1:${PORT}/?dist=${DIST}${QUERY ? "&" + QUERY : "
                 { waitUntil: "domcontentloaded" });
 await page.waitForSelector(sel("card-image-input"), { state: "attached", timeout: 30000 });
 await page.setInputFiles(sel("card-image-input"), CARD);
-await page.waitForFunction(() => window.__s75.B.s.cardImage, null, { timeout: 30000 });
+await page.waitForFunction(() => window.__uiCtx.B.s.cardImage, null, { timeout: 30000 });
 await bootOwnFlash(page, flash);
 
 const call = (fn, arg, what) => pageCall(page.evaluate(fn, arg), what);

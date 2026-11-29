@@ -32,8 +32,8 @@ tracked file under `site/` (outside `site/dist*`) is missing from it:
 modules it imports (`boards.js`, `exit-report.js`, `otp.js`, `ua.js`,
 `keyboards.js`, `fullflashes.js`, `siemensfw.js`, `recalc.js`,
 `gprs-net.js`, `gsm-badge.js`, `gsm-relay.js`, `mic.js`, `sdcard.js`,
-`settings.js`), every file under `ui-s75/` (the UI's modules, and under
-`ui-s75/assets/` its fonts and pictures),
+`settings.js`), every file under `ui/` (the UI's modules, and under
+`ui/assets/` its fonts and pictures),
 `recalc-worker.js` (the ESN sweep's workers), `audio-worklet.js`
 (drained by the AudioWorklet — leave it out and the page is silent) and
 `img/ke970-wheel.webp`; then `dist/boards.tar` and the Siemens key module

@@ -322,7 +322,7 @@ still points one run at another binary.
   site/                 the served web root — editable static page (index.html /
                         app.js / style.css / keyboards.js; fullflashes.js holds
                         the preset-fullflash inventory + Cache API handling;
-                        ui-s75/ is the UI app.js mounts, see doc/ui.md)
+                        ui/ is the UI app.js mounts, see doc/ui.md)
                         plus dist/ — build artifacts (gitignored);
                         dist-*/ are A/B snapshots
   tools/                headless-browser test/bench/probe helpers (playwright);

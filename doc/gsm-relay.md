@@ -93,7 +93,7 @@ GSM_RELAY=127.0.0.1:4725 node serve.mjs
   tab takes another IMSI. Without Web Locks (plain http on the LAN) each
   tab keeps its own IMSI in sessionStorage: a reload keeps it, a new tab
   gets a new one.
-- `site/app.js` / `site/ui-s75/prestart.js`: SIM & network ▸ "Calls, SMS,
+- `site/app.js` / `site/ui/prestart.js`: SIM & network ▸ "Calls, SMS,
   USSD", shown only when the server offers a relay, on by default there;
   greyed out unless GSM network is ticked and the SIM is not "No SIM". The run then gets
   `-chardev wasm-gsm,id=gsmrelay`, `gsm-bts,...,relay=gsmrelay` and
@@ -196,7 +196,7 @@ as it skips any type it does not know.
   closes.
 - Nicknames: the relay drops invalid UTF-8 and every character outside the
   S75 Medium font (`NICK_CPS`, a copy of `MEDIUM_CPS` in
-  `site/ui-s75/fontcps.js`), trims spaces at the ends and keeps at most 16
+  `site/ui/fontcps.js`), trims spaces at the ends and keeps at most 16
   characters. The page also strips control and format characters, keeps
   16, and draws the list as text.
 - Floods: `O` has a token bucket of 30 a minute per link; past it the link

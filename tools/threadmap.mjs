@@ -9,6 +9,7 @@ import { files as fullflashFiles } from "./testflash.mjs";
 import WebSocket from "ws";
 import fs from "node:fs";
 import net from "node:net";
+import { fileURLToPath } from "node:url";
 import { resultName } from "./lib/results.mjs";
 import { bootOwnFlash } from "./lib/page.mjs";
 
@@ -86,7 +87,7 @@ try {
   const insns = (insnsAfter?.result?.result?.value || 0) - (insnsBefore?.result?.result?.value || 0);
   console.log(`guest executed ${(insns / 1e6).toFixed(0)}M insns during the window`);
 
-  const outDir = new URL(`../tests/results/${resultName("threadmap", query)}/`, import.meta.url).pathname;
+  const outDir = fileURLToPath(new URL(`../tests/results/${resultName("threadmap", query)}/`, import.meta.url));
   fs.mkdirSync(outDir, { recursive: true });
   sessions.forEach((s, i) => {
     s.i = i;

@@ -1,4 +1,4 @@
-// The S75 firmware UI (doc/s75-ui-handoff). app.js runs the
+// The UI (doc/s75-ui-handoff). app.js runs the
 // emulator; this draws the screens from its state (through the bridge
 // app.js hands mount()) and acts through the bridge.
 
@@ -24,7 +24,7 @@ export function mount(B) {
   layout();
   const { set, def } = loadSettings(B.defaults);
   let recent = [];
-  try { recent = JSON.parse(store.get("s75-recent") ?? "[]"); } catch { recent = []; }
+  try { recent = JSON.parse(store.get("ui-recent") ?? "[]"); } catch { recent = []; }
   U.S = {
     set, def,
     recent: Array.isArray(recent) ? recent.filter((id) => B.presets.some((p) => p.id === id)).slice(0, 3) : [],
@@ -44,8 +44,8 @@ export function mount(B) {
   for (const el of [B.lcdWrap, B.keypad, B.auxLeft, B.auxRight]) el.__keep = true;
 
   root = document.createElement("div");
-  root.className = "s75";
-  root.id = "s75";
+  root.className = "ui";
+  root.id = "ui";
   document.body.appendChild(root);
 
   U.invalidate = invalidate;
@@ -72,13 +72,13 @@ export function mount(B) {
   // The page before this UI remembered one preset ("ff-preset"): it becomes
   // the first recent phone, once. A first visit picks the first suggested
   // phone (000).
-  if (store.get("s75-recent") == null) {
+  if (store.get("ui-recent") == null) {
     const last = store.get("ff-preset");
     if (B.presets.some((p) => p.id === last)) U.S.recent = [last];
     else if (B.s.ffMode === "preset" && B.presets.some((p) => p.id === P.SUGGESTED[0])) {
       B.selectPreset(P.SUGGESTED[0]);
     }
-    store.set("s75-recent", JSON.stringify(U.S.recent));
+    store.set("ui-recent", JSON.stringify(U.S.recent));
   }
   P.filePickers();
   pushSettings();
@@ -117,16 +117,16 @@ export function mount(B) {
   if (B.s.errorMsg) onError({ msg: B.s.errorMsg, block: B.s.startBlocked, final: B.s.errorFinal });
   // a reload over our own history entries: back to the base one first, so
   // Back isn't spent on entries no screen stands for
-  const was = history.state?.s75;
+  const was = history.state?.ui;
   if (typeof was === "number" && was > 0) {
     histReady = false;
     histIgnore++;
     history.go(-was);
   } else {
-    history.replaceState({ s75: 0 }, "");
+    history.replaceState({ ui: 0 }, "");
   }
   invalidate();
-  window.__s75 = U;
+  window.__uiCtx = U;
 }
 
 /* ---------------- drawing ---------------- */
@@ -150,10 +150,10 @@ function draw() {
   U.s = U.B.s;
   layout();
   U.phoneDrawn = false;
-  root.className = ["s75", U.layout === "desktop" ? "lay-desk" : "lay-phone", U.land ? "land" : "", U.S.dragging ? "drag" : ""].filter(Boolean).join(" ");
+  root.className = ["ui", U.layout === "desktop" ? "lay-desk" : "lay-phone", U.land ? "land" : "", U.S.dragging ? "drag" : ""].filter(Boolean).join(" ");
   patch(root, view());
   // the bundle's prerendered start screen (tools/prerender.mjs) is done
-  if (!draw.done) { draw.done = true; for (const el of document.querySelectorAll(".s75pre")) el.remove(); }
+  if (!draw.done) { draw.done = true; for (const el of document.querySelectorAll(".ui-pre")) el.remove(); }
   syncInert();
   // the control that opened what just closed, now that it is usable again
   const f = U.S.focusAfter;
@@ -238,7 +238,7 @@ function suiteView() {
   U.phoneDrawn = true;
   if (live) tickFor("sec");
   return h("div", { class: "page suite", key: "suite" },
-    screen({ pic: "0061", title, id: "s75-suite", cls: "full",
+    screen({ pic: "0061", title, id: "ui-suite", cls: "full",
       body: h("div", { class: "suite-lcd" }, raw(U.B.lcdWrap)),
       right: live || s.emuState !== "idle" ? { text: "Stop", test: "stop", onClick: () => U.B.stop() } : null }));
 }
@@ -357,7 +357,7 @@ function layerView(layer, i, under) {
     h("p", { class: "mh" }, "Options"), h("div", { class: "sbi" }, def.menu())) : null;
   const menuBack = { text: "Back", nav: "back", onClick: () => closeMenu() };
   const scr = screen({
-    pic: def.pic, title: def.title, titleLabel: def.titleLabel, closeLabel: def.closeLabel, key: "L" + i + layer.id, id: "s75-" + layer.id,
+    pic: def.pic, title: def.title, titleLabel: def.titleLabel, closeLabel: def.closeLabel, key: "L" + i + layer.id, id: "ui-" + layer.id,
     onClose: () => back(), head: def.head, body: def.body, bodyCls: def.bodyCls,
     left: menu ? null : def.left, right: menu ? menuBack : def.right, mid: menu ? null : def.mid,
     cls: [def.kind === "wide" ? "wide" : def.kind === "pop396" ? "pop pop396" : "full", def.drop ? "dropok" : "", menu ? "menu-open" : ""],
@@ -378,10 +378,10 @@ function prestartView() {
   const desk = U.layout === "desktop";
   const base = desk
     ? h("div", { class: "center", key: "base" },
-      screen({ pic: "0061", title: "Phone emulator", id: "s75-emu", cls: "wide dropok", body: P.emulatorBodyDesk(),
+      screen({ pic: "0061", title: "Phone emulator", id: "ui-emu", cls: "wide dropok", body: P.emulatorBodyDesk(),
         left: startKey("start"), mid: true, right: { text: "Help", onClick: () => open("help") } }))
     : h("div", { class: "page", key: "base" },
-      screen({ pic: "0061", title: "Phone emulator", id: "s75-emu", cls: "full dropok", body: P.emulatorBody(),
+      screen({ pic: "0061", title: "Phone emulator", id: "ui-emu", cls: "full dropok", body: P.emulatorBody(),
         left: startKey("start"), mid: true, right: { text: "Help", onClick: () => open("help") } }));
   return h("div", { class: "pre", key: "pre" },
     base, U.S.layers.map((l, i) => layerView(l, i)));
@@ -754,7 +754,7 @@ function syncHistory() {
   if (!histReady) return;
   const want = wantedDepth();
   if (want > histDepth) {
-    for (; histDepth < want; histDepth++) history.pushState({ s75: histDepth + 1 }, "");
+    for (; histDepth < want; histDepth++) history.pushState({ ui: histDepth + 1 }, "");
   } else if (want < histDepth) {
     histIgnore++;
     history.go(want - histDepth);
@@ -935,7 +935,7 @@ function startPressed({ noCard = false } = {}) {
       onClose: () => {
         if (!onTop) open(bad.screen);
         requestAnimationFrame(() => requestAnimationFrame(() =>
-          document.getElementById("s75-l-" + bad.k)?.scrollIntoView({ block: "start" })));
+          document.getElementById("ui-l-" + bad.k)?.scrollIntoView({ block: "start" })));
       } });
     return;
   }
@@ -949,7 +949,7 @@ function startPressed({ noCard = false } = {}) {
   pushSettings();
   if (s.ffMode === "preset" && s.presetId) {
     S.recent = [s.presetId, ...S.recent.filter((x) => x !== s.presetId)].slice(0, 3);
-    store.set("s75-recent", JSON.stringify(S.recent));
+    store.set("ui-recent", JSON.stringify(S.recent));
   }
   beginRun({ name: P.pickedName(), fromTitle: screenTitle() });
   if (S.set.mic && !s.micOn) micAtStart();
@@ -1071,8 +1071,8 @@ function pleaseWait() {
   const frames = [0, 1, 2, 3, 2, 1];
   const lit = frames[waitFrame % 6];
   return h("div", { class: "scrim solid", key: "wait" },
-    h("section", { class: "scr pwbox", role: "dialog", "aria-modal": "true", "aria-labelledby": "s75-wait-t" },
-    titleBar({ pic: "0061", title: "Phone emulator", id: "s75-wait-t" }),
+    h("section", { class: "scr pwbox", role: "dialog", "aria-modal": "true", "aria-labelledby": "ui-wait-t" },
+    titleBar({ pic: "0061", title: "Phone emulator", id: "ui-wait-t" }),
     // a short window scrolls this, never the soft keys (Cancel, Stop)
     h("div", { class: "sb pwc" },
       h("div", { class: "pwz" },

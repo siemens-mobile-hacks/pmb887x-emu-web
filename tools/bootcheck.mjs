@@ -113,7 +113,7 @@ for (const board of BOARDS) {
     if (!fs.existsSync(f)) throw new Error(`fullflash not found: ${f}`);
   }
 
-  // the desktop layout (from 1268x621, layout() in site/ui-s75/main.js)
+  // the desktop layout (from 1268x621, layout() in site/ui/main.js)
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));

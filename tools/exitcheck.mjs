@@ -82,11 +82,11 @@ const flash = INJECT ? (await import("./testflash.mjs")).fullflash : FLASH;
 // the device is picked once detection has landed, as a user would; the
 // keys mode exists only for a Siemens board
 const t0 = await bootOwnFlash(page, flash, INJECT ? {} : { device: DEVICE, siemensMode: "as-is" });
-const asIs = !INJECT && await ev(() => window.__s75.B.s.siemensKeys && window.__s75.B.s.siemensMode === "as-is");
+const asIs = !INJECT && await ev(() => window.__uiCtx.B.s.siemensKeys && window.__uiCtx.B.s.siemensMode === "as-is");
 console.log(`booting ${flash} as ${await ev(() => window.__ui.device)}`
   + (asIs ? ", keys as is" : "") + (INJECT ? " (dump injected once it is up)" : ""));
 
-const serialTail = (n) => ev((n) => window.__s75.B.serialAll().slice(-n), n);
+const serialTail = (n) => ev((n) => window.__uiCtx.B.serialAll().slice(-n), n);
 
 if (INJECT) {
   await waitFor(() => window.__ui.state === "running", BOOT_TIMEOUT);
@@ -175,7 +175,7 @@ ok("a row per field", panel?.rows === Object.keys(report.fields).length - 1, // 
 ok("and the phone's last screen is under it", !!panel?.screenImg);
 // x75 opens the dump with ">>EXIT<<", x65 with "EXIT: <code>"
 ok("the raw dump is still in the serial log", await ev((code) => {
-  const log = window.__s75.B.serialAll();
+  const log = window.__uiCtx.B.serialAll();
   return /(>>EXIT<<|EXIT: )/.test(log) && (!code || log.includes(code));
 }, report.code), await serialTail(120));
 if (panel) console.log(panel.text.split("\n").map((l) => "    " + l).join("\n"));
@@ -197,7 +197,7 @@ await page.waitForTimeout(300);
 // back on Phone emulator the dump is still the page's (window.__ui.exit),
 // though no longer shown, until Start
 const dumpState = () => ev(() => ({
-  phase: window.__s75.phase(),
+  phase: window.__uiCtx.phase(),
   exit: !!window.__ui.exit,
   shown: !!document.querySelector(".exitpop"),
 }));

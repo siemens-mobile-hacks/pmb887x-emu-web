@@ -15,7 +15,7 @@ speed. Everything else is reference.
 | [gsm-network.md](gsm-network.md) | The optional GSM network: qemu's built-in cell in the page, where it runs and what it costs, which boards get it, what is not supported |
 | [android-emulator.md](android-emulator.md) | An arm64 Android emulator and an arm64 Linux Chromium under qemu-user, both inside the container: what works, and why they were too slow for profiling (2026-11-10). A phone over adb is used instead ([performance.md](performance.md), "On a phone") |
 | [architecture.md](architecture.md) | How the browser emulator works: the wasm engine, the build pipeline from the `qemu/` submodule, what the fork adds, the page, native reference builds, the testing ladder |
-| [ui.md](ui.md) | The page's UI (`site/ui-s75/`): how it is built on app.js's bridge, the modules, layouts, the run's life, navigation and keys, test hooks, what it remembers, decisions and known gaps |
+| [ui.md](ui.md) | The page's UI (`site/ui/`): how it is built on app.js's bridge, the modules, layouts, the run's life, navigation and keys, test hooks, what it remembers, decisions and known gaps |
 | [version-pins.md](version-pins.md) | What the qemu and bsp submodules were bumped to and why, by date |
 
 ## Scripts worth knowing

@@ -294,8 +294,8 @@ async function webBackend() {
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
   page.on("crash", () => errors.push("page crashed"));
   await page.goto(`http://127.0.0.1:${PORT}/?dist=${DIST}`, { waitUntil: "domcontentloaded" });
-  await page.waitForFunction(() => window.__s75?.S, null, { timeout: 30000 });
-  if (!(await page.evaluate(() => window.__s75.S.set.gsm)))
+  await page.waitForFunction(() => window.__uiCtx?.S, null, { timeout: 30000 });
+  if (!(await page.evaluate(() => window.__uiCtx.S.set.gsm)))
     throw new Error("the page's GSM option is not on");
   await bootOwnFlash(page, FLASH, { startup: "ONLINE" });
   await page.waitForFunction(() => window.__qemu?._wasm_fb_updates, null, { timeout: 120000 });

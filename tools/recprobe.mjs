@@ -34,8 +34,8 @@ const p = await browser.newPage({ viewport: { width: 1280, height: 900 }, accept
 let ok = false;
 try {
   await p.goto(`http://127.0.0.1:${port}/?dist=${dist}`, { waitUntil: "domcontentloaded", timeout: 120000 });
-  await p.waitForFunction(() => window.__s75?.B, null, { timeout: 30000 });
-  await p.evaluate((on) => window.__s75.B.setSound(on), !muted);
+  await p.waitForFunction(() => window.__uiCtx?.B, null, { timeout: 30000 });
+  await p.evaluate((on) => window.__uiCtx.B.setSound(on), !muted);
   await bootOwnFlash(p, [flash], { startup: "ONLINE" });
   // Playwright's own timeout does not hold on a frozen page
   await pageCall(p.waitForFunction(() => !!window.__qemu?._wasm_insns, null, { timeout: 240000 }),

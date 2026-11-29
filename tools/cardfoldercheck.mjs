@@ -54,8 +54,8 @@ await call(async () => {
   window.__cardFolder = dir;
 }, null, "folder");
 // Memory card > Folder: the picker the UI calls, answered by the stub above
-await page.waitForFunction(() => window.__s75?.B, null, { timeout: 30000 });
-const picked = await call(() => window.__s75.B.pickCardFolder(), null, "pick folder");
+await page.waitForFunction(() => window.__uiCtx?.B, null, { timeout: 30000 });
+const picked = await call(() => window.__uiCtx.B.pickCardFolder(), null, "pick folder");
 if (picked !== "ok") errors.push(`the folder was not taken (${picked})`);
 await bootOwnFlash(page, flash);
 
@@ -80,7 +80,7 @@ const cardFiles = () => call(async () => {
 }, null, "card files");
 // as the controls' Memory card status line words it
 const cardText = () => call(() => {
-  const B = window.__s75.B, st = B.s.cardState;
+  const B = window.__uiCtx.B, st = B.s.cardState;
   return st < 0 ? "Card: reading…" : "Card: " + B.cardStates[st];
 }, null, "card state");
 

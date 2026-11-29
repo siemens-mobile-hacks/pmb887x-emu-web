@@ -69,7 +69,7 @@ for (const p of paths) {
 
   const { seen, device, detect, listed } = await page.evaluate(() => ({
     seen: window.__ui.file, device: window.__ui.device || "", detect: window.__ui.detect,
-    listed: window.__s75.B.boards().map((b) => b.id),
+    listed: window.__uiCtx.B.boards().map((b) => b.id),
   }));
   const note = detect ? [detect.state, detect.model, detect.device && `→ ${detect.device}`].filter(Boolean).join(" ") : "";
   const runnable = listed.includes(want);

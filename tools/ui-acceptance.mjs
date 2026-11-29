@@ -1,4 +1,4 @@
-// Drives the emulator page (the S75 UI, site/ui-s75/) through its acceptance
+// Drives the emulator page (the UI, site/ui/) through its acceptance
 // checks: the layouts (doc/s75-ui-handoff README section 3), picking a
 // phone and the settings before Start, the status bars (section 5), the
 // behaviour while running (section 6), the HUD, and a real boot.
@@ -52,7 +52,7 @@ async function open(opts = DESK, { query = "", storage = null, route = null } = 
     }, storage);
   }
   await page.goto(URL_ + query, { waitUntil: "networkidle" });
-  await page.waitForSelector("#s75 .scr", { timeout: 20000 });
+  await page.waitForSelector("#ui .scr", { timeout: 20000 });
   await page.waitForTimeout(300);
   return page;
 }
@@ -61,27 +61,27 @@ async function open(opts = DESK, { query = "", storage = null, route = null } = 
 const ev = (page, fn, arg) => pageCall(page.evaluate(fn, arg), "evaluate");
 const ui = (page) => ev(page, () => window.__ui);
 const st = (page) => ev(page, () => {
-  const S = window.__s75.S;
+  const S = window.__uiCtx.S;
   return {
-    layers: S.layers.map((l) => l.id), phase: window.__s75.phase(),
+    layers: S.layers.map((l) => l.id), phase: window.__uiCtx.phase(),
     popups: S.popups.map((p) => ({ title: typeof p.title === "function" ? p.title() : p.title, text: p.text })),
   };
 });
 const layout = (page) => ev(page, () => {
-  const c = document.getElementById("s75").classList;
+  const c = document.getElementById("ui").classList;
   return c.contains("lay-desk") ? "desktop" : c.contains("land") ? "landscape" : "phone";
 });
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const rowLoc = (page, label) => page.locator("#s75 button.it")
+const rowLoc = (page, label) => page.locator("#ui button.it")
   .filter({ has: page.locator(".lt", { hasText: new RegExp(`^${esc(label)}$`) }) }).last();
 async function clickRow(page, label) { await rowLoc(page, label).click(); await page.waitForTimeout(150); }
 async function softKey(page, text) {
-  await page.locator("#s75 .sk button", { hasText: new RegExp(`^${esc(text)}$`) }).last().click();
+  await page.locator("#ui .sk button", { hasText: new RegExp(`^${esc(text)}$`) }).last().click();
   await page.waitForTimeout(150);
 }
 // the visible screens' titles, topmost last
 const titles = (page) => ev(page, () =>
-  [...document.querySelectorAll("#s75 .scr .tn")].filter((e) => e.offsetParent).map((t) => t.textContent));
+  [...document.querySelectorAll("#ui .scr .tn")].filter((e) => e.offsetParent).map((t) => t.textContent));
 // the centre of the run time (phone) or of the middle group (desktop)
 // against the bar's own
 const barCentre = (page, bar) => ev(page, (bar) => {
@@ -134,7 +134,7 @@ async function slowHost(page) {
 /* ---------------- one UI: nothing of the old page ---------------- */
 {
   const page = await open(DESK);
-  ok("one UI: the S75 UI is mounted without a flag", await ev(page, () => !!document.querySelector("#s75 .scr")));
+  ok("one UI: the UI is mounted without a flag", await ev(page, () => !!document.querySelector("#ui .scr")));
   ok("one UI: none of the old controls are in the document", await ev(page, () =>
     !document.querySelector("main, header, .sheet, #status, #btn-start, #firmware-panel, #startup, #gsm, #imei, #sim, #vp-probe")));
   ok("one UI: the emulator's nodes and the test hooks are there", await ev(page, () =>
@@ -142,7 +142,7 @@ async function slowHost(page) {
   ok("one UI: window.__ui says idle and ready", await ev(page, () =>
     window.__ui.state === "idle" && window.__ui.ready === true && window.__ui.mode === "preset"));
   ok("one UI: the boot settings are the defaults", await ev(page, () => {
-    const b = window.__s75.B.bootSettings;
+    const b = window.__uiCtx.B.bootSettings;
     return b.sim === "virtual" && b.operator === "00101" && b.startup === "ONLINE" && b.gsm === true
       && b.imei === "490154203237518" && b.esn === "12345678";
   }));
@@ -181,7 +181,7 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   const page = await open({ viewport: { width: w, height: h } });
   const got = await layout(page);
   const fits = await ev(page, () => {
-    const r = document.getElementById("s75").getBoundingClientRect();
+    const r = document.getElementById("ui").getBoundingClientRect();
     // the root is the window rounded down to even pixels (style.css), so its
     // pixel-font text never lands on half pixels
     return document.documentElement.scrollWidth <= innerWidth
@@ -190,15 +190,15 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   ok(`3 layout at ${w}x${h} is ${want}, no page scroll`, got === want && fits, `${got}, fits ${fits}`);
   if (want === "desktop") {
     ok(`3 desktop ${w}x${h}: Phone emulator is a centred window with Start and Help`, await ev(page, () => {
-      const s = document.getElementById("s75-emu").getBoundingClientRect();
-      const keys = [...document.querySelectorAll("#s75-emu .sk button")].map((b) => b.textContent);
+      const s = document.getElementById("ui-emu").getBoundingClientRect();
+      const keys = [...document.querySelectorAll("#ui-emu .sk button")].map((b) => b.textContent);
       return Math.abs((s.left + s.right) / 2 - innerWidth / 2) <= 1 && s.width < innerWidth && keys.includes("Start") && keys.includes("Help");
     }));
   } else {
     // README 3/9: the phone layout's screens are the window's width, at most
     // 480px, centred
     const emu = await ev(page, () => {
-      const s = document.getElementById("s75-emu").getBoundingClientRect();
+      const s = document.getElementById("ui-emu").getBoundingClientRect();
       return { w: s.width, centre: (s.left + s.right) / 2, want: Math.min(innerWidth, 480), mid: innerWidth / 2 };
     });
     ok(`3 ${want} ${w}x${h}: Phone emulator fills the width up to 480px, centred`,
@@ -211,7 +211,7 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
 /* ---------------- 4.1: picking a phone ---------------- */
 {
   const page = await open(PHONE);
-  const presets = () => ev(page, () => [...document.querySelectorAll('#s75-emu [data-test^="preset:"]')]
+  const presets = () => ev(page, () => [...document.querySelectorAll('#ui-emu [data-test^="preset:"]')]
     .map((e) => e.dataset.test.slice(7) + (e.getAttribute("aria-checked") === "true" ? "*" : "")));
   const first = await presets();
   ok("4.1 a first visit offers three phones, the first picked", first.length === 3 && first[0].endsWith("*"), first.join(", "));
@@ -222,17 +222,17 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   await clickRow(page, "All phones");
   ok("4.1 All phones opens the Phones screen", (await st(page)).layers.at(-1) === "phones"
     && /^Phones: All · \d+$/.test((await titles(page)).at(-1)), (await titles(page)).at(-1));
-  const listed = await ev(page, () => [...document.querySelectorAll("#s75-phones [data-test^='preset:']")].map((e) => e.dataset.test.slice(7)));
+  const listed = await ev(page, () => [...document.querySelectorAll("#ui-phones [data-test^='preset:']")].map((e) => e.dataset.test.slice(7)));
   const extra = listed.find((id) => !first.map((x) => x.replace("*", "")).includes(id));
   if (extra) {
-    await page.click(`#s75-phones ${sel("preset:" + extra)}`);
+    await page.click(`#ui-phones ${sel("preset:" + extra)}`);
     await page.waitForTimeout(200);
     const after = await presets();
     ok("4.1 a phone picked from the list takes the third row until Start",
       after.length === 3 && after[2] === extra + "*" && (await st(page)).layers.length === 0, after.join(", "));
   } else ok("4.1 the Phones list has phones beyond the three", false, listed.join(", "));
   // (history.length need not grow: the entry may replace a forward one)
-  const depth = () => ev(page, () => history.state?.s75 ?? null);
+  const depth = () => ev(page, () => history.state?.ui ?? null);
   const hist0 = await depth();
   await clickRow(page, "All phones");
   const hist1 = await depth();
@@ -245,7 +245,7 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
     !document.querySelector('[data-test^="save-"]')));
 
   // Start with a bad setting: the popup is titled by the screen that holds it
-  await ev(page, () => { window.__s75.S.set.mcc = "1"; window.__s75.invalidate(); });
+  await ev(page, () => { window.__uiCtx.S.set.mcc = "1"; window.__uiCtx.invalidate(); });
   await page.click(sel("start"));
   await page.waitForTimeout(200);
   const p = (await st(page)).popups[0];
@@ -255,7 +255,7 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   await page.waitForTimeout(300);
   ok("4.3 OK (Esc) opens SIM & network", (await st(page)).layers.at(-1) === "sim" && (await st(page)).popups.length === 0,
     JSON.stringify(await st(page)));
-  await ev(page, () => { window.__s75.S.set.mcc = "001"; window.__s75.invalidate(); });
+  await ev(page, () => { window.__uiCtx.S.set.mcc = "001"; window.__uiCtx.invalidate(); });
   await softKey(page, "Back");
 
   // the settings as a user changes them: Advanced ▸ Test mode, SIM &
@@ -268,26 +268,26 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   await clickRow(page, "GSM network");
   await softKey(page, "Back");
   ok("4.3 settings changed on their screens are what the next Start boots with", await ev(page, () =>
-    window.__s75.B.bootSettings.startup === "PTEST" && window.__s75.B.bootSettings.gsm === false),
-    JSON.stringify(await ev(page, () => window.__s75.B.bootSettings)));
+    window.__uiCtx.B.bootSettings.startup === "PTEST" && window.__uiCtx.B.bootSettings.gsm === false),
+    JSON.stringify(await ev(page, () => window.__uiCtx.B.bootSettings)));
   await page.reload({ waitUntil: "networkidle" });
-  await page.waitForSelector("#s75 .scr");
+  await page.waitForSelector("#ui .scr");
   ok("4.3 settings survive a reload", await ev(page, () =>
-    window.__s75.S.set.startup === "PTEST" && window.__s75.S.set.gsm === false && window.__s75.B.bootSettings.startup === "PTEST"));
+    window.__uiCtx.S.set.startup === "PTEST" && window.__uiCtx.S.set.gsm === false && window.__uiCtx.B.bootSettings.startup === "PTEST"));
   await page.context().close();
 }
 
 /* ---------------- old keys: kept and migrated ---------------- */
 {
   const page = await open(PHONE, { storage: { "ff-preset": "sl65v49lg1_TIM", "opt-sound": "0", "kbd-keyboard": "ke800", "siemens-mode": "as-is" } });
-  const known = await ev(page, () => window.__s75.B.presets.some((p) => p.id === "sl65v49lg1_TIM"));
+  const known = await ev(page, () => window.__uiCtx.B.presets.some((p) => p.id === "sl65v49lg1_TIM"));
   if (known) {
     ok("keys: the page's remembered preset becomes the first recent phone, once", await ev(page, () =>
-      window.__ui.preset === "sl65v49lg1_TIM" && JSON.parse(localStorage.getItem("s75-recent"))[0] === "sl65v49lg1_TIM"));
+      window.__ui.preset === "sl65v49lg1_TIM" && JSON.parse(localStorage.getItem("ui-recent"))[0] === "sl65v49lg1_TIM"));
   } else console.log("skip keys: preset sl65v49lg1_TIM is not in this inventory");
-  ok("keys: opt-sound=0 is Sound off", await ev(page, () => window.__s75.B.s.soundOn === false)
+  ok("keys: opt-sound=0 is Sound off", await ev(page, () => window.__uiCtx.B.s.soundOn === false)
     && /Off/.test(await rowLoc(page, "Sound").textContent()));
-  ok("keys: siemens-mode is kept", await ev(page, () => window.__s75.B.s.siemensMode === "as-is"));
+  ok("keys: siemens-mode is kept", await ev(page, () => window.__uiCtx.B.s.siemensMode === "as-is"));
   await page.context().close();
 }
 
@@ -316,7 +316,7 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
       await page.waitForTimeout(600);
     }
   };
-  const ownEfa = () => ev(page, () => window.__s75.B.s.ownEfa?.name ?? null);
+  const ownEfa = () => ev(page, () => window.__uiCtx.B.s.ownEfa?.name ?? null);
   await page.setInputFiles(sel("fullflash-input"), files(["a.bin", "a.cfi-efa", "b.cfi-efa"]));
   await page.waitForTimeout(300);
   s = await st(page);
@@ -353,9 +353,9 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   await dismiss();
   // the LG's own EFA picker takes only a .cfi-efa
   ok("4.2 an LG image's screen offers its EFA sidecar, no Siemens keys", await ev(page, () => {
-    const t = document.getElementById("s75-own")?.innerText ?? "";
+    const t = document.getElementById("ui-own")?.innerText ?? "";
     return /EFA sidecar/.test(t) && !/Siemens keys/.test(t);
-  }), await ev(page, () => window.__s75.S.layers.map((l) => l.id).join()));
+  }), await ev(page, () => window.__uiCtx.S.layers.map((l) => l.id).join()));
   const chooser = page.waitForEvent("filechooser", { timeout: 5000 });
   await page.getByRole("button", { name: "Choose another EFA…" }).last().click();
   await (await chooser).setFiles(files(["wrong.bin"]));
@@ -375,13 +375,13 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   ok("4.2 a file the page cannot place: no device, Start disabled, the Device list opens",
     u.mode === "own" && u.detect.state === "none" && !u.device && !u.ready && (await st(page)).layers.at(-1) === "device",
     JSON.stringify([u.detect, (await st(page)).layers]));
-  const names = await ev(page, () => Object.fromEntries(window.__s75.B.boards().map((b) => [b.id, b.label])));
+  const names = await ev(page, () => Object.fromEntries(window.__uiCtx.B.boards().map((b) => [b.id, b.label])));
   ok("4.2 devices read as names", names["siemens-s75"] === "Siemens S75" && names["lg-ke800"] === "LG KE800",
     `${names["siemens-s75"]} / ${names["lg-ke800"]}`);
   ok("4.2 EL71 and E71 do not collide", names["siemens-el71"] === "BenQ-Siemens EL71" && names["siemens-e71"] === "BenQ-Siemens E71");
   // the Device list: every board, by brand (BenQ-Siemens with Siemens), then
   // by model with the numbers in order
-  const devRows = await ev(page, () => [...document.querySelectorAll("#s75-device button.it .lt")].map((e) => e.textContent));
+  const devRows = await ev(page, () => [...document.querySelectorAll("#ui-device button.it .lt")].map((e) => e.textContent));
   const fam = (l) => (l.split(" ")[0] === "BenQ-Siemens" ? "Siemens" : l.split(" ")[0]);
   const model = (l) => l.replace(/^\S+\s/, "");
   const sorted = [...devRows].sort((a, b) => fam(a).localeCompare(fam(b))
@@ -389,19 +389,19 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   ok("4.2 the Device list holds every board, sorted by brand, then model",
     devRows.length === Object.keys(names).length && JSON.stringify(devRows) === JSON.stringify(sorted),
     devRows.join(", "));
-  await ev(page, () => window.__s75.B.setDevice("siemens-cx70"));
+  await ev(page, () => window.__uiCtx.B.setDevice("siemens-cx70"));
   ok("4.2 a device picked by hand makes it ready", await ev(page, () => window.__ui.ready && window.__ui.device === "siemens-cx70"));
-  ok("4.2 the keyboard follows the device", await ev(page, () => window.__s75.B.s.kbd === "siemens"));
-  await ev(page, () => window.__s75.B.setDevice("siemens-s75"));
-  ok("4.12 a board with its own keypad gets it", await ev(page, () => window.__s75.B.s.kbd === "s75"));
-  await ev(page, () => window.__s75.B.setKeyboard("ke800"));
-  await ev(page, () => window.__s75.B.setDevice("siemens-cx70"));
-  await ev(page, () => window.__s75.B.setDevice("siemens-s75"));
+  ok("4.2 the keyboard follows the device", await ev(page, () => window.__uiCtx.B.s.kbd === "siemens"));
+  await ev(page, () => window.__uiCtx.B.setDevice("siemens-s75"));
+  ok("4.12 a board with its own keypad gets it", await ev(page, () => window.__uiCtx.B.s.kbd === "s75"));
+  await ev(page, () => window.__uiCtx.B.setKeyboard("ke800"));
+  await ev(page, () => window.__uiCtx.B.setDevice("siemens-cx70"));
+  await ev(page, () => window.__uiCtx.B.setDevice("siemens-s75"));
   ok("4.12 the keyboard is remembered per board", await ev(page, () =>
-    window.__s75.B.s.kbd === "ke800" && localStorage.getItem("kbd-board:siemens-s75") === "ke800"));
+    window.__uiCtx.B.s.kbd === "ke800" && localStorage.getItem("kbd-board:siemens-s75") === "ke800"));
   await toBase(page);
   ok("4.2 the own file is the first row, picked", await ev(page, () =>
-    document.querySelector(`#s75-emu [data-test="own-row"]`)?.getAttribute("aria-checked") === "true"));
+    document.querySelector(`#ui-emu [data-test="own-row"]`)?.getAttribute("aria-checked") === "true"));
 
   // Siemens keys: offered for an own image on a Siemens board only, and
   // Brute-force ESN takes IMEI and ESN over from Advanced
@@ -409,8 +409,8 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   const advImei = async () => {
     await clickRow(page, "Advanced");
     const r = await ev(page, () => ({
-      disabled: !!document.getElementById("s75-imei")?.disabled && !!document.getElementById("s75-esn")?.disabled,
-      text: document.getElementById("s75-adv")?.innerText ?? "",
+      disabled: !!document.getElementById("ui-imei")?.disabled && !!document.getElementById("ui-esn")?.disabled,
+      text: document.getElementById("ui-adv")?.innerText ?? "",
     }));
     await softKey(page, "Back");
     return r;
@@ -418,19 +418,19 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   await page.click(sel("own-fullflash"));
   await page.waitForTimeout(200);
   ok("keys: an own Siemens image offers the Siemens keys, Recalculate picked",
-    (await ev(page, () => /Siemens keys/.test(document.getElementById("s75-own")?.innerText ?? "")))
+    (await ev(page, () => /Siemens keys/.test(document.getElementById("ui-own")?.innerText ?? "")))
     && await checked("Recalculate keys"));
   await clickRow(page, "Brute-force ESN");
   ok("keys: Brute-force ESN is picked", await checked("Brute-force ESN")
-    && await ev(page, () => window.__s75.B.s.siemensMode === "recover-esn"));
+    && await ev(page, () => window.__uiCtx.B.s.siemensMode === "recover-esn"));
   await softKey(page, "Back");
   let adv = await advImei();
   ok("keys: Brute-force ESN takes IMEI and ESN over", adv.disabled && /IMEI and ESN come from the fullflash/.test(adv.text));
-  await page.locator('#s75-emu [data-test^="preset:"]').first().click();
+  await page.locator('#ui-emu [data-test^="preset:"]').first().click();
   await page.waitForTimeout(200);
   adv = await advImei();
   ok("keys: a preset has no Siemens keys, IMEI and ESN editable again",
-    (await ui(page)).mode === "preset" && !(await ev(page, () => window.__s75.B.s.siemensKeys)) && !adv.disabled);
+    (await ui(page)).mode === "preset" && !(await ev(page, () => window.__uiCtx.B.s.siemensKeys)) && !adv.disabled);
   await page.click(sel("own-row"));
   await page.click(sel("own-fullflash"));
   await page.waitForTimeout(200);
@@ -440,7 +440,7 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
 
   // a memory card only for a board with a slot: the S65 has none
   const cardRow = () => ev(page, () => {
-    const r = document.querySelector('#s75-emu [data-test="row-card"]');
+    const r = document.querySelector('#ui-emu [data-test="row-card"]');
     return r && { disabled: r.getAttribute("aria-disabled") === "true", value: r.querySelector(".rv")?.textContent ?? "" };
   });
   const pickDevice = async (label) => {
@@ -469,9 +469,9 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   await softKey(page, "Back");
   card = await cardRow();
   ok("card: a board with a slot takes the card", !card?.disabled && card?.value === "card.img", JSON.stringify(card));
-  await ev(page, () => window.__s75.open("own"));
+  await ev(page, () => window.__uiCtx.open("own"));
   await page.waitForTimeout(200);
-  await page.locator("#s75 button.gb", { hasText: "Remove" }).last().click();
+  await page.locator("#ui button.gb", { hasText: "Remove" }).last().click();
   await page.waitForTimeout(300);
   ok("4.2 Remove falls back to the preset picked before", await ev(page, () =>
     window.__ui.mode === "preset" && !!window.__ui.preset && window.__ui.ready && !document.querySelector('[data-test="own-row"]')));
@@ -529,13 +529,13 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
 {
   const page = await open(PHONE);
   ok("11 the Phone emulator pane overflows and has the firmware's scroll bar", await ev(page, () => {
-    const vs = [...document.querySelectorAll("#s75 .vs")].filter((v) => !v.hidden);
-    const sb = document.querySelector("#s75-emu .sb");
+    const vs = [...document.querySelectorAll("#ui .vs")].filter((v) => !v.hidden);
+    const sb = document.querySelector("#ui-emu .sb");
     return vs.length === 1 && sb.scrollHeight > sb.clientHeight && getComputedStyle(sb).scrollbarWidth === "none";
   }));
-  const thumb = () => ev(page, () => document.querySelector("#s75 .vs:not([hidden]) i").getBoundingClientRect().top);
+  const thumb = () => ev(page, () => document.querySelector("#ui .vs:not([hidden]) i").getBoundingClientRect().top);
   const t0 = await thumb();
-  await ev(page, () => { document.querySelector("#s75-emu .sb").scrollTop = 400; });
+  await ev(page, () => { document.querySelector("#ui-emu .sb").scrollTop = 400; });
   await page.waitForTimeout(200);
   ok("11 the thumb follows the scroll", (await thumb()) > t0);
   await clickRow(page, "SIM & network");
@@ -566,7 +566,7 @@ for (const [query, what, route] of [
   ["", "a page that isn't cross-origin isolated", noHeaders],
 ]) {
   const page = await open(PHONE, { query, route });
-  await page.waitForFunction(() => window.__s75.S.popups.length > 0, null, { timeout: 30000 }).catch(() => {});
+  await page.waitForFunction(() => window.__uiCtx.S.popups.length > 0, null, { timeout: 30000 }).catch(() => {});
   const s = await st(page);
   const pop = await ev(page, () => {
     const p = document.querySelector(".pop");
@@ -589,16 +589,16 @@ for (const [query, what, route] of [
   await page.waitForTimeout(1500);
   ok("suite: a test image runs with no board", up);
   ok("suite: Running, the LCD and Stop, nothing else", await ev(page, () => {
-    const scr = document.getElementById("s75-suite");
-    const keys = [...document.querySelectorAll("#s75 .sk button")].map((b) => b.textContent);
+    const scr = document.getElementById("ui-suite");
+    const keys = [...document.querySelectorAll("#ui .sk button")].map((b) => b.textContent);
     return !!scr && /^Running \d+:\d\d$/.test(scr.querySelector(".tn").textContent)
       && scr.contains(document.getElementById("lcd")) && !scr.contains(document.getElementById("keypad"))
       && JSON.stringify(keys) === '["Stop"]' && !document.querySelector(".stbar, .topbar");
-  }), await ev(page, () => document.getElementById("s75-suite")?.innerText.replace(/\s+/g, " ")));
+  }), await ev(page, () => document.getElementById("ui-suite")?.innerText.replace(/\s+/g, " ")));
   await page.click(sel("stop"));
   const stopped = await page.waitForFunction(() => window.__ui.state === "idle", null, { timeout: 20000 }).then(() => true, () => false);
   await page.waitForTimeout(500);
-  ok("suite: Stop stops it", stopped && await ev(page, () => document.querySelector("#s75-suite .tn").textContent === "Stopped"));
+  ok("suite: Stop stops it", stopped && await ev(page, () => document.querySelector("#ui-suite .tn").textContent === "Stopped"));
   await page.context().close();
 }
 
@@ -615,7 +615,7 @@ async function fitChecks(page, board) {
   const bad = [];
   const inside = () => ev(page, () => {
     const W = innerWidth, H = innerHeight;
-    const body = document.querySelector(window.__s75.S.fullscreen ? ".fsview .pbody" : "#s75 .pbody");
+    const body = document.querySelector(window.__uiCtx.S.fullscreen ? ".fsview .pbody" : "#ui .pbody");
     const parts = [body, document.getElementById("keypad"), document.querySelector(".aux-keys-left"), document.querySelector(".aux-keys-right"), document.getElementById("lcd")];
     const out = parts.filter((el) => { const r = el?.getBoundingClientRect(); return r && r.width && (r.bottom > H + 0.5 || r.right > W + 0.5 || r.left < -0.5 || r.top < -0.5); });
     const b = body?.getBoundingClientRect();
@@ -624,21 +624,21 @@ async function fitChecks(page, board) {
   const set = (fn, arg) => ev(page, fn, arg).then(() => page.waitForTimeout(400));
   for (const [w, h] of FIT_SIZES) {
     await page.setViewportSize({ width: w, height: h });
-    await set(() => { const U = window.__s75; U.S.layers = []; U.S.menu = null; U.S.zoom = null; U.S.fullscreen = false; U.invalidate(); });
+    await set(() => { const U = window.__uiCtx; U.S.layers = []; U.S.menu = null; U.S.zoom = null; U.S.fullscreen = false; U.invalidate(); });
     const max = await inside();
     if (!max.ok) bad.push(`${w}x${h} Max ${JSON.stringify(max.body)}`);
-    const top = await ev(page, () => window.__s75.bodyGeom().steps.at(-1) ?? null);
+    const top = await ev(page, () => window.__uiCtx.bodyGeom().steps.at(-1) ?? null);
     if (top != null) {
-      await set((z) => { const U = window.__s75; U.S.zoom = z; U.invalidate(); }, top);
+      await set((z) => { const U = window.__uiCtx; U.S.zoom = z; U.invalidate(); }, top);
       const c = await inside();
       if (!c.ok) bad.push(`${w}x${h} ${top}% ${JSON.stringify(c.body)}`);
     }
     if (w > h && w < 1000) {
-      await set(() => { const U = window.__s75; U.S.zoom = null; U.S.fullscreen = true; U.invalidate(); });
+      await set(() => { const U = window.__uiCtx; U.S.zoom = null; U.S.fullscreen = true; U.invalidate(); });
       const f = await inside();
       if (!f.ok || f.lcdW < 150) bad.push(`${w}x${h} fullscreen ${JSON.stringify(f)}`);
     }
-    await set(() => { const U = window.__s75; U.S.zoom = null; U.S.fullscreen = false; U.invalidate(); });
+    await set(() => { const U = window.__uiCtx; U.S.zoom = null; U.S.fullscreen = false; U.invalidate(); });
   }
   await page.setViewportSize(back);
   await page.waitForTimeout(400);
@@ -682,11 +682,11 @@ if (!process.env.SKIP_BOOT) {
   ok("4.6 Start shows Please wait with Stop", seenWait && await page.locator(sel("stop")).isVisible());
   // once qemu is up (the module takes keys) and before the phone's first
   // frame, the state is "booting"
-  await page.waitForFunction(() => window.__qemu?._wasm_send_key || window.__s75.B.s.firstFrameV != null,
+  await page.waitForFunction(() => window.__qemu?._wasm_send_key || window.__uiCtx.B.s.firstFrameV != null,
     null, { timeout: 120000 }).catch(() => {});
   const early = await ev(page, () => ({
-    qemu: !!window.__qemu?._wasm_send_key, firstFrame: window.__s75.B.s.firstFrameV,
-    state: window.__ui.state, phase: window.__s75.phase(),
+    qemu: !!window.__qemu?._wasm_send_key, firstFrame: window.__uiCtx.B.s.firstFrameV,
+    state: window.__ui.state, phase: window.__uiCtx.phase(),
   }));
   ok("test hooks: __ui.state is booting once qemu is up, before the first frame",
     early.qemu && early.firstFrame == null && early.state === "booting" && early.phase === "starting", JSON.stringify(early));
@@ -709,7 +709,7 @@ if (!process.env.SKIP_BOOT) {
   await page.waitForFunction(() => window.__ui.state === "running", null, { timeout: 180000 });
   await page.waitForTimeout(1500);
   ok("4.7 the first frame ends Booting: Running", await ev(page, () =>
-    window.__s75.phase() === "running" && !document.querySelector(".pwbox")));
+    window.__uiCtx.phase() === "running" && !document.querySelector(".pwbox")));
   ok("5 phone: the status bar is over the phone body, 46px", await ev(page, () => {
     const b = document.querySelector(".stbar").getBoundingClientRect();
     return Math.round(b.height) === 46 && !!document.querySelector(".pbody");
@@ -758,15 +758,15 @@ if (!process.env.SKIP_BOOT) {
   await page.click(sel("open-controls"));
   await page.waitForTimeout(300);
   ok("4.7 the controls open from the status bar, Stop phone first", await ev(page, () => {
-    const c = document.getElementById("s75-controls");
+    const c = document.getElementById("ui-controls");
     const first = c?.querySelector(".sbi > *");
     return !!c && first?.dataset.test === "stop";
   }));
   ok("4.7 the controls' close is labelled", await ev(page, () =>
-    document.querySelector('#s75-controls [aria-label="Close the controls"]') != null));
+    document.querySelector('#ui-controls [aria-label="Close the controls"]') != null));
   ok("4.11 the Screen zoom row reads Max", /Screen zoom\s*Max/.test(await rowLoc(page, "Screen zoom").innerText()));
   await clickRow(page, "Screen zoom");
-  ok("6 zoom: Max names its percentage in device pixels", /\d+%/.test(await ev(page, () => document.getElementById("s75-zoom").innerText)));
+  ok("6 zoom: Max names its percentage in device pixels", /\d+%/.test(await ev(page, () => document.getElementById("ui-zoom").innerText)));
   await softKey(page, "Back");
   await clickRow(page, "Export");
   // what a run offers to download: the flash, no EFA sidecar on a Siemens
@@ -782,7 +782,7 @@ if (!process.env.SKIP_BOOT) {
   await softKey(page, "Back");
 
   // the HUD with a live guest
-  await ev(page, () => window.__s75.B.setHud(true));
+  await ev(page, () => window.__uiCtx.B.setHud(true));
   await page.waitForTimeout(1500);
   ok("hud: with a live guest, line 1 is speed, MIPS, fps", await ev(page, () =>
     !document.getElementById("hud").hidden && /\d+\.\d\d× .*MIPS.*fps/.test(document.getElementById("hud-metrics").textContent)));
@@ -808,21 +808,21 @@ if (!process.env.SKIP_BOOT) {
       /\.png$/.test(d?.suggestedFilename() ?? "") && JSON.stringify(got) === JSON.stringify(want.canvas),
       `PNG ${got} vs canvas ${want.canvas} (box ${want.box})`);
   }
-  await ev(page, () => window.__s75.B.setHud(false));
+  await ev(page, () => window.__uiCtx.B.setHud(false));
   ok("hud: off hides it", await ev(page, () => document.getElementById("hud").hidden));
 
   // recording: Record video in the controls, the bar while it runs, Stop
   // recording hands over the file
-  const recSupported = await ev(page, () => window.__s75.B.s.recSupported);
+  const recSupported = await ev(page, () => window.__uiCtx.B.s.recSupported);
   if (!recSupported) ok("record: this browser can record the screen", false);
   else {
     const live = () => ev(page, () => document.getElementById("live-region").textContent);
     await page.locator(`${sel("record")}:visible`).first().click();
-    const started = await page.waitForFunction(() => window.__s75.B.s.recording, null, { timeout: 5000 }).then(() => true, () => false);
+    const started = await page.waitForFunction(() => window.__uiCtx.B.s.recording, null, { timeout: 5000 }).then(() => true, () => false);
     await page.waitForTimeout(300);
     ok("record: Record video starts a capture, the button turns into Stop recording", started && await ev(page, () =>
-      document.querySelector('#s75-controls [data-test="record"]')?.getAttribute("aria-label") === "Stop recording"),
-      await ev(page, () => document.querySelector('#s75-controls [data-test="record"]')?.outerHTML.slice(0, 200)));
+      document.querySelector('#ui-controls [data-test="record"]')?.getAttribute("aria-label") === "Stop recording"),
+      await ev(page, () => document.querySelector('#ui-controls [data-test="record"]')?.outerHTML.slice(0, 200)));
     ok("record: start is announced", (await live()) === "Recording started", await live());
     // Esc only with a screen open over the phone: with none it is the
     // phone's End key, which at the idle screen crashes the S75
@@ -848,7 +848,7 @@ if (!process.env.SKIP_BOOT) {
       /^pmb887x-siemens-[\w-]+-\d{8}-\d{6}\.(mp4|webm)$/.test(d?.suggestedFilename() ?? "") && size > 1000, `${size} bytes`);
     await page.waitForTimeout(500);
     ok("record: save is announced, the status bar is back", (await live()) === "Recording saved" && await ev(page, () =>
-      !window.__s75.B.s.recording && !!document.querySelector(".stbar") && !document.querySelector(".stbar.recbar")),
+      !window.__uiCtx.B.s.recording && !!document.querySelector(".stbar") && !document.querySelector(".stbar.recbar")),
       await live());
   }
   await toBase(page);
@@ -858,7 +858,7 @@ if (!process.env.SKIP_BOOT) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.waitForTimeout(600);
   ok("3 desktop while running: the two panels, the body and the top bar", await ev(page, () =>
-    !!document.querySelector(".topbar") && !!document.getElementById("s75-runpanel") && !!document.getElementById("s75-setup")
+    !!document.querySelector(".topbar") && !!document.getElementById("ui-runpanel") && !!document.getElementById("ui-setup")
     && !!document.querySelector(".deskbody .pbody")));
   const tc = await barCentre(page, ".topbar");
   ok("5 desktop: separator, run time with name and separator centred on the bar", tc && tc.off <= 1, JSON.stringify(tc));
@@ -872,7 +872,7 @@ if (!process.env.SKIP_BOOT) {
   // banked half): the run panel's title says it while the host keeps the
   // guest under 0.80x for 3 s, and stops once it keeps up again
   {
-    const runTitle = () => ev(page, () => document.querySelector("#s75-runpanel .tn")?.textContent ?? null);
+    const runTitle = () => ev(page, () => document.querySelector("#ui-runpanel .tn")?.textContent ?? null);
     const speed = () => ev(page, () => window.__hud.diagnostics().avg10s.vratio);
     const unbanked = await page.waitForFunction(() => window.__ui.bank !== "banked", null, { timeout: 180000 })
       .then(() => true, () => false);
@@ -899,14 +899,14 @@ if (!process.env.SKIP_BOOT) {
   await page.waitForFunction(() => window.__ui.state === "idle", null, { timeout: 30000 });
   await page.waitForTimeout(800);
   ok("4.13 Stop asks, then Phone stopped with Restart and Launch another phone", await ev(page, () =>
-    window.__s75.phase() === "stopped" && !!document.querySelector('[data-test="restart"]') && !!document.querySelector('[data-test="launch-another"]')));
-  ok("4.13 the stopped run's flash is still there to save", await ev(page, () => window.__s75.B.flashSize() > 0));
+    window.__uiCtx.phase() === "stopped" && !!document.querySelector('[data-test="restart"]') && !!document.querySelector('[data-test="launch-another"]')));
+  ok("4.13 the stopped run's flash is still there to save", await ev(page, () => window.__uiCtx.B.flashSize() > 0));
   const stoppedOffers = await offered();
   ok("export: Phone stopped offers the flash and the last screen, no EFA, no card",
     stoppedOffers === "save-flash,save-screen", stoppedOffers);
   await page.click(sel("restart"));
   const again = await page.waitForFunction(() => window.__ui.state === "running", null, { timeout: 180000 }).then(() => true, () => false);
-  ok("4.13 Restart runs the phone again from its own flash", again && await ev(page, () => window.__s75.phase() === "running"));
+  ok("4.13 Restart runs the phone again from its own flash", again && await ev(page, () => window.__uiCtx.phase() === "running"));
   await pressStop(page);
   await page.waitForFunction(() => window.__ui.state === "idle", null, { timeout: 30000 });
   await page.waitForTimeout(500);
@@ -928,7 +928,7 @@ if (!process.env.SKIP_BOOT) {
     await w.close();
     window.showDirectoryPicker = async () => dir;
   });
-  const picked = await ev(page, () => window.__s75.B.pickCardFolder());
+  const picked = await ev(page, () => window.__uiCtx.B.pickCardFolder());
   await setSettings(page, { gsm: false });
   await pressStart(page);
   await page.waitForFunction(() => window.__ui.state === "running", null, { timeout: 180000 });
@@ -937,12 +937,12 @@ if (!process.env.SKIP_BOOT) {
     !!document.querySelector('.stbar [aria-label="Network: off"]') && window.__ui.gprs.state === "off"));
   await pressStop(page);
   await page.waitForFunction(() => window.__ui.state === "idle", null, { timeout: 30000 });
-  await page.waitForFunction(() => window.__s75.phase() === "stopped", null, { timeout: 10000 }).catch(() => {});
+  await page.waitForFunction(() => window.__uiCtx.phase() === "stopped", null, { timeout: 10000 }).catch(() => {});
   await page.waitForTimeout(800);
   const serial = await ev(page, () => ({
     row: document.querySelector('[data-test="serial-log"] .rv')?.textContent ?? null,
-    lines: window.__s75.B.s.serialLines,
-    card: window.__s75.B.serialAll().split("\n").filter((l) => /^\[card\]/.test(l)).length,
+    lines: window.__uiCtx.B.s.serialLines,
+    card: window.__uiCtx.B.serialAll().split("\n").filter((l) => /^\[card\]/.test(l)).length,
   }));
   ok("4.13 Phone stopped: the serial log row counts the run's lines (its [card] lines here)",
     picked === "ok" && /^[1-9]\d* lines?$/.test(serial.row ?? "") && parseInt(serial.row) === serial.lines && serial.card > 0,
@@ -958,7 +958,7 @@ if (!process.env.SKIP_BOOT) {
   else {
     const page = await open(DESK);
     await bootOwnFlash(page, files);
-    const up = await page.waitForFunction(() => window.__s75.phase() === "running", null, { timeout: 180000 }).then(() => true, () => false);
+    const up = await page.waitForFunction(() => window.__uiCtx.phase() === "running", null, { timeout: 180000 }).then(() => true, () => false);
     if (!up) ok("6 KE800: the body fits", false, "it didn't reach Running");
     else { await page.waitForTimeout(1500); await fitChecks(page, "KE800"); }
     await page.context().close();

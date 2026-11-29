@@ -1,9 +1,9 @@
-// Driving the page (the S75 UI, site/ui-s75/) the way a user does. The UI
+// Driving the page (the UI, site/ui/) the way a user does. The UI
 // marks what tools press with data-test attributes ([data-test=start],
 // [data-test=stop], ...) and keeps its file pickers in the document
 // ([data-test=fullflash-input], [data-test=card-image-input]).
 // window.__ui is the run state (idle | downloading | recovering | booting |
-// running), window.__s75 the UI's own state.
+// running), window.__uiCtx the UI's own state.
 
 export const sel = (name) => `[data-test="${name}"]`;
 
@@ -14,9 +14,9 @@ export const sel = (name) => `[data-test="${name}"]`;
 export async function setSettings(page, opts = {}) {
   const set = Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined));
   if (!Object.keys(set).length) return;
-  await page.waitForFunction(() => window.__s75?.S, null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__uiCtx?.S, null, { timeout: 30000 });
   await page.evaluate((o) => {
-    const U = window.__s75;
+    const U = window.__uiCtx;
     const s = U.S.set;
     if (o.operator != null) { s.mcc = String(o.operator).slice(0, 3); s.mnc = String(o.operator).slice(3); }
     for (const k of ["startup", "gsm", "relay", "sim", "imei", "esn"]) if (k in o) s[k] = o[k];
@@ -28,7 +28,7 @@ export async function setSettings(page, opts = {}) {
 // Back to the Phone emulator screen: every screen and popup closed
 export async function toBase(page) {
   await page.evaluate(() => {
-    const U = window.__s75;
+    const U = window.__uiCtx;
     U.S.popups.length = 0;
     U.S.menu = null;
     while (U.S.layers.length) U.back();
@@ -101,13 +101,13 @@ export async function loadOwnFlash(page, files, { startup, gsm, device, siemensM
   // a file the page cannot place is never ready on its own
   await page.waitForFunction(() => window.__ui.ready, null, { timeout: 30000 }).catch(() => {});
   if (device !== undefined) {
-    await page.evaluate((d) => window.__s75.B.setDevice(d), device);
+    await page.evaluate((d) => window.__uiCtx.B.setDevice(d), device);
     await page.waitForFunction((d) => window.__ui.ready && window.__ui.device === d, device,
                                { timeout: 30000 });
   }
   if (siemensMode !== undefined) {
     await page.evaluate((m) => {
-      const B = window.__s75.B;
+      const B = window.__uiCtx.B;
       if (B.s.siemensKeys) B.setSiemensMode(m);
     }, siemensMode);
   }
@@ -125,9 +125,9 @@ export async function bootOwnFlash(page, files, opts) {
 
 // What the page says it is doing, in one line: the run state, and what it
 // downloads (from B.s: window.__ui.progress is only as new as the last render)
-export function pill(page) {
+export function statusLine(page) {
   return page.evaluate(() => {
-    const s = window.__s75.B.s;
+    const s = window.__uiCtx.B.s;
     return [window.__ui.state, s.emuState === "downloading" && `${s.dlWhat} ${s.dlLoaded}/${s.dlTotal || "?"}`]
       .filter(Boolean).join(" · ");
   });

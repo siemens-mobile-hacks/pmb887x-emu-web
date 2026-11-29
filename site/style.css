@@ -16,7 +16,7 @@
   --hud-bad: #ff5d5d;
   font-family: system-ui, "Segoe UI", Roboto, sans-serif;
 
-  /* the phone body's constant; the UI (ui-s75/running.js) sets the rest
+  /* the phone body's constant; the UI (ui/running.js) sets the rest
      (--key-h, --pad-h, --pad-w, --tab-w, --lw, --lh, ...) on the body it draws */
   --kgap: 6px;        /* between keypad rows and columns */
 }
@@ -345,29 +345,29 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
 }
 
 /* ================================================================== */
-/* The UI (ui-s75/). Values from doc/s75-ui-handoff (README section 2 and
+/* The UI (ui/). Values from doc/s75-ui-handoff (README section 2 and
    mock/*.html). The fonts and pictures are the S75 firmware's and live in
-   ui-s75/assets/, so they can be swapped in one place. */
+   ui/assets/, so they can be swapped in one place. */
 
 /* each font in two parts (scripts/split-fonts.py): the core every page draws
    (Latin, and Russian, which can be typed in any field), and the rest,
    fetched only for a page that shows such characters */
-@font-face { font-family: "S75 Medium"; src: url("ui-s75/assets/fonts/S75PixelMedium-Regular.core.woff2") format("woff2"); font-weight: 400; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
-@font-face { font-family: "S75 Medium"; src: url("ui-s75/assets/fonts/S75PixelMedium-Regular.rest.woff2") format("woff2"); font-weight: 400; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
-@font-face { font-family: "S75 Medium"; src: url("ui-s75/assets/fonts/S75PixelMedium-Bold.core.woff2") format("woff2"); font-weight: 700; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
-@font-face { font-family: "S75 Medium"; src: url("ui-s75/assets/fonts/S75PixelMedium-Bold.rest.woff2") format("woff2"); font-weight: 700; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
-@font-face { font-family: "S75 Small"; src: url("ui-s75/assets/fonts/S75PixelSmall-Regular.core.woff2") format("woff2"); font-weight: 400; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
-@font-face { font-family: "S75 Small"; src: url("ui-s75/assets/fonts/S75PixelSmall-Regular.rest.woff2") format("woff2"); font-weight: 400; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
-@font-face { font-family: "S75 Small"; src: url("ui-s75/assets/fonts/S75PixelSmall-Bold.core.woff2") format("woff2"); font-weight: 700; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
-@font-face { font-family: "S75 Small"; src: url("ui-s75/assets/fonts/S75PixelSmall-Bold.rest.woff2") format("woff2"); font-weight: 700; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
-@font-face { font-family: "S75 Tiny"; src: url("ui-s75/assets/fonts/S75PixelTiny-Italic.core.woff2") format("woff2"); font-weight: 400; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
-@font-face { font-family: "S75 Tiny"; src: url("ui-s75/assets/fonts/S75PixelTiny-Italic.rest.woff2") format("woff2"); font-weight: 400; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
+@font-face { font-family: "S75 Medium"; src: url("ui/assets/fonts/S75PixelMedium-Regular.core.woff2") format("woff2"); font-weight: 400; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
+@font-face { font-family: "S75 Medium"; src: url("ui/assets/fonts/S75PixelMedium-Regular.rest.woff2") format("woff2"); font-weight: 400; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
+@font-face { font-family: "S75 Medium"; src: url("ui/assets/fonts/S75PixelMedium-Bold.core.woff2") format("woff2"); font-weight: 700; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
+@font-face { font-family: "S75 Medium"; src: url("ui/assets/fonts/S75PixelMedium-Bold.rest.woff2") format("woff2"); font-weight: 700; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
+@font-face { font-family: "S75 Small"; src: url("ui/assets/fonts/S75PixelSmall-Regular.core.woff2") format("woff2"); font-weight: 400; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
+@font-face { font-family: "S75 Small"; src: url("ui/assets/fonts/S75PixelSmall-Regular.rest.woff2") format("woff2"); font-weight: 400; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
+@font-face { font-family: "S75 Small"; src: url("ui/assets/fonts/S75PixelSmall-Bold.core.woff2") format("woff2"); font-weight: 700; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
+@font-face { font-family: "S75 Small"; src: url("ui/assets/fonts/S75PixelSmall-Bold.rest.woff2") format("woff2"); font-weight: 700; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
+@font-face { font-family: "S75 Tiny"; src: url("ui/assets/fonts/S75PixelTiny-Italic.core.woff2") format("woff2"); font-weight: 400; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
+@font-face { font-family: "S75 Tiny"; src: url("ui/assets/fonts/S75PixelTiny-Italic.rest.woff2") format("woff2"); font-weight: 400; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
 
 /* the emulator's nodes until the UI mounts (index.html), and while no view
    shows the phone (main.js parks them) */
 .emu-nodes, .parking { position: absolute; width: 0; height: 0; overflow: hidden; visibility: hidden; }
 
-.s75 {
+.ui {
   --title: linear-gradient(90deg, #94ba29, #5a6910 70%, #4a4508);
   --label: #7b2800;
   --warn: #a8160b;
@@ -386,24 +386,24 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
    and box widths), so an even root keeps every centred box, and its text,
    on whole pixels whatever the window size */
 @supports (width: round(down, 1px, 2px)) {
-  .s75 { inset: 0 auto auto 0; width: round(down, 100%, 2px); height: round(down, 100%, 2px); }
+  .ui { inset: 0 auto auto 0; width: round(down, 100%, 2px); height: round(down, 100%, 2px); }
 }
 /* text worth copying is selectable (owner): paragraphs, info boxes (the
    phone number), the desktop top bar. Controls, the phone and the bars that
    act on a tap are not, so a double-click or long press there still acts */
-.s75 :is(p, .ib, .topbar) { user-select: text; -webkit-user-select: text; }
-.s75 :is(button, [role=button], .sk, .tt, .stbar) :is(p, .ib) { user-select: none; -webkit-user-select: none; }
+.ui :is(p, .ib, .topbar) { user-select: text; -webkit-user-select: text; }
+.ui :is(button, [role=button], .sk, .tt, .stbar) :is(p, .ib) { user-select: none; -webkit-user-select: none; }
 /* the phone's keys keep the page's own font, not the firmware's (README rule 8) */
-.s75 .keypad, .s75 .aux-keys-left, .s75 .aux-keys-right {
+.ui .keypad, .ui .aux-keys-left, .ui .aux-keys-right {
   font-family: system-ui, "Segoe UI", Roboto, sans-serif; font-size: 16px; line-height: normal; font-weight: 400;
   -webkit-font-smoothing: auto; -moz-osx-font-smoothing: auto; font-synthesis: weight style;
 }
-:where(.s75 button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: inherit; }
-.s75 :focus { outline: none; }
-.s75 button:disabled:not(.keypad *, .aux-keys-left *, .aux-keys-right *) { opacity: 1; cursor: default; }
-.s75 :focus-visible { outline: 2px solid #000; outline-offset: 1px; }
-:where(.s75) p { margin: 0; }
-.s75 img { image-rendering: pixelated; }
+:where(.ui button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: inherit; }
+.ui :focus { outline: none; }
+.ui button:disabled:not(.keypad *, .aux-keys-left *, .aux-keys-right *) { opacity: 1; cursor: default; }
+.ui :focus-visible { outline: 2px solid #000; outline-offset: 1px; }
+:where(.ui) p { margin: 0; }
+.ui img { image-rendering: pixelated; }
 
 /* ---------- pixel icons (icons.js, from the handoff's assets/icons; currentColor) ---------- */
 .px { display: inline-block; flex: none; width: 18px; height: 18px; background: currentColor;
@@ -440,13 +440,13 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
 .sk .mid img { width: 24px; height: 18px; }
 
 /* scroll bars: native ones hidden, the firmware's drawn by scrollbars.js */
-.s75 :is(.sb, .ddl, .plbox, .exf, .menu) { scrollbar-width: none; }
-.s75 :is(.sb, .ddl, .plbox, .exf, .menu)::-webkit-scrollbar { display: none; }
-.s75 .vs { position: absolute; width: 6px; pointer-events: none;
+.ui :is(.sb, .ddl, .plbox, .exf, .menu) { scrollbar-width: none; }
+.ui :is(.sb, .ddl, .plbox, .exf, .menu)::-webkit-scrollbar { display: none; }
+.ui .vs { position: absolute; width: 6px; pointer-events: none;
   background: linear-gradient(90deg, transparent 2px, #007d39 2px 4px, transparent 4px); }
-.s75 .vs i { position: absolute; left: 0; width: 6px; background: #009631; }
-.s75 :is(.plist, .eb) { position: relative; }
-.s75 .slog.nowrap { scrollbar-width: thin; }
+.ui .vs i { position: absolute; left: 0; width: 6px; background: #009631; }
+.ui :is(.plist, .eb) { position: relative; }
+.ui .slog.nowrap { scrollbar-width: thin; }
 
 /* ---------- text ---------- */
 .lab { margin: 6px 0 0 4px; font: 24px/30px "S75 Small"; color: var(--label); }
@@ -529,13 +529,13 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
 .ibtn:disabled { color: var(--dis); cursor: default; }
 
 /* ---------- fields ---------- */
-.s75 .fld { display: block; width: calc(100% - 4px); margin: 2px 0 4px 4px; height: 38px; padding: 0 6px;
+.ui .fld { display: block; width: calc(100% - 4px); margin: 2px 0 4px 4px; height: 38px; padding: 0 6px;
   border: 2px solid var(--olive); background: #fff; color: #000; font: 30px/30px "S75 Medium";
   border-radius: 0; outline: none; caret-color: #000; user-select: text; -webkit-user-select: text; }
-.s75 .fld::placeholder { color: #8a9468; opacity: 1; }
-.s75 .fld:disabled { background: #d6dbc6; border-color: #9caa63; color: #4a4d42; -webkit-text-fill-color: #4a4d42; }
-.s75 .fld:disabled::placeholder { color: #a8b07a; }
-.s75 .fld:focus-visible { outline: 2px solid #000; outline-offset: 1px; }
+.ui .fld::placeholder { color: #8a9468; opacity: 1; }
+.ui .fld:disabled { background: #d6dbc6; border-color: #9caa63; color: #4a4d42; -webkit-text-fill-color: #4a4d42; }
+.ui .fld:disabled::placeholder { color: #a8b07a; }
+.ui .fld:focus-visible { outline: 2px solid #000; outline-offset: 1px; }
 
 /* ---------- dropdowns ---------- */
 .dd { position: relative; margin: 2px 0 4px 4px; }
@@ -675,25 +675,25 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
 /* the bars' three zones (running.js zones()): the side zones are as wide as
    the wider one needs (each holds the other's group, hidden), the middle
    takes what is left and is the first to shrink */
-.stbar:not(.recbar), .s75 .topbar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); }
-.s75 .zs { display: grid; align-items: center; min-width: max-content; }
-.s75 .zs > * { grid-area: 1 / 1; display: flex; align-items: center; gap: 6px; }
-.s75 .zr > .zc { justify-content: flex-end; }
-.s75 .zg { visibility: hidden; }
-.s75 .zm { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; overflow: hidden; }
+.stbar:not(.recbar), .ui .topbar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); }
+.ui .zs { display: grid; align-items: center; min-width: max-content; }
+.ui .zs > * { grid-area: 1 / 1; display: flex; align-items: center; gap: 6px; }
+.ui .zr > .zc { justify-content: flex-end; }
+.ui .zg { visibility: hidden; }
+.ui .zm { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; overflow: hidden; }
 /* the phone bar's edges are 8px left, 4px right: the left group carries the
    difference, in both zones, so the zones stay equal */
 .stbar:not(.recbar) { padding: 0 4px; }
 .stbar .zl > .zc, .stbar .zr > .zg { padding-left: 4px; }
 /* where the middle does not fit centred on the bar, it centres in the room
    between the groups (afterDraw), and only there is the name cut */
-.stbar.zfree, .s75 .topbar.zfree { display: flex; }
-.s75 :is(.stbar, .topbar).zfree .zs { display: flex; flex: none; min-width: 0; }
-.s75 :is(.stbar, .topbar).zfree .zg { display: none; }
-.s75 :is(.stbar, .topbar).zfree .zm { flex: 1; }
+.stbar.zfree, .ui .topbar.zfree { display: flex; }
+.ui :is(.stbar, .topbar).zfree .zs { display: flex; flex: none; min-width: 0; }
+.ui :is(.stbar, .topbar).zfree .zg { display: none; }
+.ui :is(.stbar, .topbar).zfree .zm { flex: 1; }
 /* the run time keeps the slot of its widest form, "00h00" (README 11) */
-.s75 :is(.stbar, .topbar) .rt { flex: none; min-width: var(--rt-w, 0px); }
-.s75 .topbar .rt { text-align: right; }
+.ui :is(.stbar, .topbar) .rt { flex: none; min-width: var(--rt-w, 0px); }
+.ui .topbar .rt { text-align: right; }
 
 /* ---------- desktop top bar and panels ---------- */
 /* as wide as the phone body (owner), and no narrower than what it never cuts;
@@ -786,12 +786,12 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
 .slog .ts { color: var(--label); }
 
 /* the dropped-file target */
-.s75.drag .dropok { outline: 4px dashed #1a2400; outline-offset: -6px; }
+.ui.drag .dropok { outline: 4px dashed #1a2400; outline-offset: -6px; }
 
 /* the HUD keeps its own look (.hud above sets its font); only placed here,
    and the UI root's crisp rendering is undone */
 .pbody .hud { z-index: 3; }
-.s75 .hud { font-weight: 400; -webkit-font-smoothing: auto; -moz-osx-font-smoothing: auto; font-synthesis: weight style; }
+.ui .hud { font-weight: 400; -webkit-font-smoothing: auto; -moz-osx-font-smoothing: auto; font-synthesis: weight style; }
 
 /* fullscreen: the phone body alone */
 .fsx { position: absolute; top: 8px; right: 8px; z-index: 20; display: flex; gap: 8px; align-items: center; }
@@ -799,6 +799,6 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
 .pop.pop396 { width: 396px; max-height: calc(100% - 16px); }
 
 /* ?suite=: a test image, the LCD alone */
-.s75 .suite-lcd { display: flex; justify-content: center; padding: 12px 0; }
-.s75 .suite-lcd .lcd-wrap { width: min(100%, 640px); aspect-ratio: 4 / 3; }
+.ui .suite-lcd { display: flex; justify-content: center; padding: 12px 0; }
+.ui .suite-lcd .lcd-wrap { width: min(100%, 640px); aspect-ratio: 4 / 3; }
 .suite-lcd #lcd { border-radius: 6px; box-shadow: 0 0 0 1px var(--border), 0 8px 30px rgba(0,0,0,.45); }

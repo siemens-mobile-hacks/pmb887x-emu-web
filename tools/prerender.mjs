@@ -2,7 +2,7 @@
 // bundle-dist.sh), so a slow link shows it before the scripts are in.
 //   node tools/prerender.mjs <bundle dir>
 // One snapshot per layout (desktop, phone, landscape, the rule in
-// ui-s75/main.js layout()), taken with fresh storage, so the defaults. CSS
+// ui/main.js layout()), taken with fresh storage, so the defaults. CSS
 // shows the one the window's size picks; they are inert, and the UI drops
 // them on its first draw (main.js draw()).
 import http from "node:http";
@@ -42,14 +42,14 @@ try {
     // the engine and key tool are fetched after the UI shows; not needed here
     await page.route(/\/dist\/(qemu-system-arm|siemens-recalc)\./, (r) => r.abort());
     await page.goto(origin, { waitUntil: "load" });
-    await page.waitForFunction(() => document.querySelector("#s75 .scr") && window.__s75?.phase?.() === "idle", null, { timeout: 30000 });
+    await page.waitForFunction(() => document.querySelector("#ui .scr") && window.__uiCtx?.phase?.() === "idle", null, { timeout: 30000 });
     await page.evaluate(async () => {
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       await document.fonts.ready;
       await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
     });
     const html = await page.evaluate((o) => {
-      const root = document.querySelector("#s75").cloneNode(true);
+      const root = document.querySelector("#ui").cloneNode(true);
       for (const el of [root, ...root.querySelectorAll("*")]) {
         el.removeAttribute("id");
         el.removeAttribute("data-test");
@@ -59,7 +59,7 @@ try {
       return root.outerHTML;
     }, origin);
     if (html.includes(origin)) throw new Error(`the ${l.name} snapshot still names ${origin}`);
-    snaps.push(html.replace(/^<div class="s75\b/, `<div inert aria-hidden="true" class="s75pre pre-${l.name} s75`));
+    snaps.push(html.replace(/^<div class="ui\b/, `<div inert aria-hidden="true" class="ui-pre pre-${l.name} ui`));
     await ctx.close();
   }
 } finally {
@@ -67,7 +67,7 @@ try {
   server.close();
 }
 
-// the layout rule of ui-s75/main.js layout(): desktop at 1268x621 and up,
+// the layout rule of ui/main.js layout(): desktop at 1268x621 and up,
 // landscape when not desktop, at least 560 wide and under 621 tall
 const DESK = "(min-width: 1268px) and (min-height: 621px)";
 const LAND = "(min-width: 560px) and (max-height: 620.98px)";

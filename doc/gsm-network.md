@@ -190,7 +190,7 @@ While a run has the network, the left of the status bar (the top bar on
 desktop) holds a signal picture, the phone's number when the relay gave
 one, and a GPRS picture; the Network box of the Controls screen (the left
 panel on desktop) says the same in rows (`netState` in
-`site/ui-s75/running.js`, the GPRS part from `gprsView` in
+`site/ui/running.js`, the GPRS part from `gprsView` in
 `site/gsm-badge.js`; doc/ui.md has the rest). The signal picture is the
 cell, read from the bits below for the whole run: the firmware's
 searching picture until the phone is registered, full signal after, and

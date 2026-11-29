@@ -10,7 +10,7 @@
 import { chromium } from "playwright-core";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { leaveStopped, loadOwnFlash, pill, pressStart, pressStop, sel, toBase } from "./lib/page.mjs";
+import { leaveStopped, loadOwnFlash, pressStart, pressStop, sel, statusLine, toBase } from "./lib/page.mjs";
 
 const REPO = "https://git.siepatch.dev/api/v1/repos/siepatch/fullflashes/raw/";
 
@@ -42,7 +42,7 @@ const rowSel = sel("preset:" + ID);
 const rowText = () => page.locator(rowSel).first().textContent();
 const clearBtn = () => page.locator(rowSel).first().getByRole("button", { name: "Clear cache" });
 const cacheState = () => page.evaluate((id) => {
-  const B = window.__s75.B;
+  const B = window.__uiCtx.B;
   return B.presetCacheState(B.presets.find((p) => p.id === id));
 }, ID);
 const repoReqs = [];
@@ -59,15 +59,15 @@ assert("no auto-download: " + (await rowText()).trim(),
   repoReqs.length === 0 && !(await cacheState())?.count && / · download/.test(await rowText()));
 assert("Clear cache hidden (nothing cached)", !(await clearBtn().count()));
 assert("device from the preset", (await page.evaluate(() => window.__ui.device)) === "lg-ke800");
-assert("keyboard inferred", (await page.evaluate(() => window.__s75.B.s.kbd)) === "ke800");
+assert("keyboard inferred", (await page.evaluate(() => window.__uiCtx.B.s.kbd)) === "ke800");
 
 // 2. Start triggers the download (progress on Please wait), then boots
 //    from it
 await pressStart(page);
 await page.waitForFunction(() => window.__ui.state === "downloading", null, { timeout: 300000 });
-await page.waitForFunction(() => window.__s75.B.s.dlLoaded > 0, null, { timeout: 60000 }).catch(() => {});
-assert("Please wait shows download progress: " + await pill(page),
-  await page.evaluate(() => window.__s75.B.s.dlWhat === "fullflash" && window.__s75.B.s.dlLoaded > 0));
+await page.waitForFunction(() => window.__uiCtx.B.s.dlLoaded > 0, null, { timeout: 60000 }).catch(() => {});
+assert("Please wait shows download progress: " + await statusLine(page),
+  await page.evaluate(() => window.__uiCtx.B.s.dlWhat === "fullflash" && window.__uiCtx.B.s.dlLoaded > 0));
 // Please wait is a dialog over the Phone emulator screen, whose Start stays
 // in the document under it
 const wait = page.getByRole("dialog").filter({ hasText: "Please wait" });
@@ -75,7 +75,7 @@ assert("Please wait offers Cancel",
   (await wait.locator(sel("stop")).first().textContent().catch(() => "")).trim() === "Cancel");
 await page.screenshot({ path: "preset-web-dl.png" }).catch(() => {});
 await page.waitForFunction(() => window.__ui.state === "running", null, { timeout: 300000 });
-assert("boot status: " + await pill(page), await page.evaluate(() => window.__ui.state === "running" && !window.__ui.error));
+assert("boot status: " + await statusLine(page), await page.evaluate(() => window.__ui.state === "running" && !window.__ui.error));
 assert("booted device", (await page.evaluate(() => window.__ui.device)) === "lg-ke800");
 const cached = await cacheState();
 assert("preset now cached: " + JSON.stringify(cached), !!cached?.complete);
@@ -96,7 +96,7 @@ await pressStop(page).catch(() => {});
 await page.waitForFunction(() => window.__ui.state === "idle", null, { timeout: 60000 });
 // the stopped run's MEMFS image is still there, and this one is an LG
 assert("exports stay available after Stop",
-  await page.evaluate(() => window.__s75.B.flashSize() > 0)
+  await page.evaluate(() => window.__uiCtx.B.flashSize() > 0)
   && await page.getByRole("button", { name: /^Flash/ }).first().isEnabled().catch(() => false));
 assert("EFA export offered for the LG run",
   await page.getByRole("button", { name: /EFA sidecar/ }).first().isVisible().catch(() => false));
@@ -119,7 +119,7 @@ assert("own-file inference works", (await page.evaluate(() => window.__ui.device
 
 // 4. back to the preset (still cached) -> Clear cache empties it
 await toBase(page);
-await page.evaluate(() => window.__s75.B.usePreset());
+await page.evaluate(() => window.__uiCtx.B.usePreset());
 assert("preset selection survived the mode round trip",
   (await page.evaluate(() => window.__ui.preset)) === ID);
 await page.click(rowSel);

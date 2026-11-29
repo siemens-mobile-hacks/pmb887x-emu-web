@@ -54,13 +54,13 @@ async function open(name, layout, port = PORT) {
   const page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(`${name}: ${String(e).slice(0, 200)}`));
   await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle" });
-  await page.waitForSelector("#s75 .scr", { timeout: 20000 });
+  await page.waitForSelector("#ui .scr", { timeout: 20000 });
   return { name, page, ctx, layout };
 }
 
 // Show my number and the nickname as the SIM & network screen sets them
 const presetPresence = (p, show, nick) => p.page.evaluate(([show, nick]) => {
-  const U = window.__s75;
+  const U = window.__uiCtx;
   Object.assign(U.S.set, { showNum: show, nick });
   U.pushSettings();
   U.invalidate();
@@ -73,24 +73,24 @@ async function boot(p) {
 }
 
 const waitNumber = async (p) => {
-  await p.page.waitForFunction(() => window.__s75.B.s.relay?.number && window.__s75.B.s.relay.online,
+  await p.page.waitForFunction(() => window.__uiCtx.B.s.relay?.number && window.__uiCtx.B.s.relay.online,
     null, { timeout: 240000 });
-  p.number = await p.page.evaluate(() => window.__s75.B.s.relay.number);
+  p.number = await p.page.evaluate(() => window.__uiCtx.B.s.relay.number);
   return p.number;
 };
 
 // what the page's Online now shows: its label, the box's text, the entries
 // drawn (not cut), Show more / Show less, and the relay object's list
 const read = (p) => p.page.evaluate(() => {
-  const lab = [...document.querySelectorAll("#s75 p.lab")].find((e) => /^Online now/.test(e.textContent));
+  const lab = [...document.querySelectorAll("#ui p.lab")].find((e) => /^Online now/.test(e.textContent));
   const box = lab?.nextElementSibling?.matches("p.nums") ? lab.nextElementSibling : null;
-  const more = [...document.querySelectorAll("#s75 button.gbs")].find((b) => /^Show (more|less)$/.test(b.textContent));
+  const more = [...document.querySelectorAll("#ui button.gbs")].find((b) => /^Show (more|less)$/.test(b.textContent));
   const shown = !!document.querySelector('[data-test="show-number"]');
-  const online = window.__s75.B.s.relay?.online ?? null;
+  const online = window.__uiCtx.B.s.relay?.online ?? null;
   return {
     label: lab?.textContent ?? null,
     text: box?.textContent ?? null,
-    entries: box?.id === "s75-online" ? [...box.querySelectorAll(".n")].filter((s) => !s.hidden).map((s) => s.textContent.replace(/,( …)?$/, "")) : [],
+    entries: box?.id === "ui-online" ? [...box.querySelectorAll(".n")].filter((s) => !s.hidden).map((s) => s.textContent.replace(/,( …)?$/, "")) : [],
     more: more?.textContent ?? null,
     showRow: shown,
     online: online && { others: online.others, numbers: online.numbers.map((e) => e.nick ? `${e.number} (${e.nick})` : e.number) },
@@ -113,7 +113,7 @@ async function until(p, fn, ms = 10000) {
 
 async function shot(p, file) {
   await p.page.evaluate(() => {
-    const lab = [...document.querySelectorAll("#s75 p.lab")].find((e) => /^Online now/.test(e.textContent));
+    const lab = [...document.querySelectorAll("#ui p.lab")].find((e) => /^Online now/.test(e.textContent));
     lab?.scrollIntoView({ block: "center" });
   });
   await p.page.waitForTimeout(400);
@@ -190,12 +190,12 @@ try {
   ok("B hides its number: A reads 'Nobody else shows their number.'", t2 >= 0, `${t2} ms`);
   await shot(A, "phone-none-shown.png");
   await C.page.click(sel("show-number"));
-  await C.page.fill("#s75-nick-run", "Ваня");
-  await C.page.press("#s75-nick-run", "Enter");
+  await C.page.fill("#ui-nick-run", "Ваня");
+  await C.page.press("#ui-nick-run", "Enter");
   const t3 = await until(A, (r) => r.entries.join() === entry(C, "Ваня"));
   ok("C shows its number, nickname committed with Enter: A lists it", t3 >= 0, `${t3} ms`);
-  await C.page.fill("#s75-nick-run", "Ваня 2");
-  await C.page.locator("#s75-nick-run").blur();
+  await C.page.fill("#ui-nick-run", "Ваня 2");
+  await C.page.locator("#ui-nick-run").blur();
   const t4 = await until(B, (r) => r.entries.join() === sortNum([entry(A, "Max"), entry(C, "Ваня 2")]).join());
   ok("C's nickname committed on blur: B lists it", t4 >= 0, `${t4} ms`);
   await B.page.click(sel("show-number"));
@@ -212,12 +212,12 @@ try {
     ok(`${p.name}: 16 others listed, two lines drawn, Show more`, t >= 0 && r.entries.length < fits.length &&
       r.entries.join() === sortNum(fits).slice(0, r.entries.length).join(), `${r.entries.length} drawn: ${r.entries.join(", ")}`);
     await shot(p, `${p === A ? "phone" : "desk"}-many.png`);
-    await p.page.click("#s75 button.gbs:has-text('Show more')");
+    await p.page.click("#ui button.gbs:has-text('Show more')");
     const r2 = await read(p);
     ok(`${p.name}: Show more draws all, Show less`, await until(p, (x) => x.more === "Show less" && x.entries.length === fits.length) >= 0,
       `${r2.entries.length}`);
     await shot(p, `${p === A ? "phone" : "desk"}-many-open.png`);
-    await p.page.click("#s75 button.gbs:has-text('Show less')");
+    await p.page.click("#ui button.gbs:has-text('Show less')");
     ok(`${p.name}: Show less cuts to two lines again`, await until(p, (x) => x.more === "Show more" && x.entries.length < fits.length) >= 0);
   }
   for (const s of fakes) s.destroy();
@@ -233,7 +233,7 @@ try {
   if (D) {
     await D.page.waitForTimeout(3000);
     const r = await read(D);
-    ok("no relay: no Online now, no Show my number", r.label === null && !r.showRow && !(await D.page.evaluate(() => !!window.__s75.B.s.relay)));
+    ok("no relay: no Online now, no Show my number", r.label === null && !r.showRow && !(await D.page.evaluate(() => !!window.__uiCtx.B.s.relay)));
     await shot(D, "desk-norelay.png");
   }
 } catch (e) {

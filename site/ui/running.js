@@ -21,19 +21,19 @@ const STOPPING_AFTER = 5000;
 // device emulation shares the desktop's storage. Desktop keeps the old keys.
 const zoomKey = (k) => (U.layout === "desktop" ? k : `${k}-${U.land ? "land" : "phone"}`);
 export function loadZoom() {
-  const v = Number(store.get(zoomKey("s75-zoom")));
+  const v = Number(store.get(zoomKey("ui-zoom")));
   return v >= 50 ? v : null;
 }
 // the last custom zoom picked, kept while Max is on, so going back to
 // Custom zoom restores it
 function lastCustom() {
-  const v = Number(store.get(zoomKey("s75-zoom-custom")));
+  const v = Number(store.get(zoomKey("ui-zoom-custom")));
   return v >= 50 ? v : null;
 }
 function saveZoom(z) {
   U.S.zoom = z;
-  store.set(zoomKey("s75-zoom"), z == null ? "" : String(z));
-  if (z != null) store.set(zoomKey("s75-zoom-custom"), String(z));
+  store.set(zoomKey("ui-zoom"), z == null ? "" : String(z));
+  if (z != null) store.set(zoomKey("ui-zoom-custom"), String(z));
   U.invalidate();
 }
 
@@ -90,7 +90,7 @@ function tiedMax(g, roomH, maxS) {
   return lo;
 }
 
-// the UI's root is the window rounded down to even pixels (style.css .s75),
+// the UI's root is the window rounded down to even pixels (style.css .ui),
 // so the geometry is too
 const evenDown = (v) => (CSS.supports("width: round(down, 1px, 2px)") ? Math.floor(v / 2) * 2 : v);
 
@@ -560,7 +560,7 @@ function onlineSection() {
     row({ kind: "check", on: set.showNum, label: "Show my number", test: "show-number",
       onClick: () => { set.showNum = !set.showNum; saveSettings(set); sendPresence(); U.invalidate(); } }),
     lab("Nickname (optional):"),
-    field({ id: "s75-nick-run", value: set.nick, placeholder: "Shown with your number", aria: "Nickname (optional)",
+    field({ id: "ui-nick-run", value: set.nick, placeholder: "Shown with your number", aria: "Nickname (optional)",
       disabled: !set.showNum,
       filter: nickFilter,
       onInput: (v) => { set.nick = v; saveSettings(set); },
@@ -577,7 +577,7 @@ function sendPresence() {
 function onlineBox(entries) {
   const S = U.S;
   const open = S.onlineOpen;
-  const id = "s75-online";
+  const id = "ui-online";
   // each entry unbroken with its comma; the space after it, outside, is
   // where a line may break (025)
   const box = h("p", { class: "nums", id, ref: (el) => (open ? showAll(el, entries) : fitTwoLines(el, entries)) },
@@ -1004,12 +1004,12 @@ function topBar(width) {
 }
 
 function runPanel() {
-  return screen({ pic: "0061", title: runTitle(), titleLabel: runLabel(), id: "s75-runpanel", key: "runpanel",
+  return screen({ pic: "0061", title: runTitle(), titleLabel: runLabel(), id: "ui-runpanel", key: "runpanel",
     body: [stopBtn(), iconRow(), lab("Network:"), networkBox(), onlineSection(), audioSection(), cardSection({ desk: true })] });
 }
 
 function setupPanel() {
-  return screen({ pic: "1530", title: "Setup", id: "s75-setup", key: "setuppanel",
+  return screen({ pic: "1530", title: "Setup", id: "ui-setup", key: "setuppanel",
     body: [
       zoomSection({ desk: true }),
       P.kbdSections(),
@@ -1096,7 +1096,7 @@ export function afterDraw() {
   S.barFree ??= {};
   const common = `${innerWidth}|${innerHeight}|${S.zoom}|${rtSlot}|${document.fonts?.status}|${U.layout}|${U.land}`;
   // the top bar is as wide as the body, measured
-  const body = document.querySelector(".s75 .deskbody .pbody");
+  const body = document.querySelector(".ui .deskbody .pbody");
   if (body && barMeasured.body !== common + "|" + lcdSize().w) {
     barMeasured.body = common + "|" + lcdSize().w;
     const w = Math.round(body.getBoundingClientRect().width * 100) / 100;
@@ -1105,7 +1105,7 @@ export function afterDraw() {
       U.invalidate();
     }
   }
-  for (const [key, q] of [["stbar", ".s75 .stbar:not(.recbar)"], ["topbar", ".s75 .topbar"]]) {
+  for (const [key, q] of [["stbar", ".ui .stbar:not(.recbar)"], ["topbar", ".ui .topbar"]]) {
     const bar = document.querySelector(q);
     if (!bar) { barMeasured[key] = null; continue; }
     const inputs = `${S.barIn?.[key]}|${common}|${S.deskBodyW}`;

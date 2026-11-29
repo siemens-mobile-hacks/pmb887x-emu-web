@@ -1,5 +1,5 @@
 // Compare the keypad and side-key geometry of two served copies of the
-// current page (the S75 UI on both sides: there is no old-UI build to diff
+// current page (the UI on both sides: there is no old-UI build to diff
 // against any more), e.g. a checkout with a change against one without it.
 //
 //   node tools/uidiff.mjs <portA> <portB> [width] [height]
@@ -58,7 +58,7 @@ async function probe(port) {
   await page.waitForFunction(() => window.__ui.state === "running", null, { timeout: 180000 });
   // after the boot, not only via localStorage: the page follows the running
   // device's keyboard and would overwrite the stored one
-  await page.evaluate((k) => window.__s75.B.setKeyboard(k), KBD);
+  await page.evaluate((k) => window.__uiCtx.B.setKeyboard(k), KBD);
   await page.waitForTimeout(500);
   const r = await page.evaluate(PROBE);
   await page.close();

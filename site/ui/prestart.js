@@ -301,7 +301,7 @@ export function phoneList({ desk = false, onPicked } = {}) {
   const r = (p) => presetRow(p, { desk, onClick: () => pick(p) });
   const list = [
     lab("Search:"),
-    field({ id: "s75-search", value: S.search, aria: "Search phones",
+    field({ id: "ui-search", value: S.search, aria: "Search phones",
       onInput: (v) => { S.search = v; U.invalidate(); } }),
     // the own file is pinned above the phones, on both layouts (README 11)
     s.ownBin ? (() => {
@@ -421,7 +421,7 @@ export function deviceBody(p, { split = false } = {}) {
   const head = [
     txt(intro),
     lab("Search:"),
-    field({ id: "s75-devsearch", value: S.devSearch, aria: "Search phones", onInput: (v) => { S.devSearch = v; U.invalidate(); } }),
+    field({ id: "ui-devsearch", value: S.devSearch, aria: "Search phones", onInput: (v) => { S.devSearch = v; U.invalidate(); } }),
   ];
   const rows = list.map((b) => row({ kind: "radio", on: s.device === b.id, label: b.label, key: "d-" + b.id,
     // the list opens scrolled to the selected board
@@ -444,7 +444,7 @@ function validField(name, value, screenTitle) {
 function settingField(name, { title, disabled, inputmode, maxlength, filter, placeholder, aria }) {
   const { S } = U;
   return field({
-    id: "s75-" + name, value: S.set[name], disabled, inputmode, maxlength, filter, placeholder, aria,
+    id: "ui-" + name, value: S.set[name], disabled, inputmode, maxlength, filter, placeholder, aria,
     onInput: (v) => { S.set[name] = v; saveSettings(S.set); U.pushSettings(); U.invalidate(); },
     onCommit: (v) => {
       if (S.leaving || disabled || !RX[name]) return;
@@ -467,9 +467,9 @@ export function simSections() {
     lab("SIM:"),
     row({ kind: "radio", on: !noSim, label: "Virtual SIM", onClick: () => change("sim", "virtual") }),
     row({ kind: "radio", on: noSim, label: "No SIM", onClick: () => change("sim", "none") }),
-    lab("MCC (3 digits):", { id: "s75-l-mcc" }),
+    lab("MCC (3 digits):", { id: "ui-l-mcc" }),
     settingField("mcc", { title, disabled: noSim, inputmode: "numeric", maxlength: 3, aria: "MCC (3 digits)" }),
-    lab("MNC (2 or 3 digits):", { id: "s75-l-mnc" }),
+    lab("MNC (2 or 3 digits):", { id: "ui-l-mnc" }),
     settingField("mnc", { title, disabled: noSim, inputmode: "numeric", maxlength: 3, aria: "MNC (2 or 3 digits)" }),
   ];
   const net = [
@@ -498,12 +498,12 @@ export function advSections() {
   return [
     lab("Startup:"),
     startupRows(set, change),
-    lab("IMEI (15 digits):", { id: "s75-l-imei" }),
+    lab("IMEI (15 digits):", { id: "ui-l-imei" }),
     // Brute-force ESN: the fullflash's own (README 11), "–" when unreadable
-    brute ? field({ id: "s75-imei", value: s.ownImei ?? "–", disabled: true, aria: "IMEI (15 digits)" })
+    brute ? field({ id: "ui-imei", value: s.ownImei ?? "–", disabled: true, aria: "IMEI (15 digits)" })
       : settingField("imei", { title, inputmode: "numeric", maxlength: 15, aria: "IMEI (15 digits)" }),
-    lab("ESN (8 hex):", { id: "s75-l-esn" }),
-    brute ? field({ id: "s75-esn", value: s.ownEsn ?? "–", disabled: true, aria: "ESN (8 hex)" })
+    lab("ESN (8 hex):", { id: "ui-l-esn" }),
+    brute ? field({ id: "ui-esn", value: s.ownEsn ?? "–", disabled: true, aria: "ESN (8 hex)" })
       : settingField("esn", { title, maxlength: 8, aria: "ESN (8 hex)" }),
     txt(brute ? "Brute-force ESN is selected, IMEI and ESN come from the fullflash."
       : "IMEI and ESN are written to the phone's memory at Start."),

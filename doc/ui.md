@@ -1,9 +1,9 @@
 # The UI
 
 The page has one UI: the screens of a Siemens phone's firmware (the S75's
-fonts, pictures and green), drawn by the modules in `site/ui-s75/`. Its
+fonts, pictures and green), drawn by the modules in `site/ui/`. Its
 look and behaviour were specified in `doc/s75-ui-handoff/` (kept on disk,
-not in git); the comments in `site/ui-s75/` cite it as "README <section>",
+not in git); the comments in `site/ui/` cite it as "README <section>",
 "rule <n>" and frame numbers (041, 106, …). There is no other UI, no flag
 and no toggle.
 
@@ -22,7 +22,7 @@ and no toggle.
   keys, screen box and HUD first, then the UI's own rules (fonts, screens,
   rows, popups, bars, phone body).
 - **`site/app.js`** runs the emulator, boards, card, GSM, keyboards and
-  typing, and has no UI of its own. It mounts `ui-s75/main.js` once
+  typing, and has no UI of its own. It mounts `ui/main.js` once
   `boards.tar` is in (or 3 s on) and hands it the bridge, `uiBridge`:
   - `B.s`: one snapshot of everything the views draw from (run state,
     firmware choice, download and ESN counters, errors, the EXIT report,
@@ -44,12 +44,12 @@ and no toggle.
     and the run's life below.
 - **`site/settings.js`**: `bootSettings`, what the next Start boots with
   (SIM, operator, startup mode, GSM, relay, Show my number, nickname,
-  IMEI, ESN). The UI keeps its own remembered copy (`s75-settings`)
+  IMEI, ESN). The UI keeps its own remembered copy (`ui-settings`)
   and copies it in at mount and before Start (`U.pushSettings()`); `boot()`
   reads only `bootSettings`. The same file has `store`, the localStorage
   wrapper both sides use (a browser that blocks site data remembers
   nothing).
-- **The vdom** (`ui-s75/vdom.js`): views are plain functions returning
+- **The vdom** (`ui/vdom.js`): views are plain functions returning
   `h()` trees; `patch()` brings the live DOM in line in place, so focus,
   caret, scroll positions and the moved-in emulator nodes survive every
   redraw. An element keeps one listener per event type for its life,
@@ -57,7 +57,7 @@ and no toggle.
   frame; a 250 ms tick redraws only for what is timed on screen (Please
   wait's animation, a run time or countdown when its second changes).
 
-### The modules (`site/ui-s75/`)
+### The modules (`site/ui/`)
 
 | Module | Holds |
 |---|---|
@@ -78,7 +78,7 @@ and no toggle.
 ## Layouts
 
 `layout()` in `main.js` picks one on every resize, and the root
-(`#s75`) gets its class:
+(`#ui`) gets its class:
 
 - **Desktop** (`.lay-desk`): `innerWidth >= 1268 && innerHeight >= 621`.
   Before Start the Phone emulator screen is one wide screen (at most
@@ -108,13 +108,13 @@ and the zoom. `phoneBody()` hands them to the CSS as custom properties
 no keys for the board keeps its column, so the screen stays centred; a
 side key that prints a word widens its columns on the phone layouts.
 Zoom: Max (the largest that fits) or a custom step in 25% of device
-pixels, remembered per layout (`s75-zoom*`); a custom step that no longer
+pixels, remembered per layout (`ui-zoom*`); a custom step that no longer
 fits draws at Max but stays saved.
 
 ## The run's life
 
 The run state is `B.s.emuState`: idle, downloading, recovering (ESN),
-booting, running. The UI's own phase (`__s75.phase()`) is idle, starting
+booting, running. The UI's own phase (`__uiCtx.phase()`) is idle, starting
 (Please wait), running or stopped. The bus events that move it:
 
 - `firstframe`: the phone drew its first LCD frame. Please wait gives way
@@ -175,7 +175,7 @@ recalculating the keys. Closing or reloading the tab never asks.
   `exitCode`, `slow`, `stalled`, `progress` (`{ msg }`: the step under
   way), `noEfa`, `bank`, `serialTap`, `gprs`, `gsm`, `relay`
   (`{ state, number }`), `exit` (`{ type, code, fields }`).
-- **`window.__s75`** is `U`: `B` (the bridge, so `__s75.B.s` is the
+- **`window.__uiCtx`** is `U`: `B` (the bridge, so `__uiCtx.B.s` is the
   snapshot), `S` (the UI's state: layers, popups, menu, zoom, run, …),
   `phase()`, `invalidate()`, `open(id)`, `back()`, `popup(spec)`,
   `pushSettings()`, `bodyGeom()`, `layout`, `land`.
@@ -192,16 +192,21 @@ recalculating the keys. Closing or reloading the tab never asks.
 
 | Key | What |
 |---|---|
-| `s75-settings` | the SIM & network and Advanced settings (JSON) |
-| `s75-recent` | the recently started phones (JSON) |
-| `s75-zoom`, `s75-zoom-custom` (desktop); `-phone`, `-land` suffixed on the phone layouts | the zoom and the last custom step |
-| `ff-preset` | the selected preset (app.js); on the first visit with no `s75-recent` it becomes the first recent phone, once |
+| `ui-settings` | the SIM & network and Advanced settings (JSON) |
+| `ui-recent` | the recently started phones (JSON) |
+| `ui-zoom`, `ui-zoom-custom` (desktop); `-phone`, `-land` suffixed on the phone layouts | the zoom and the last custom step |
+| `ff-preset` | the selected preset (app.js); on the first visit with no `ui-recent` it becomes the first recent phone, once |
 | `siemens-mode` | Own fullflash ▸ Siemens keys |
 | `siemens-esn-v1` | ESNs a brute force found, keyed on IMEI + stored key |
 | `kbd-keyboard`, `kbd-variant`, `kbd-board:<board>`, `kbd-typing`, `kbd-hints` (`kbd-layout` is read once, from an older page) | the keyboard, its language, per-board choice, Type letters, Show shortcuts on keys |
 | `opt-sound`, `opt-hud` | Sound, the performance HUD |
 | `ser-wrap`, `ser-tail` | the serial log's Wrap lines and Follow |
 | `gsm-relay-imsi` (and `gsm-relay-imsi-tab` in sessionStorage) | the relay's IMSI, so the phone number survives a reload |
+
+The `ui-*` keys were `s75-*` until 2026-11-29. `ui/ctx.js` moves each
+old key to its new name once, as it is evaluated (before `mount()` and
+anything that reads them); a new key already present wins, and the old
+one is removed either way.
 
 ## Decisions where the spec was silent
 

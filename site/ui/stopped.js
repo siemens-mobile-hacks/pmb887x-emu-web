@@ -114,8 +114,8 @@ export function stoppedView(st = U.S.stopped) {
     // under Next
     body = [reason, downloads(st), next(st), lab(head), lastScreen(st), report()];
   }
-  const scr = h("section", { class: ["scr", desk ? "stopped wide" : "full"], key: "stopped", role: "region", "aria-labelledby": "s75-stopped-t" },
-    titleBar({ pic: "0061", title: "Phone stopped", id: "s75-stopped-t" }),
+  const scr = h("section", { class: ["scr", desk ? "stopped wide" : "full"], key: "stopped", role: "region", "aria-labelledby": "ui-stopped-t" },
+    titleBar({ pic: "0061", title: "Phone stopped", id: "ui-stopped-t" }),
     h("div", { class: "sb" }, h("div", { class: "sbi" }, body)));
   const layers = U.S.run ? [] : U.S.layers.map((l, i) => U.layerView(l, i));
   return h("div", { class: desk ? "center stopc" : "page", key: "stoppedv" }, scr, layers);

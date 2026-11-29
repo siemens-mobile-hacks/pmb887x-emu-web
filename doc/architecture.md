@@ -173,7 +173,7 @@ thread is using them).
 
 ### Page (site/)
 
-The page is one UI, drawn by the modules in `site/ui-s75/` and mounted by
+The page is one UI, drawn by the modules in `site/ui/` and mounted by
 `site/app.js`; [ui.md](ui.md) describes it (layouts, screens, the bridge
 between the two, test hooks). `app.js` runs the emulator and has no UI of
 its own: `index.html` holds only its nodes (the LCD canvas with the HUD and
@@ -288,7 +288,7 @@ region, and the UI places them in the phone body it draws. All the CSS is
   `:where(body){min-height:947px}`. `viewport-fit=cover` is deliberately not
   set, so the viewport stops above the system bars.
 - The phone body's geometry is computed, not left to CSS: `bodyGeom()`
-  (`ui-s75/running.js`) sizes the LCD, the keypad rows and the side-key
+  (`ui/running.js`) sizes the LCD, the keypad rows and the side-key
   columns for the layout and zoom, and hands them to the CSS as custom
   properties on the body (`--lw`/`--lh` the screen box, `--key-h`,
   `--pad-h`, `--pad-w`, `--tab-w`, `--side`, the paddings). The keypad is

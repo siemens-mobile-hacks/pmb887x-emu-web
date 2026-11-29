@@ -56,7 +56,7 @@ for (const mode of modes) {
     await page.close();
     continue;
   }
-  await page.evaluate((m) => window.__s75.B.setSiemensMode(m), mode);
+  await page.evaluate((m) => window.__uiCtx.B.setSiemensMode(m), mode);
 
   const t0 = Date.now();
   await pressStart(page);
@@ -81,7 +81,7 @@ for (const mode of modes) {
   }
 
   // the ESN the run booted with (a recovered one in recover-esn mode)
-  const esn = frozen ? "" : await bounded(page.evaluate(() => window.__s75.B.s.esn), "");
+  const esn = frozen ? "" : await bounded(page.evaluate(() => window.__uiCtx.B.s.esn), "");
   const pass = !frozen && !failed && !last.exit && last.fb > 0 && last.insns > 5e8;
   const took = ((Date.now() - t0) / 1000).toFixed(0);
 

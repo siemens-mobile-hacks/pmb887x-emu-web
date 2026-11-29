@@ -95,7 +95,7 @@ for (const [code, key] of Object.entries(CODE_TO_KEY)) {
 const $ = (id) => document.getElementById(id);
 // the page's query; it never changes while the page lives
 const QS = new URLSearchParams(location.search);
-// The UI (site/ui-s75/) hears about changes on uiBus and acts through
+// The UI (site/ui/) hears about changes on uiBus and acts through
 // `uiBridge` at the bottom.
 const uiBus = new EventTarget();
 const uiEmit = (type, detail) => uiBus.dispatchEvent(new CustomEvent(type, { detail }));
@@ -3138,8 +3138,8 @@ function viewportReport() {
       ? `${Math.round(visualViewport.width)}x${Math.round(visualViewport.height)}` : null,
     dpr: +devicePixelRatio.toFixed(2),
     fullscreen: !!document.fullscreenElement,
-    layout: ["lay-desk", "lay-phone"].find((c) => document.getElementById("s75")?.classList.contains(c))?.slice(4) ?? null,
-    land: !!document.getElementById("s75")?.classList.contains("land"),
+    layout: ["lay-desk", "lay-phone"].find((c) => document.getElementById("ui")?.classList.contains(c))?.slice(4) ?? null,
+    land: !!document.getElementById("ui")?.classList.contains("land"),
     lcd: r(canvas), keypad: r($("keypad")),
   };
 }
@@ -3690,12 +3690,12 @@ const uiShownP = new Promise((r) => { uiShown = r; });
     : (f) => setTimeout(f, 800);
   // the UI's pictures first (small; a GPRS icon must never show as a
   // missing image when it first lights up), then the engine
-  uiShownP.then(() => idle(() => import("./ui-s75/main.js")
+  uiShownP.then(() => idle(() => import("./ui/main.js")
     .then((m) => m.preloadPictures()).catch(() => {}).finally(kick)));
 }
 
 /* ------------------------------------------------------------------ */
-/* what the UI (site/ui-s75/) reads and calls                          */
+/* what the UI (site/ui/) reads and calls                              */
 /* ------------------------------------------------------------------ */
 
 const fileSize = (path) => {
@@ -3944,13 +3944,13 @@ const uiBridge = {
 // mounted once boards.tar is in (or 3 s on), so the first draw already has
 // the rows the board decides (Accessory) and doesn't change under the
 // prerendered start screen it replaces
-import("./ui-s75/main.js")
+import("./ui/main.js")
   .then((m) => Promise.race([boardsReady, new Promise((r) => setTimeout(r, 3000))]).then(() => m.mount(uiBridge)))
   // the first draw is a frame away; a layout after it asks for the fonts
   .then(() => new Promise((r) => requestAnimationFrame(() => { void document.body.offsetHeight; r(); })))
   .then(() => document.fonts.ready)
   .then(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))))
-  .catch((e) => console.error("[ui-s75]", e))
+  .catch((e) => console.error("[ui]", e))
   .finally(uiShown);
 
 // ?suite= runs headlessly (tools/tcgisa.mjs): the same path as pressing

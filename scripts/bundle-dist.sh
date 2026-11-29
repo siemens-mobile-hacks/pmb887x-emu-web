@@ -39,7 +39,7 @@ if [ "${BUNDLE_SYMBOLS:-0}" = 1 ]; then note "including .symbols maps"; fi
 # The editable page (site/ top level; index.html pulls in the rest).
 page="index.html app.js boards.js exit-report.js otp.js ua.js style.css keyboards.js fullflashes.js siemensfw.js recalc.js recalc-worker.js audio-worklet.js gprs-net.js gsm-badge.js gsm-relay.js mic.js sdcard.js settings.js"
 # the UI: its modules, fonts and firmware pictures
-ui=$(cd "$SITE" && find ui-s75 -type f | sort)
+ui=$(cd "$SITE" && find ui -type f | sort)
 # page images (style.css references them by relative path)
 images="img/ke970-wheel.webp"
 
@@ -51,7 +51,7 @@ for f in $page $images; do
 done
 # index.html's modulepreload list must name the page's modules as they are
 node "$WEB_DIR/tools/page-preloads.mjs" --check || fail "run node tools/page-preloads.mjs"
-[ -f "$SITE/ui-s75/main.js" ] || fail "site/ui-s75/main.js missing"
+[ -f "$SITE/ui/main.js" ] || fail "site/ui/main.js missing"
 # a page file added to site/ but not to the lists above would only be
 # missed in production
 if git -C "$WEB_DIR" rev-parse --git-dir >/dev/null 2>&1; then

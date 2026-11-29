@@ -1,6 +1,6 @@
-// What the next Start boots with. The UI (ui-s75/) writes it before Start;
+// What the next Start boots with. The UI (ui/) writes it before Start;
 // boot() in app.js reads it. Nothing here is remembered: the UI keeps its
-// own settings (localStorage "s75-settings") and copies them in.
+// own settings (localStorage "ui-settings") and copies them in.
 export const BOOT_DEFAULTS = Object.freeze({
   sim: "virtual",        // "virtual" | "none"
   operator: "00101",     // MCC + MNC

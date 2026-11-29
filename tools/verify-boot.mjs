@@ -29,7 +29,7 @@ const mode = process.env.SIEMENS_MODE;
 // Advanced > Siemens keys, offered only for a Siemens image
 await bootOwnFlash(page, fullflashFiles, { startup: "ONLINE", siemensMode: mode || undefined });
 if (mode) {
-  const set = await pageCall(page.evaluate((m) => window.__s75.B.s.siemensKeys && window.__s75.B.s.siemensMode === m, mode),
+  const set = await pageCall(page.evaluate((m) => window.__uiCtx.B.s.siemensKeys && window.__uiCtx.B.s.siemensMode === m, mode),
                              "the Siemens keys mode");
   console.log(`[${tag}] Siemens keys: ${set ? mode : "no such mode for this device"}`);
 }

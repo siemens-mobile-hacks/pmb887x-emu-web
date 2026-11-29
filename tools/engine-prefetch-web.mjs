@@ -13,7 +13,7 @@
 import { chromium } from "playwright-core";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { leaveStopped, loadOwnFlash, pill, pressStart, pressStop } from "./lib/page.mjs";
+import { leaveStopped, loadOwnFlash, pressStart, pressStop, statusLine } from "./lib/page.mjs";
 
 const FF = fileURLToPath(new URL("../fullflashes/s75_working20060710172101.bin", import.meta.url));
 if (!existsSync(FF)) { console.error(`missing ${FF}`); process.exit(1); }
@@ -66,11 +66,11 @@ assert("page interactive mid-download (device inferred)", true);
 // 2. Start before the download finishes rides the same fetch out
 await pressStart(page);
 await page.waitForFunction(
-  () => window.__ui.state === "downloading" && window.__s75.B.s.dlWhat === "engine",
+  () => window.__ui.state === "downloading" && window.__uiCtx.B.s.dlWhat === "engine",
   null, { timeout: 5000 });
 const ridingBytes = await page.evaluate(() => window.__engine().loaded);
 assert(`Start rides the in-flight download (${(ridingBytes / 1048576).toFixed(1)} MiB in): `
-  + await pill(page), ridingBytes > 0);
+  + await statusLine(page), ridingBytes > 0);
 assert("no second fetch for the riding Start", wasmReqs.length === 1);
 
 // Cancel aborts, page back to idle
@@ -98,7 +98,7 @@ await pressStart(page);
 await page.waitForFunction(() => window.__ui.state === "running", null, { timeout: 90000 });
 await page.waitForTimeout(1000);
 assert("warm boot: zero wasm fetches", wasmReqs.length === before);
-assert("warm boot state: " + await pill(page), await page.evaluate(() => window.__ui.state === "running" && !window.__ui.error));
+assert("warm boot state: " + await statusLine(page), await page.evaluate(() => window.__ui.state === "running" && !window.__ui.error));
 
 await pressStop(page).catch(() => {});
 await page.waitForFunction(() => window.__ui.state === "idle", null, { timeout: 60000 });

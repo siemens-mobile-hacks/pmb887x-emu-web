@@ -44,7 +44,7 @@ const dist = opt("dist", "dist");
 const port = opt("port", process.env.PORT || "8080");
 
 const b = await chromium.launch({ headless: true });
-// the desktop layout (from 1268x621, layout() in site/ui-s75/main.js)
+// the desktop layout (from 1268x621, layout() in site/ui/main.js)
 const p = await b.newPage({ viewport: { width: 1280, height: 900 } });
 const errs = [];
 p.on("pageerror", (e) => errs.push(String(e).slice(0, 200)));
