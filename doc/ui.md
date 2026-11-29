@@ -142,9 +142,17 @@ recalculating the keys. Closing or reloading the tab never asks.
   that opens without a gesture (a stall, a card failure, an error) and a
   blocking error. Back closes the topmost; during Please wait it stops or
   cancels the start. The page has no entry of its own, so at the top Back
-  leaves the page, whatever the phone is doing.
+  leaves the page, whatever the phone is doing. Each entry carries its
+  depth (`history.state.ui`): a Back that skips several entries closes as
+  many things, and the browser's Forward onto an entry whose screen has
+  closed is undone at once.
 - The topmost popup, else Please wait, else an open menu, else the top
   layer is modal: everything outside it is `inert`, the phone included.
+  Inert covers focus and the pointer only. Physical keys still go to a
+  running phone under an open screen (Serial log, Help, Controls, …), as
+  the spec's "keys keep going to the phone" asks, unless a text field or a
+  Tab-focused control has them (below); only a popup, Please wait and an
+  open menu keep every key from it.
 - Esc closes the topmost dropdown, menu, popup or screen (or leaves the
   fullscreen view) and is never sent to the phone; an Esc within 500 ms of
   one is swallowed. A Tab-focused control keeps the keys; Esc gives them

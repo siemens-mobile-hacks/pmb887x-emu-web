@@ -49,58 +49,69 @@ const esnHex = (esn) => (esn >>> 0).toString(16).padStart(8, "0");
 /* the two flash operations                                             */
 /* ------------------------------------------------------------------ */
 
-// Stages the image in the module's own heap. Both operations work on it
-// there, so a 64 MiB fullflash crosses the boundary once.
-async function stage(flashBytes) {
-  const M = await loadSiemensFW();
-  const ptr = M._sr_flash_alloc(flashBytes.length);
-  M.HEAPU8.set(flashBytes, ptr);
-  return M;
+// Stages the image in the module's own heap, hands the module to use() and
+// frees the image again. Both operations work on it there, so a 64 MiB
+// fullflash crosses the boundary once. The module has one flash buffer, so
+// the calls take turns: two at once would read each other's image.
+let flashTurn = Promise.resolve();
+function withFlash(flashBytes, use) {
+  const run = flashTurn.then(async () => {
+    const M = await loadSiemensFW();
+    const ptr = M._sr_flash_alloc(flashBytes.length);
+    M.HEAPU8.set(flashBytes, ptr);
+    try {
+      return use(M);
+    } finally {
+      M._sr_flash_free();
+    }
+  });
+  flashTurn = run.catch(() => {});
+  return run;
 }
 
-export async function readIdentity(flashBytes) {
-  const M = await stage(flashBytes);
-  const ptr = M._malloc(ID_SIZE);
-  try {
-    M._sr_read_identity(ptr);
-    return unpackIdentity(M, ptr);
-  } finally {
-    M._free(ptr);
-    M._sr_flash_free();
-  }
+export function readIdentity(flashBytes) {
+  return withFlash(flashBytes, (M) => {
+    const ptr = M._malloc(ID_SIZE);
+    try {
+      M._sr_read_identity(ptr);
+      return unpackIdentity(M, ptr);
+    } finally {
+      M._free(ptr);
+    }
+  });
 }
 
 // Rewrites the keys in place for imei/esn. Returns { changed, complete, log }
 // (changed: false when the image already matched; sr_recalc says whether,
 // not how many), or throws when the layout is not a Siemens fullflash.
 // `flashBytes` is updated in place.
-export async function recalc(flashBytes, imei, esn) {
-  const M = await stage(flashBytes);
-  const LOG_CAP = 4096;
-  const imeiPtr = M._malloc(16);
-  const logPtr = M._malloc(LOG_CAP);
-  const completePtr = M._malloc(4);
-  try {
-    M.stringToUTF8(imei, imeiPtr, 16);
-    const rc = M._sr_recalc(imeiPtr, esn >>> 0, SKEY, completePtr, logPtr, LOG_CAP);
-    const log = M.UTF8ToString(logPtr);
-    if (rc < 0) {
-      const e = new Error("Not a recognizable Siemens fullflash layout — "
-        + "pick “Run as is” under Own fullflash, or check the device.");
-      e.recalcLog = log;
-      throw e;
+export function recalc(flashBytes, imei, esn) {
+  return withFlash(flashBytes, (M) => {
+    const LOG_CAP = 4096;
+    const imeiPtr = M._malloc(16);
+    const logPtr = M._malloc(LOG_CAP);
+    const completePtr = M._malloc(4);
+    try {
+      M.stringToUTF8(imei, imeiPtr, 16);
+      const rc = M._sr_recalc(imeiPtr, esn >>> 0, SKEY, completePtr, logPtr, LOG_CAP);
+      const log = M.UTF8ToString(logPtr);
+      if (rc < 0) {
+        const e = new Error("Not a recognizable Siemens fullflash layout — "
+          + "pick “Run as is” under Own fullflash, or check the device.");
+        e.recalcLog = log;
+        throw e;
+      }
+      const complete = new Int32Array(M.HEAPU8.buffer, completePtr, 1)[0] === 1;
+      const changed = rc > 0;
+      if (changed) flashBytes.set(M.HEAPU8.subarray(M._sr_flash_ptr(),
+        M._sr_flash_ptr() + flashBytes.length));
+      return { changed, complete, log };
+    } finally {
+      M._free(imeiPtr);
+      M._free(logPtr);
+      M._free(completePtr);
     }
-    const complete = new Int32Array(M.HEAPU8.buffer, completePtr, 1)[0] === 1;
-    const changed = rc > 0;
-    if (changed) flashBytes.set(M.HEAPU8.subarray(M._sr_flash_ptr(),
-      M._sr_flash_ptr() + flashBytes.length));
-    return { changed, complete, log };
-  } finally {
-    M._free(imeiPtr);
-    M._free(logPtr);
-    M._free(completePtr);
-    M._sr_flash_free();
-  }
+  });
 }
 
 // One forward derivation: does this ESN produce the key the image stores?
@@ -136,7 +147,9 @@ let cachedCount = null;
 function readCache() {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
-    return raw ? JSON.parse(raw) : {};
+    const map = raw ? JSON.parse(raw) : {};
+    // a corrupt or hand-edited value ("null", a list, …) counts as empty
+    return map && typeof map === "object" && !Array.isArray(map) ? map : {};
   } catch {
     return {};
   }
@@ -147,8 +160,8 @@ function writeCache(map) {
     const keys = Object.keys(map);
     // insertion order is the eviction order: JSON.parse preserves it
     for (const k of keys.slice(0, Math.max(0, keys.length - CACHE_MAX))) delete map[k];
-    cachedCount = Object.keys(map).length;
     localStorage.setItem(CACHE_KEY, JSON.stringify(map));
+    cachedCount = Object.keys(map).length;
   } catch { /* private window, or the quota is full — the sweep still works */ }
 }
 

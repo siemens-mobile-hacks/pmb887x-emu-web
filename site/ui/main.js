@@ -219,7 +219,7 @@ function syncInert() {
   inerted = want;
 }
 
-export function phase() {
+function phase() {
   const s = U.s ?? U.B.s;
   if (U.S.stopped && !U.S.run) return "stopped";
   if (s.running && s.firstFrameV != null && U.S.run?.firstFrame) return "running";
@@ -386,7 +386,6 @@ function prestartView() {
   return h("div", { class: "pre", key: "pre" },
     base, U.S.layers.map((l, i) => layerView(l, i)));
 }
-export { layerView };
 
 /* ---------------- navigation ---------------- */
 
@@ -394,7 +393,7 @@ export { layerView };
 // pointer leaves nothing focused, so this is the keyboard's case. Kept as a
 // way to find the control again (its data-test, id or label), since a
 // redraw may replace it meanwhile (fullscreen, the recording bar).
-export function focusRef(el = document.activeElement) {
+function focusRef(el = document.activeElement) {
   if (!el || el === document.body || !root.contains(el)) return null;
   for (const a of ["data-test", "data-focus-key", "id"]) {
     const v = el.getAttribute(a);
@@ -761,35 +760,48 @@ function syncHistory() {
     histDepth = want;
   }
 }
+// The entry the browser landed on says how far it went: a Back may skip
+// several entries (a long press), and Forward lands on one whose screen has
+// closed, which is undone at once.
 function onPopState() {
   if (histIgnore) {
     histIgnore--;
     if (!histReady) { histReady = true; invalidate(); }
     return;
   }
-  histDepth = Math.max(0, histDepth - 1);
+  const at = history.state?.ui;
+  const to = typeof at === "number" && at >= 0 ? at : 0;
+  if (to > histDepth) {
+    histIgnore++;
+    history.go(histDepth - to);
+    return;
+  }
+  const steps = histDepth - to;
+  histDepth = to;
+  for (let i = 0; i < steps; i++) backStep();
+  invalidate();
+}
+
+// what one step of Back closes
+function backStep() {
   const S = U.S;
-  const ph = phase();
   const top = S.popups.at(-1);
   // Back over a popup that has no entry of its own closes it, and the entry
   // it used goes back for what is under it
   if (top?.noHist) {
     if (!top.blocking) popupKeys(top).esc?.();
-    invalidate();
     return;
   }
-  if (S.popups.length) {
-    const p = S.popups.at(-1);
-    const keys = popupKeys(p);
-    if (!p.blocking && keys.esc) keys.esc();
-  } else if (ph === "starting") {
+  if (top) {
+    const keys = popupKeys(top);
+    if (!top.blocking && keys.esc) keys.esc();
+  } else if (phase() === "starting") {
     // Please wait covers the screens Start was pressed on: Back stops or
     // cancels at once and returns to them
     stopPressed();
   } else if (S.menu || S.dd || S.layers.length) {
     back();
   }
-  invalidate();
 }
 
 /* ---------------- files dropped on the page ---------------- */

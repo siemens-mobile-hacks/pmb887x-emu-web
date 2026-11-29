@@ -34,6 +34,8 @@ try {
 } catch { /* site data blocked: nothing was remembered */ }
 
 const SETTINGS_KEY = "ui-settings";
+// the values these settings take; anything else remembered is the default
+const CHOICES = { sim: ["virtual", "none"], startup: ["ONLINE", "PTEST", "OFFLINE"] };
 
 export function loadSettings(defaults) {
   const def = {
@@ -43,7 +45,11 @@ export function loadSettings(defaults) {
   let kept = {};
   try { kept = JSON.parse(store.get(SETTINGS_KEY) ?? "{}") ?? {}; } catch { kept = {}; }
   const set = { ...def };
-  for (const k of Object.keys(def)) if (typeof kept[k] === typeof def[k]) set[k] = kept[k];
+  for (const k of Object.keys(def)) {
+    if (typeof kept[k] !== typeof def[k] || (CHOICES[k] && !CHOICES[k].includes(kept[k]))) continue;
+    set[k] = kept[k];
+  }
+  set.nick = nickFilter(set.nick);
   return { set, def };
 }
 
@@ -82,7 +88,7 @@ const SWAP = { "—": "–", "“": '"', "”": '"', "‘": "'", "’": "'", "�
 
 export function fontSafe(text, small = false) {
   const set = small ? smallCps : mediumCps;
-  const has = (str) => !set || [...str].every((x) => x === "\n" || set.has(x.codePointAt(0)));
+  const has = (str) => [...str].every((x) => x === "\n" || set.has(x.codePointAt(0)));
   let out = "";
   for (const ch of String(text ?? "")) {
     if (has(ch)) out += ch;
@@ -96,7 +102,7 @@ export function fontSafe(text, small = false) {
 export function nickFilter(text) {
   let out = "";
   for (const ch of String(text)) {
-    if (mediumCps && !mediumCps.has(ch.codePointAt(0))) continue;
+    if (!mediumCps.has(ch.codePointAt(0))) continue;
     if ([...out].length >= 16) break;
     out += ch;
   }

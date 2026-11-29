@@ -38,15 +38,24 @@ if [ "${BUNDLE_SYMBOLS:-0}" = 1 ]; then note "including .symbols maps"; fi
 
 # The editable page (site/ top level; index.html pulls in the rest).
 page="index.html app.js boards.js exit-report.js otp.js ua.js style.css keyboards.js fullflashes.js siemensfw.js recalc.js recalc-worker.js audio-worklet.js gprs-net.js gsm-badge.js gsm-relay.js mic.js sdcard.js settings.js"
-# the UI: its modules, fonts and firmware pictures
-ui=$(cd "$SITE" && find ui -type f | sort)
+in_git=0
+if git -C "$WEB_DIR" rev-parse --git-dir >/dev/null 2>&1; then in_git=1; fi
+# the UI: its modules, fonts and firmware pictures; in a git checkout the
+# tracked ones, so no stray file under site/ui ships
+if [ "$in_git" = 1 ]; then
+  ui=$(git -C "$WEB_DIR" ls-files site/ui | sed 's#^site/##' | sort)
+  stray=$(git -C "$WEB_DIR" ls-files --others site/ui | sed 's#^site/##')
+  if [ -n "$stray" ]; then note "not bundled (untracked):" $stray; fi
+else
+  ui=$(cd "$SITE" && find ui -type f | sort)
+fi
 # page images (style.css references them by relative path)
 images="img/ke970-wheel.webp"
 
 # The engine: dist = the wasm64 TCG backend build.
 engines="dist"
 
-for f in $page $images; do
+for f in $page $images $ui; do
   [ -f "$SITE/$f" ] || fail "site/$f missing"
 done
 # index.html's modulepreload list must name the page's modules as they are
@@ -54,7 +63,7 @@ node "$WEB_DIR/tools/page-preloads.mjs" --check || fail "run node tools/page-pre
 [ -f "$SITE/ui/main.js" ] || fail "site/ui/main.js missing"
 # a page file added to site/ but not to the lists above would only be
 # missed in production
-if git -C "$WEB_DIR" rev-parse --git-dir >/dev/null 2>&1; then
+if [ "$in_git" = 1 ]; then
   while IFS= read -r f; do
     case " $page $images $(echo $ui) " in
       *" $f "*) ;;
@@ -65,8 +74,9 @@ fi
 # app.js fetches "dist/boards.tar" unconditionally, whatever ?dist= selects
 [ -f "$SITE/dist/boards.tar" ] ||
   fail "site/dist/boards.tar missing — run scripts/build-qemu.sh (or scripts/pack-boards.sh)"
-[ -f "$SITE/dist/qemu-system-arm.wasm" ] ||
-  fail "site/dist/qemu-system-arm.wasm missing — run scripts/build-qemu.sh"
+for f in qemu-system-arm.js qemu-system-arm.wasm; do
+  [ -f "$SITE/dist/$f" ] || fail "site/dist/$f missing — run scripts/build-qemu.sh"
+done
 # the Siemens key module lives in dist/ for the same reason boards.tar does
 [ -f "$SITE/dist/siemens-recalc.wasm" ] ||
   fail "site/dist/siemens-recalc.wasm missing — run scripts/build-recalc-wasm.sh"

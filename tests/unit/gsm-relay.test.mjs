@@ -115,3 +115,42 @@ test("the list goes when the link closes and presence is sent again on the next"
   ws2.open();
   assert.deepEqual(ws2.sent, [frame("O", [1, ...enc("Max")])]);
 });
+
+// simImsi with site data blocked: storage throws, and the browser may refuse
+// Web Locks too. Each case gets a module instance of its own (the query).
+async function withBlockedSite(locks, fn) {
+  const nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const blocked = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); } };
+  Object.assign(globalThis, { localStorage: blocked, sessionStorage: blocked });
+  Object.defineProperty(globalThis, "navigator", { value: { locks }, configurable: true });
+  try {
+    await fn();
+  } finally {
+    delete globalThis.localStorage;
+    delete globalThis.sessionStorage;
+    if (nav) Object.defineProperty(globalThis, "navigator", nav);
+    else delete globalThis.navigator;
+  }
+}
+const settles = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r("still pending"), 1000))]);
+
+test("simImsi: Web Locks refused, the tab's own IMSI, the same on the next Start", async () => {
+  await withBlockedSite({ request: () => Promise.reject(new Error("denied")) }, async () => {
+    const { simImsi } = await import("../../site/gsm-relay.js?locks-refused");
+    const a = await settles(simImsi("00101"));
+    assert.match(a, /^00101\d{10}$/);
+    assert.equal(await settles(simImsi("00101")), a);
+  });
+});
+
+test("simImsi: storage blocked, locks granted: one lock, the same IMSI on the next Start", async () => {
+  const held = [];
+  const locks = { request: (name, opts, cb) => { held.push(name); return Promise.resolve(cb({ name })); } };
+  await withBlockedSite(locks, async () => {
+    const { simImsi } = await import("../../site/gsm-relay.js?locks-granted");
+    const a = await settles(simImsi("26201"));
+    assert.match(a, /^26201\d{10}$/);
+    assert.equal(await settles(simImsi("26201")), a);
+    assert.equal(held.length, 1);
+  });
+});

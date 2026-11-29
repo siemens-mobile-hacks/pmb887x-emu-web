@@ -606,10 +606,12 @@ for (const [query, what, route] of [
 // README 6: the whole phone body (screen, side keys, keypad, its bottom
 // included) is inside the window at Max zoom and at the largest Custom zoom
 // the list offers, on desktop, phone and landscape sizes; and the landscape
-// fullscreen view keeps a usable screen beside its keypad. Resizes the
-// running page and puts it back.
+// fullscreen view keeps a usable screen beside its keypad, and the portrait
+// one its screen and keypad inside the body. Resizes the running page and
+// puts it back.
 const FIT_SIZES = [[1280, 900], [1366, 768], [1440, 900], [1920, 1080], [2560, 1440],
   [390, 844], [360, 740], [430, 932], [844, 390], [740, 360]];
+const FS_PORTRAIT = [[800, 1280], [390, 844]];
 async function fitChecks(page, board) {
   const back = page.viewportSize();
   const bad = [];
@@ -640,10 +642,30 @@ async function fitChecks(page, board) {
     }
     await set(() => { const U = window.__uiCtx; U.S.zoom = null; U.S.fullscreen = false; U.invalidate(); });
   }
+  // portrait fullscreen, a phone layout wider than the 480px body included:
+  // the screen row and the keypad inside the body, the body inside the window
+  const fsBad = [];
+  for (const [w, h] of FS_PORTRAIT) {
+    await page.setViewportSize({ width: w, height: h });
+    await set(() => { const U = window.__uiCtx; U.S.layers = []; U.S.menu = null; U.S.zoom = null; U.S.fullscreen = true; U.invalidate(); });
+    const win = await inside();
+    const f = await ev(page, () => {
+      const b = document.querySelector(".fsview .pbody")?.getBoundingClientRect();
+      const out = [".fsview .srow", "#keypad", "#lcd"].filter((q) => {
+        const r = document.querySelector(q)?.getBoundingClientRect();
+        return !b || !r || r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.top < b.top - 0.5 || r.bottom > b.bottom + 0.5;
+      });
+      return { out, lcdW: Math.round(document.getElementById("lcd").getBoundingClientRect().width) };
+    });
+    if (!win.ok || f.out.length || f.lcdW < 150) fsBad.push(`${w}x${h} ${JSON.stringify({ body: win.body, ...f })}`);
+    await set(() => { const U = window.__uiCtx; U.S.fullscreen = false; U.invalidate(); });
+  }
   await page.setViewportSize(back);
   await page.waitForTimeout(400);
   ok(`6 ${board}: the whole body fits at Max and at the top Custom zoom, ${FIT_SIZES.length} sizes, and the landscape fullscreen view`,
     !bad.length, bad.join("; "));
+  ok(`6 ${board}: the portrait fullscreen view keeps its screen and keypad inside the body and the window, ${FS_PORTRAIT.length} sizes`,
+    !fsBad.length, fsBad.join("; "));
 }
 
 // README rule 8: the keypad, the side keys (their hints too) and the HUD keep

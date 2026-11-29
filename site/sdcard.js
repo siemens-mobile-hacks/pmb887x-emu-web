@@ -131,15 +131,17 @@ function makeTree(files) {
   return root;
 }
 
-// sizes: the bytes of each file and folder, each taking whole clusters
-function geometry(sizes) {
+// sizes: the bytes of each file and folder, each taking whole clusters.
+// At most 64 sectors (32 KiB) per cluster, standard FAT16's largest: the 2 GB
+// card then has 65,495 clusters, under FAT16's 65,524.
+export function geometry(sizes) {
   // the smallest power-of-two card with room for the files and some to spare
   let mb = MIN_MB;
   for (;;) {
     const sectors = mb * 2048;
     const part = sectors - PART_START;
     let spc = 1;
-    while (part / spc > 65000) spc *= 2;
+    while (part / spc > 65000 && spc < 64) spc *= 2;
     if (spc < 4) spc = 4;
     const rootSecs = ROOT_ENTRIES * 32 / SECTOR;
     let fatSz = 1;
@@ -367,21 +369,27 @@ export function readImage(img) {
   const out = [];
   const walk = (bytes, prefix, depth) => {
     if (depth > 32) throw new Error("folders nested deeper than 32 (a loop?): " + prefix);
-    let lfn = [];
+    let lfn = [], lfnSum = -1;
     for (let o = 0; o + 32 <= bytes.length; o += 32) {
       const b0 = bytes[o];
       if (b0 === 0) break;
       const attr = bytes[o + 11];
-      if (b0 === 0xe5) { lfn = []; continue; }
+      if (b0 === 0xe5) { lfn = []; lfnSum = -1; continue; }
       if (attr === 0x0f) {
+        // a set starts with its last part (0x40); a part whose checksum is
+        // not the set's belongs to none
+        if (b0 & 0x40) { lfn = []; lfnSum = bytes[o + 13]; }
+        else if (bytes[o + 13] !== lfnSum) { lfn = []; lfnSum = -1; continue; }
         const pos = [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30];
         const s = pos.map((p) => bytes[o + p] | (bytes[o + p + 1] << 8));
         lfn[(b0 & 0x1f) - 1] = s;
         continue;
       }
-      if (attr & 0x08) { lfn = []; continue; }   // volume label
+      if (attr & 0x08) { lfn = []; lfnSum = -1; continue; }   // volume label
       let name;
-      if (lfn.length) {
+      // a long name only names the 8.3 entry it was made for: a stale set
+      // left in front of a reused slot does not
+      if (lfn.length && lfnSum === sfnChecksum(String.fromCharCode(...bytes.subarray(o, o + 11)))) {
         const units = lfn.flat();
         const end = units.indexOf(0);
         name = String.fromCharCode(...(end >= 0 ? units.slice(0, end) : units.filter((u) => u !== 0xffff)));
@@ -395,6 +403,7 @@ export function readImage(img) {
         name = ext ? base + "." + ext : base;
       }
       lfn = [];
+      lfnSum = -1;
       if (name === "." || name === "..") continue;
       const e = new DataView(bytes.buffer, bytes.byteOffset + o, 32);
       const cluster = e.getUint16(26, true);

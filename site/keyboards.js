@@ -4,7 +4,8 @@
 // letter variants (English/Russian/...) engraved on it, and applyKbdLayout()
 // renders both into #keypad/#aux-keys-left/#aux-keys-right (and a keyboard's
 // screen tap zones into #lcd-soft). app.js imports
-// this module and hooks up input handling + the two dropdowns.
+// this module and hooks up input handling; the two dropdowns are the UI's
+// (ui/prestart.js).
 
 // small line-art icons matching the engraved S75 key legends
 export const KBD_ICONS = {

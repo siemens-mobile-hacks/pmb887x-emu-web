@@ -660,23 +660,31 @@ async function applyFullflashFile(file) {
   // an image too small or too odd to read is a detection that found nothing
   const hit = await detectDevice(file, (dev) => boardText.has(dev + ".toml")).catch(() => null);
   if (ownBin !== file) return;   // the user moved on while we were reading
-  if (devicePicks !== picks) return; // the pick cleared the note already
-  if (emuState !== "idle") return;
+  const found = !hit ? { state: "none" }
+    : !hit.device ? { state: "nomodel", model: hit.model }
+    : { state: hit.exact ? "exact" : "substitute", model: hit.model, device: hit.device };
+  // a device picked by hand (which cleared the note already) or a Start came
+  // first: what was found is only shown
+  if (devicePicks !== picks || emuState !== "idle") {
+    detectInfo = found;
+    uiEmit("detect");
+    return;
+  }
   if (!hit) {
-    detectInfo = { state: "none" };
+    detectInfo = found;
     setNote("device", null, "Couldn't detect the device — please choose it under Device.");
     uiEmit("detect");
     return;
   }
   if (!hit.device) {
-    detectInfo = { state: "nomodel", model: hit.model };
+    detectInfo = found;
     setNote("device", "warn",
       `Detected ${hit.model}, which has no board yet — please choose the closest phone under Device.`);
     uiEmit("detect");
     return;
   }
   if (!applyDevice(hit.device)) { render(); uiEmit("detect"); return; }
-  detectInfo = { state: hit.exact ? "exact" : "substitute", model: hit.model, device: hit.device };
+  detectInfo = found;
   uiEmit("detect");
   // the sidecar warning outranks a detection note: it is about a mistake
   if (!warnEfaDevice() && !hit.exact) {
@@ -1086,6 +1094,18 @@ async function runEsnRecovery(identity, device) {
   }
 }
 
+// Restart's boot files: copies of the flash and EFA the last run left in its
+// MEMFS, main .bin first. Read here rather than in boot(), whose scope every
+// closure handed to the next module shares: one that named the last module
+// there would keep it and its heap alive for the next run's life.
+function restartFiles(mod, flashName) {
+  const read = (path) => (mod.FS.analyzePath(path).exists ? mod.FS.readFile(path) : null);
+  const flash = read(FULLFLASH_PATH);
+  if (!flash) throw new Error("the last run's flash is gone");
+  const efa = read(FULLFLASH_PATH + ".cfi-efa");
+  return [{ name: flashName, bytes: flash }, ...(efa ? [{ name: "fullflash.bin.cfi-efa", bytes: efa }] : [])];
+}
+
 // restart ("Restart" on Phone stopped): the last run's phone again, from the flash and
 // EFA that run left in its MEMFS, with no key work: they have the keys
 async function boot({ restart = false } = {}) {
@@ -1096,23 +1116,26 @@ async function boot({ restart = false } = {}) {
     return;   // otherwise setError() at load already said why
   }
 
-  const prevModule = restart ? qemuModule : null;
-  if (restart && (!prevModule?.FS || !ranDevice || running)) return;
+  if (restart && (!qemuModule?.FS || !ranDevice || running)) return;
   if (!restart && !firmwareReady()) { render(); return; }
 
   // boards.tar populates the device list and feeds preRun's untar — never
   // start a boot that could race it (device inference would be lost and
   // qemu would get an empty board dir).
   // the state is still idle here, so Start is still there to click again
+  if (startWaiting) return;
+  // a Stop from here until the guest is live cancels this Start
+  bootCancelled = false;
   if (boardsReady) {
-    if (startWaiting) return;
     startWaiting = true;
     try { await boardsReady; } finally { startWaiting = false; }
   }
   if (!boardsBuf) {
-    setError("boards.tar failed to load.", { block: true });
+    // loadBoards() has said so already, and blocked Start
+    if (!startBlocked) setError("boards.tar failed to load.", { block: true });
     return;
   }
+  if (bootCancelled) { setProgress("cancelled"); return; }
   // the wait can have changed that: the file cleared, or the device the
   // name gave turned out to be a board without a display
   if (!restart && !firmwareReady()) { render(); return; }
@@ -1161,7 +1184,6 @@ async function boot({ restart = false } = {}) {
   firstFrameV = null;
   lastForced = false;
   let report = null;
-  bootCancelled = false;
   setEmuState("booting");
   setProgress("loading");
 
@@ -1174,15 +1196,11 @@ async function boot({ restart = false } = {}) {
     // picked local files. Both yield { name, arrayBuffer() } objects (the
     // preset one wraps the cached bytes).
     let file, sidecars;
+    const shim = (f) => ({ name: f.name, arrayBuffer: async () => f.bytes.buffer });
     if (restart) {
-      const keep = (path, name) => {
-        if (!prevModule.FS.analyzePath(path).exists) return null;
-        const bytes = prevModule.FS.readFile(path);
-        return { name, arrayBuffer: async () => bytes.buffer };
-      };
-      file = keep(FULLFLASH_PATH, flashName ?? "fullflash.bin");
-      if (!file) throw new Error("the last run's flash is gone");
-      sidecars = [keep(FULLFLASH_PATH + ".cfi-efa", "fullflash.bin.cfi-efa")].filter(Boolean);
+      const files = restartFiles(qemuModule, flashName ?? "fullflash.bin");
+      file = shim(files[0]);
+      sidecars = files.slice(1).map(shim);
     } else if (ffMode === "preset") {
       // First Start with this preset: download it into the browser cache
       // (live progress; later boots come straight from the cache).
@@ -1226,7 +1244,6 @@ async function boot({ restart = false } = {}) {
       }
       setProgress("reading fullflash");
       const cached = fetched ?? await readCachedEntry(preset); // main .bin first
-      const shim = (f) => ({ name: f.name, arrayBuffer: async () => f.bytes.buffer });
       file = shim(cached[0]);
       sidecars = cached.slice(1).map(shim);
     } else {
@@ -1421,8 +1438,9 @@ async function boot({ restart = false } = {}) {
     ranDevice = device;
     ranFlashName = flashName;
     // the last run's module must not hold its heap while the loader allocates
-    // this one's
-    qemuModule = null;
+    // this one's. A Restart keeps it until this launch is in: one that fails
+    // leaves Phone stopped with the last run's flash to save.
+    if (!restart) qemuModule = null;
     window.__qemu = null;
     qemuModule = await launch({
       factory,
@@ -1652,6 +1670,9 @@ function onGuestExit(code) {
 }
 
 function stop() {
+  // with no guest live yet, the Start is cancelled whatever it waits on: the
+  // next checkCancel() sees it where no abort below reaches the wait
+  if (!running) bootCancelled = true;
   // before the guest exists, the action is "cancel the fullflash download"
   if (downloadAbort) {
     downloadAbort.abort();
@@ -3821,7 +3842,6 @@ const uiBridge = {
       }
     } catch (e) {
       render();
-      if (typeof e === "symbol") return null;   // turned off while it started
       return { name: e?.name ?? "Error", message: String(e?.message ?? e) };
     }
     render();

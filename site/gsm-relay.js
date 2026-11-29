@@ -314,10 +314,10 @@ export async function relayOffered() {
 // digits of its own, kept in localStorage ("gsm-relay-imsi": a list, one per
 // tab open at once) so a reload keeps its number. A tab holds its entry with
 // a Web Lock while it runs, so a second tab takes the next free one or adds
-// a new one: two tabs with one IMSI would be one phone to the relay. Without
-// Web Locks (a page over plain http on the LAN) no tab can tell which entries
-// are taken: each tab then keeps its own in sessionStorage, which a reload of
-// that tab keeps.
+// a new one: two tabs with one IMSI would be one phone to the relay. Where the
+// browser has no Web Locks, or refuses them (site data blocked), no tab can
+// tell which entries are taken: each tab then keeps its own in
+// sessionStorage, which a reload of that tab keeps.
 const IMSI_KEY = "gsm-relay-imsi";
 const TAB_IMSI_KEY = "gsm-relay-imsi-tab";
 let heldImsi = null;
@@ -331,38 +331,43 @@ const newSubscriber = (taken = []) => {
 };
 
 export async function simImsi(operator) {
-  if (!navigator.locks) {
-    let s = null;
-    try { s = sessionStorage.getItem(TAB_IMSI_KEY); } catch {}
-    if (!/^\d{10}$/.test(s ?? "")) {
-      s = newSubscriber();
-      try { sessionStorage.setItem(TAB_IMSI_KEY, s); } catch {}
-    }
-    return imsiOf(operator, heldImsi = s);
-  }
+  if (heldImsi) return imsiOf(operator, heldImsi);
+  if (!navigator.locks) return tabImsi(operator);
   let list = [];
   try { list = JSON.parse(localStorage.getItem(IMSI_KEY) ?? "[]"); } catch {}
   if (!Array.isArray(list)) list = [];
   list = list.filter((s) => /^\d{10}$/.test(s));
-  if (heldImsi && list.includes(heldImsi)) return imsiOf(operator, heldImsi);
   for (const s of list) {
-    if (await hold(s)) return imsiOf(operator, heldImsi = s);
+    const held = await hold(s);
+    if (held === null) return tabImsi(operator);
+    if (held) return imsiOf(operator, heldImsi = s);
   }
   const s = newSubscriber(list);
+  if (await hold(s) === null) return tabImsi(operator);
   list.push(s);
   try { localStorage.setItem(IMSI_KEY, JSON.stringify(list)); } catch {}
-  await hold(s);
+  return imsiOf(operator, heldImsi = s);
+}
+
+function tabImsi(operator) {
+  let s = null;
+  try { s = sessionStorage.getItem(TAB_IMSI_KEY); } catch {}
+  if (!/^\d{10}$/.test(s ?? "")) {
+    s = newSubscriber();
+    try { sessionStorage.setItem(TAB_IMSI_KEY, s); } catch {}
+  }
   return imsiOf(operator, heldImsi = s);
 }
 
 const imsiOf = (operator, subscriber) => operator + subscriber.slice(operator.length - 5);
 
-// taken for as long as the tab lives; false if another tab has it
+// taken for as long as the tab lives; false if another tab has it, null if
+// the browser refuses the lock (site data blocked)
 function hold(s) {
   return new Promise((resolve) => {
     navigator.locks.request(`gsm-relay-imsi-${s}`, { ifAvailable: true }, (lock) => {
       resolve(!!lock);
       return lock ? new Promise(() => {}) : undefined;
-    });
+    }).catch(() => resolve(null));
   });
 }

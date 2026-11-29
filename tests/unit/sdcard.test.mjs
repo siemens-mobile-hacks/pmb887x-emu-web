@@ -2,7 +2,7 @@
 // in-memory stand-in for the File System Access API's directory handle).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildImage, readImage, CardSync } from "../../site/sdcard.js";
+import { buildImage, readImage, CardSync, geometry } from "../../site/sdcard.js";
 
 let clock = 1_700_000_000_000;
 const err = (name) => Object.assign(new Error(name), { name });
@@ -220,4 +220,34 @@ test("a folder read that fails keeps the last agreed state: the phone's edit and
 
   const card = readImage(await sync.rebuild());
   assert.deepEqual(card.map((e) => [e.path, text(e.data)]).sort(), [["a.txt", "phone edit"], ["c.txt", "host c"]]);
+});
+
+test("every card size is standard FAT16: at most 32 KiB clusters, at most 65,524 of them", () => {
+  const MiB = 1024 * 1024;
+  for (let mb = 64; mb <= 2048; mb *= 2) {
+    // one file just too big for the size below
+    const g = geometry([mb === 64 ? 1 : Math.floor((mb / 2) * MiB * 0.85)]);
+    assert.equal(g.mb, mb);
+    assert.ok(g.spc >= 4 && g.spc <= 64, `${mb} MB: ${g.spc} sectors per cluster`);
+    assert.ok(g.clusters >= 4085 && g.clusters <= 65524, `${mb} MB: ${g.clusters} clusters`);
+    assert.ok((g.clusters + 2) * 2 <= g.fatSz * 512, `${mb} MB: the FAT holds every cluster`);
+    assert.ok(4 + 2 * g.fatSz + g.rootSecs + g.clusters * g.spc <= g.part, `${mb} MB: the clusters fit the partition`);
+    assert.equal(g.sectors, mb * 2048);
+  }
+  assert.throws(() => geometry([2047 * MiB]), /does not fit on a 2 GB card/);
+});
+
+test("a stale long name in front of a reused 8.3 slot does not name it", () => {
+  const img = buildImage([{ path: "Long name here.txt", data: bytes("old"), mtime: 1.7e12 }]);
+  const dv = new DataView(img.buffer);
+  const bs = 2048 * 512, fatSz = dv.getUint16(bs + 22, true);
+  const root = bs + 4 * 512 + 2 * fatSz * 512;
+  let sfnAt = -1;
+  for (let o = root; img[o]; o += 32) if (img[o + 11] !== 0x0f && !(img[o + 11] & 0x08)) sfnAt = o;
+  assert.deepEqual(readImage(img).map((f) => f.path), ["Long name here.txt"]);
+  // a writer that marked only the 8.3 entry deleted, then took its slot for
+  // NEW.TXT, leaves the long-name entries in front of it as they were
+  "NEW     TXT".split("").forEach((c, i) => (img[sfnAt + i] = c.charCodeAt(0)));
+  img[sfnAt + 12] = 0;
+  assert.deepEqual(readImage(img).map((f) => [f.path, text(f.data)]), [["NEW.TXT", "old"]]);
 });

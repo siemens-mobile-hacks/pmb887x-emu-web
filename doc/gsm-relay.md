@@ -90,9 +90,10 @@ GSM_RELAY=127.0.0.1:4725 node serve.mjs
   ends. `relayOffered()` asks `GET /gsmrelay`. `simImsi(operator)`: the
   page's IMSI = the operator + 10 random digits kept in localStorage, each
   held by its tab with a Web Lock, so a reload keeps the number and a second
-  tab takes another IMSI. Without Web Locks (plain http on the LAN) each
-  tab keeps its own IMSI in sessionStorage: a reload keeps it, a new tab
-  gets a new one.
+  tab takes another IMSI. Where the browser has no Web Locks, or refuses
+  them (site data blocked), each tab keeps its own IMSI in sessionStorage:
+  a reload keeps it, a new tab gets a new one. A tab keeps its IMSI from
+  one Start to the next.
 - `site/app.js` / `site/ui/prestart.js`: SIM & network ▸ "Calls, SMS,
   USSD", shown only when the server offers a relay, on by default there;
   greyed out unless GSM network is ticked and the SIM is not "No SIM". The run then gets

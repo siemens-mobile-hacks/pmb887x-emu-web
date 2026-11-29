@@ -57,9 +57,10 @@ body { margin: 0; color: var(--text); background: var(--body); }
 /* ---------------- keypad ---------------- */
 /* The block is exactly --pad-h tall whatever board is in it, and the rows
    divide that height by how many key rows each one is worth: three for the
-   S75's joystick pad, four for the digits, one for everything else. Sizing
-   the rows instead of the block is what used to make the keypad's height
-   depend on the board — and with it the screen box above it. */
+   S75's joystick pad, two for the KE970's wheel, four for the digits, one
+   for everything else. Sizing the rows instead of the block is what used
+   to make the keypad's height depend on the board — and with it the screen
+   box above it. */
 .keypad {
   flex: none; display: flex; flex-direction: column; gap: var(--kgap);
   width: var(--pad-w); height: var(--pad-h);
@@ -733,7 +734,7 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
 .lay-desk .pbody.fill { align-self: stretch; }
 .lay-desk .pbody.fill .keypad { margin-top: auto; }
 .fsview { position: absolute; inset: 0; background: #000; display: flex; justify-content: center; align-items: center; z-index: 30; }
-.fsview .pbody { border-radius: 30px; }
+.fsview .pbody { border-radius: 30px; max-width: none; }
 
 /* ---------- Phone stopped ---------- */
 .lastscr { display: block; margin: 4px auto 8px; padding: 6px; background: #000; border: 0; position: relative; width: max-content; max-width: 100%; }

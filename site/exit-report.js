@@ -23,10 +23,19 @@ export const EXIT_FIELDS = [
 // length with its low bit flipped, then that many bytes of text. Bytes that
 // are not a frame (a half-written tail, a firmware that frames differently)
 // are cut on their non-printable runs instead, which lands in the same
-// places — the payloads themselves are plain ASCII.
+// places — the payloads themselves are plain ASCII. The text is the log's
+// bytes one character each, as TextDecoder("latin1") gives them; that is
+// windows-1252, so bytes 0x80-0x9F come out as other characters ("€" for
+// 0x80), which the framing reads back as the bytes they were.
+const W1252 = new Map();
+{
+  const text = new TextDecoder("latin1").decode(Uint8Array.from({ length: 32 }, (_, i) => 0x80 + i));
+  for (let i = 0; i < 32; i++) W1252.set(text.charCodeAt(i), 0x80 + i);
+}
+
 export function serialMessages(text) {
   const msgs = [];
-  const at = (i) => text.charCodeAt(i);
+  const at = (i) => { const c = text.charCodeAt(i); return c < 0x100 ? c : W1252.get(c) ?? c; };
   let i = 0, plainFrom = 0, end = text.length;
   const flushPlain = (to) => {
     for (const s of text.slice(plainFrom, to).split(/[^\x20-\x7e]+/))

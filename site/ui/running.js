@@ -768,7 +768,7 @@ export { exportButtons };
 // they arrive)
 const serialLines = () => U.s.serialLines ?? 0;
 const linesText = (n = serialLines()) => `${n} ${n === 1 ? "line" : "lines"}`;
-export { serialLines, linesText };
+export { linesText };
 
 function diagSection({ desk } = {}) {
   const { s, B } = U;

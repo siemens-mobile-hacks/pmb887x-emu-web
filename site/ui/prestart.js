@@ -124,7 +124,7 @@ const binPicker = () => binInput ??= fileInput(".bin,.cfi-efa", true, (files) =>
 function pickBin() {
   binPicker().click();
 }
-export function pickEfa() {
+function pickEfa() {
   efaInput ??= fileInput(".cfi-efa", false, (files) => { U.B.pickEfa(files); U.invalidate(); });
   efaInput.click();
 }
@@ -180,7 +180,7 @@ function advChanged() {
     || set.esn.trim().toLowerCase() !== def.esn.toLowerCase();
 }
 
-export function setupRows({ running = false } = {}) {
+function setupRows() {
   const { s, S, B } = U;
   const dev = s.currentDevice;
   const noSlot = dev && B.boardKnown(dev) && !B.boardHasSdSlot(dev);
@@ -269,7 +269,7 @@ function clearAllBtn() {
 
 // ---- the phone list: tabs, search, recent first ----
 
-export function brands() {
+function brands() {
   const fams = [];
   for (const p of U.B.presets) if (!fams.includes(presetFamily(p))) fams.push(presetFamily(p));
   return fams;

@@ -374,6 +374,8 @@ export async function downloadEntry(entry, onProgress, signal) {
       kept.set(file, blob);
     }
   }
+  // a Cancel while the last file went into the cache
+  signal?.throwIfAborted();
   if (kept.size) {
     const out = [];
     for (const file of entry.files) {
