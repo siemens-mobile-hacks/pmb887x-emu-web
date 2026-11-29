@@ -2,20 +2,34 @@
 // the page and a native qemu, driven as a user drives the page
 // (tools/lib/page.mjs).
 //
-//   xvfb-run -a node tools/desktop-smoke.mjs [--qemu PATH] [--flash FILE]
-//       [--secs 120] [--keep]
+//   xvfb-run -a node tools/desktop-smoke.mjs [--app PATH] [--qemu PATH]
+//       [--flash FILE] [--preset ID] [--secs 120] [--keep]
 //
+// --app runs a packaged app instead of desktop/ with the checkout's Electron:
+// its executable (build/desktop-dist/linux-unpacked/pmb887x-desktop) or its
+// AppImage (run with --appimage-extract-and-run, so no FUSE is needed). The
+// app then runs its own qemu and page, unless --qemu says otherwise.
 // --qemu defaults to build/qemu-native-build's binary (it needs -display
 // page), --flash to tools/testflash.local.json's fullflash (an S75 dump: the
-// key check presses that phone's keys). The shell runs with -audio none and
-// Chromium's sandbox off (a container has no setuid sandbox).
+// key check presses that phone's keys). The shell runs with -audio none,
+// Chromium's sandbox off (a container has no setuid sandbox) and a profile
+// of its own, removed at the end.
 //
 // PASS when: the shell's qemu answers the caps probe; an own fullflash boots
-// to a drawn LCD with the guest clock running; a timed key sequence is
-// taken, spaced in guest time (the typing path); the serial log is tapped;
-// Export ▸ Flash saves the run's flash; Stop ends the run with exit code 0;
-// Restart boots again; and the page never fetched the wasm engine. --keep
-// saves tools/desktop-smoke-running.png and tools/desktop-smoke.png.
+// to a drawn LCD with the guest clock running; the UI has the mic, sound,
+// card refresh and network state the caps allow and none they don't, and no
+// relay; a timed key sequence is taken, spaced in guest time (the typing
+// path); the serial log is tapped; Export ▸ Flash saves the run's flash;
+// Stop ends the run with exit code 0; Restart boots again; the page never
+// fetched the wasm engine; and the app, once quit, left no run directory in
+// its temp folder (no copy of a user's flash stays behind). With
+// --app (and no --qemu), the qemu that ran is the app's own. With --preset
+// (an id of site/fullflashes.js, such as cx70v56lg3, 32 MB; needs the
+// network): Start downloads the preset from its repo under the page's COEP
+// and boots it, the Cache API on app:// keeps it, and after the app is
+// started again the preset boots from that cache without a request to the
+// repo. --keep saves tools/desktop-smoke-running.png and
+// tools/desktop-smoke.png.
 import { chromium } from "playwright-core";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -23,17 +37,24 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "./lib/argv.mjs";
-import { pressStart, pressStop, sel } from "./lib/page.mjs";
+import { leaveStopped, pressStart, pressStop, sel } from "./lib/page.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const a = parseArgs(process.argv.slice(2), { values: ["qemu", "flash", "secs"], flags: ["keep"] });
-const QEMU = path.resolve(a.opt("qemu", path.join(ROOT, "build", "qemu-native-build", "qemu-system-arm")));
+const a = parseArgs(process.argv.slice(2), {
+  values: ["app", "qemu", "flash", "preset", "secs"], flags: ["keep"],
+  usage: "xvfb-run -a node tools/desktop-smoke.mjs [--app PATH] [--qemu PATH] [--flash FILE] [--preset ID] [--secs 120] [--keep]",
+});
+const APP = a.opt("app") ? path.resolve(a.opt("app")) : null;
+const QEMU = a.opt("qemu") || !APP ? path.resolve(a.opt("qemu", path.join(ROOT, "build", "qemu-native-build", "qemu-system-arm"))) : null;
 const FLASH = path.resolve(ROOT, a.opt("flash", (() => {
   try { return JSON.parse(fs.readFileSync(path.join(ROOT, "tools", "testflash.local.json"), "utf8")).fullflash; }
   catch { return "fullflashes/s75_working20060710172101.bin"; }
 })()));
+const PRESET = a.opt("preset", null);
 const SECS = Number(a.opt("secs", "120"));
 const ELECTRON = path.join(ROOT, "desktop", "node_modules", "electron", "dist", process.platform === "win32" ? "electron.exe" : "electron");
+// site/fullflashes.js FULLFLASH_REPO
+const PRESET_REPO = "https://git.siepatch.dev/api/v1/repos/siepatch/fullflashes/raw/";
 
 const results = [];
 const check = (name, ok, detail = "") => {
@@ -41,12 +62,42 @@ const check = (name, ok, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  " + detail : ""}`);
 };
 
+// The qemu-system-arm a process tree runs, by its executable (Linux only)
+function qemuUnder(rootPid) {
+  if (process.platform !== "linux") return null;
+  const kids = new Map();
+  for (const d of fs.readdirSync("/proc")) {
+    if (!/^\d+$/.test(d)) continue;
+    try {
+      const stat = fs.readFileSync(`/proc/${d}/stat`, "utf8");
+      const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+      if (!kids.has(ppid)) kids.set(ppid, []);
+      kids.get(ppid).push(Number(d));
+    } catch { /* gone meanwhile */ }
+  }
+  for (const todo = [rootPid]; todo.length;) {
+    for (const pid of kids.get(todo.pop()) ?? []) {
+      try {
+        const exe = fs.readlinkSync(`/proc/${pid}/exe`);
+        if (path.basename(exe) === "qemu-system-arm") return exe;
+      } catch { /* not ours to read, or gone */ }
+      todo.push(pid);
+    }
+  }
+  return null;
+}
+
 // The app is started here and attached to over CDP once its window's page
 // exists: a debugger that attaches while the window is being created (as
 // Playwright's _electron.launch does) hangs it now and then.
-async function launchApp(env) {
-  const proc = spawn(ELECTRON, ["--no-sandbox", "--remote-debugging-port=0", path.join(ROOT, "desktop")],
-    { env, stdio: ["ignore", "ignore", "pipe"] });
+async function launchApp(env, profile) {
+  const flags = ["--no-sandbox", "--remote-debugging-port=0", `--user-data-dir=${profile}`];
+  const [cmd, args] = !APP ? [ELECTRON, [...flags, path.join(ROOT, "desktop")]]
+    : /\.AppImage$/i.test(APP) ? [APP, ["--appimage-extract-and-run", ...flags]]
+    : [APP, flags];
+  // its own process group: an AppImage's runtime waits for the app it runs
+  // without passing signals on, so the whole group is signalled
+  const proc = spawn(cmd, args, { env, stdio: ["ignore", "ignore", "pipe"], detached: true });
   const exited = new Promise((resolve) => proc.once("exit", resolve));
   const ws = await new Promise((resolve, reject) => {
     let err = "";
@@ -67,27 +118,41 @@ async function launchApp(env) {
   }
   const browser = await chromium.connectOverCDP(ws, { timeout: 60000 });
   const page = browser.contexts()[0].pages().find((p) => p.url().startsWith("app://localhost/"));
-  // SIGTERM quits the app the usual way, so its runs are cleaned up
+  const signal = (sig) => { try { process.kill(-proc.pid, sig); } catch { /* gone */ } };
+  const groupAlive = () => { try { process.kill(-proc.pid, 0); return true; } catch { return false; } };
+  const settle = async (ms) => {
+    for (const t0 = Date.now(); groupAlive() && Date.now() - t0 < ms;) await new Promise((r) => setTimeout(r, 100));
+    return !groupAlive();
+  };
+  // SIGTERM quits the app the usual way, so its runs are cleaned up. The
+  // leader can go first (an AppImage's runtime does), so the wait is for
+  // the whole group: the profile is removed only once nothing writes to it
   const close = async () => {
     await browser.close().catch(() => {});
-    proc.kill("SIGTERM");
-    const t = setTimeout(() => proc.kill("SIGKILL"), 10000);
+    signal("SIGTERM");
+    const t = setTimeout(() => signal("SIGKILL"), 10000);
     await exited;
     clearTimeout(t);
+    if (!(await settle(10000))) {
+      signal("SIGKILL");
+      await settle(5000);
+    }
   };
-  return { page, close };
+  return { page, close, pid: proc.pid };
 }
 
-const downloads = fs.mkdtempSync(path.join(os.tmpdir(), "pmb887x-smoke-dl-"));
-const app = await launchApp({ ...process.env, PMB_QEMU: QEMU, PMB_AUDIO: "none" });
-let page = null;
-try {
-  page = app.page;
-  const wasmFetches = [];
-  page.on("request", (r) => { if (/qemu-system-arm\.(wasm|js)/.test(r.url())) wasmFetches.push(r.url()); });
-  page.on("pageerror", (e) => console.log("[pageerror]", e.message));
-  await page.waitForFunction(() => window.__uiCtx?.S, null, { timeout: 30000 });
+const firstFrame = (page, ms) => page.waitForFunction(
+  () => window.__uiCtx.B.s.firstFrameV != null && window.__ui.state === "running",
+  null, { timeout: ms }).then(() => true, () => false);
 
+const stopRun = async (page) => {
+  await pressStop(page);
+  return page.waitForFunction(() => window.__ui.state === "idle", null, { timeout: 30000 }).then(() => true, () => false);
+};
+
+// The own fullflash: boot, LCD, clock, keys, serial, Export, Stop, Restart
+async function ownFlash(app) {
+  const { page } = app;
   const info = await page.evaluate(() => window.pmbNative.caps());
   check("caps probe", info && info.version === 1, `version ${info?.version} caps 0x${(info?.caps ?? 0).toString(16)}`);
 
@@ -102,10 +167,32 @@ try {
   await page.waitForFunction(() => window.__ui?.mode === "own" && window.__ui.ready, null, { timeout: 30000 });
   const t0 = Date.now();
   await pressStart(page);
-  const drew = await page.waitForFunction(() => window.__uiCtx.B.s.firstFrameV != null && window.__ui.state === "running",
-    null, { timeout: SECS * 1000 }).then(() => true, () => false);
-  check("boots to a drawn LCD", drew, `${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  const drew = await firstFrame(page, SECS * 1000);
+  const ran = qemuUnder(app.pid);
+  check("boots to a drawn LCD", drew, `${((Date.now() - t0) / 1000).toFixed(1)} s${ran ? ", " + ran : ""}`);
   if (!drew) throw new Error("no first frame: " + JSON.stringify(await page.evaluate(() => window.__ui)));
+  if (APP && !QEMU && process.platform === "linux") {
+    check("the app runs its own qemu", ran && ran.endsWith(path.join("resources", "qemu", "qemu-system-arm")), ran ?? "no qemu found");
+  }
+
+  // doc/native-ui.md section 8: a feature the qemu lacks is absent from the
+  // UI. The Sound and Mic rows are drawn beside the phone on this layout;
+  // Refresh contents needs a folder card, so its condition (cardLive) is
+  // read instead; the desktop offers no relay whatever the qemu
+  const caps = info?.caps ?? 0;
+  const ui = await page.evaluate(() => {
+    const s = window.__uiCtx.B.s;
+    const drawn = (t) => !!document.querySelector(`[data-test="${t}"]`);
+    return { mic: s.micSupported, micRow: drawn("mic"), sound: s.soundSupported, soundRow: drawn("sound"),
+      cardLive: s.cardLive, relay: !!s.relayAvail, netUnknown: s.netUnknown, gsm: !!window.__uiCtx.S.set.gsm };
+  });
+  const want = { mic: !!(caps & 0x8), micRow: !!(caps & 0x8), sound: !!(caps & 0x100), soundRow: !!(caps & 0x100),
+    cardLive: !!(caps & 0x4), relay: false, netUnknown: ui.gsm && !(caps & 0x20), gsm: ui.gsm };
+  const off = Object.keys(want).filter((k) => ui[k] !== want[k]);
+  check("the UI has what the qemu has, and nothing it lacks", off.length === 0,
+    off.length ? off.map((k) => `${k}=${ui[k]} (want ${want[k]})`).join(", ")
+      : ["mic", "sound", "cardLive", "relay"].map((k) => `${k} ${ui[k] ? "on" : "off"}`).join(", ") +
+        `, network state ${ui.netUnknown ? "off" : ui.gsm ? "on" : "(no cell)"}`);
 
   // the splash, then the phone's own screen: wait until the LCD is not all one colour
   const lit = await page.waitForFunction(() => {
@@ -160,21 +247,107 @@ try {
   check("Stop ends the run cleanly", stopped && code === 0, `exit code ${code}`);
 
   await page.locator(`${sel("restart")}:visible`).first().click({ timeout: 10000 });
-  const again = await page.waitForFunction(() => window.__uiCtx.B.s.firstFrameV != null && window.__ui.state === "running",
-    null, { timeout: SECS * 1000 }).then(() => true, () => false);
+  const again = await firstFrame(page, SECS * 1000);
   check("Restart boots the run's flash again", again);
-  if (again) {
-    await pressStop(page);
-    await page.waitForFunction(() => window.__ui.state === "idle", null, { timeout: 30000 }).catch(() => {});
+  if (again) await stopRun(page);
+}
+
+// A preset: picked, started (downloaded on the first Start), booted, stopped.
+// Returns what the run fetched from the repo and how long each part took.
+async function presetRun(page, id) {
+  const repo = [];
+  const onRequest = (r) => { if (r.url().startsWith(PRESET_REPO)) repo.push(r.url()); };
+  page.on("request", onRequest);
+  try {
+    await leaveStopped(page, 1000);
+    await page.evaluate((id) => window.__uiCtx.B.selectPreset(id), id);
+    await page.waitForFunction((id) => window.__ui.mode === "preset" && window.__ui.preset === id && window.__ui.ready,
+      id, { timeout: 30000 });
+    const cachedBefore = await cacheState(page, id);
+    const t0 = Date.now();
+    await pressStart(page);
+    // the run goes booting, downloading (on a first Start), booting, running
+    let downloaded = null, dlFrom = null, drew = false, left = false;
+    for (const until = Date.now() + 600000 + SECS * 1000; Date.now() < until;) {
+      const { state, frame } = await page.evaluate(() =>
+        ({ state: window.__ui.state, frame: window.__uiCtx.B.s.firstFrameV != null }));
+      if (state === "downloading") dlFrom ??= Date.now();
+      else if (dlFrom && downloaded == null) downloaded = (Date.now() - dlFrom) / 1000;
+      left ||= state !== "idle";
+      if ((drew = state === "running" && frame) || (left && state === "idle")) break;
+      await page.waitForTimeout(100);
+    }
+    const booted = (Date.now() - t0) / 1000;
+    const error = await page.evaluate(() => window.__ui.error ?? null);
+    const cachedAfter = await cacheState(page, id);
+    if (drew) await stopRun(page);
+    return { repo: [...repo], drew, error, downloaded, booted, cachedBefore, cachedAfter };
+  } finally {
+    page.off("request", onRequest);
+  }
+}
+
+const cacheState = (page, id) => page.evaluate((id) => {
+  const B = window.__uiCtx.B;
+  const entry = B.presets.find((p) => p.id === id);
+  return entry ? B.presetCacheState(entry).then((s) => ({ ...s, size: entry.size })) : null;
+}, id);
+
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "pmb887x-smoke-"));
+const subdir = (d) => {
+  fs.mkdirSync(path.join(scratch, d));
+  return path.join(scratch, d);
+};
+const downloads = subdir("dl"), profile = subdir("profile"), tmp = subdir("tmp");
+// the app's temp folder (its run directories, an AppImage's extraction) is
+// the smoke's, so what the app leaves there is seen and then removed
+const env = { ...process.env, PMB_AUDIO: "none", TMPDIR: tmp };
+if (QEMU) env.PMB_QEMU = QEMU;
+const leftRuns = () => fs.readdirSync(tmp).filter((f) => /^pmb887x-(run|probe)-/.test(f));
+const wasmFetches = [];
+const watch = (page) => {
+  page.on("request", (r) => { if (/qemu-system-arm\.(wasm|js)/.test(r.url())) wasmFetches.push(r.url()); });
+  page.on("pageerror", (e) => console.log("[pageerror]", e.message));
+  return page.waitForFunction(() => window.__uiCtx?.S, null, { timeout: 30000 });
+};
+console.log(`app: ${APP ?? "desktop/ on " + ELECTRON}; qemu: ${QEMU ?? "the app's own"}`);
+
+let app = null;
+try {
+  app = await launchApp(env, profile);
+  await watch(app.page);
+  await ownFlash(app);
+
+  if (PRESET) {
+    const first = await presetRun(app.page, PRESET);
+    const mb = ((first.cachedAfter?.size ?? 0) / 1048576).toFixed(0);
+    check("a preset downloads from its repo under COEP and boots",
+      first.drew && first.repo.length > 0 && first.downloaded != null && !first.cachedBefore?.count,
+      first.drew ? `${mb} MB in ${first.downloaded?.toFixed(1)} s, first frame at ${first.booted.toFixed(1)} s`
+        : `no first frame: ${first.error ?? "?"}; ${first.repo.length} repo requests`);
+    check("the Cache API on app:// keeps it",
+      first.cachedAfter?.complete && first.cachedAfter.totalSize === first.cachedAfter.size, JSON.stringify(first.cachedAfter));
+
+    // the cache is on disk, in the app's profile: a new app process finds it
+    await app.close();
+    app = await launchApp(env, profile);
+    await watch(app.page);
+    const again = await presetRun(app.page, PRESET);
+    check("after the app restarts, the preset boots from the cache alone",
+      again.drew && again.cachedBefore?.complete && again.repo.length === 0 && again.downloaded == null,
+      `${again.repo.length} repo requests, first frame at ${again.booted.toFixed(1)} s`);
   }
 
   check("the wasm engine was never fetched", wasmFetches.length === 0, wasmFetches.join(" "));
+  if (a.flag("keep")) await app.page.screenshot({ path: path.join(ROOT, "tools", "desktop-smoke.png") }).catch(() => {});
+  await app.close();
+  app = null;
+  check("the app leaves no run directory behind", leftRuns().length === 0, leftRuns().join(" "));
 } catch (e) {
   check("no unexpected error", false, String(e?.message ?? e).split("\n")[0]);
 } finally {
-  if (a.flag("keep") && page) await page.screenshot({ path: path.join(ROOT, "tools", "desktop-smoke.png") }).catch(() => {});
-  await app.close().catch(() => {});
-  fs.rmSync(downloads, { recursive: true, force: true });
+  await app?.close().catch(() => {});
+  fs.rmSync(scratch, { recursive: true, force: true });
 }
 
 const failed = results.filter((r) => !r.ok);
