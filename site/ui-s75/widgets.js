@@ -19,6 +19,17 @@ const CROP_SIZE = {
   sb_signal_full: [28, 10], sync: [14, 14], xch: [240, 102],
 };
 
+// kept, so the browser keeps them decoded for the page's life
+const kept = [];
+export function preloadPictures(list) {
+  return Promise.all(list.map((p) => {
+    const img = new Image();
+    img.src = asset(p);
+    kept.push(img);
+    return img.decode().catch(() => {});
+  }));
+}
+
 export const fwSrc = (n) => asset(`fw/${n}.webp`);
 export const cropSrc = (n) => asset(`crops/${n}.webp`);
 

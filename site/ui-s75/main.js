@@ -4,7 +4,8 @@
 
 import { h, raw, patch } from "./vdom.js";
 import { U, store, loadSettings, saveSettings, fontSafe, RX, BAD } from "./ctx.js";
-import { screen, softKeys, titleBar, lab, txt, row, popupIcon, icon } from "./widgets.js";
+import { screen, softKeys, titleBar, lab, txt, row, popupIcon, icon, preloadPictures as loadPictures } from "./widgets.js";
+import { PICTURES } from "./pictures.js";
 import * as P from "./prestart.js";
 import { HELP_PAGES, helpList, helpDesk } from "./help.js";
 import * as R from "./running.js";
@@ -13,6 +14,9 @@ import { fmtProgress, fmtSize, fmtRun } from "./format.js";
 import { syncScrollbars } from "./scrollbars.js";
 
 let root = null;
+
+// every picture, loaded once the start screen is up (app.js)
+export const preloadPictures = () => loadPictures(PICTURES);
 
 export function mount(B) {
   U.B = B;

@@ -3676,7 +3676,10 @@ const uiShownP = new Promise((r) => { uiShown = r; });
   const idle = "requestIdleCallback" in window
     ? (f) => requestIdleCallback(f, { timeout: 4000 })
     : (f) => setTimeout(f, 800);
-  uiShownP.then(() => idle(kick));
+  // the UI's pictures first (small; a GPRS icon must never show as a
+  // missing image when it first lights up), then the engine
+  uiShownP.then(() => idle(() => import("./ui-s75/main.js")
+    .then((m) => m.preloadPictures()).catch(() => {}).finally(kick)));
 }
 
 /* ------------------------------------------------------------------ */
