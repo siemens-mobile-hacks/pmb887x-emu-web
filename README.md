@@ -9,28 +9,32 @@ the wasm64 TCG JIT backend (`site/dist/`, every board — guest TBs
 compiled to wasm at runtime, ~12 MB wasm, ~4 MB gzip'd). The documentation
 index is [doc/README.md](doc/README.md).
 
-The page's **Firmware** panel is a two-way switch: **Preset** picks from a
-dropdown of predefined fullflashes (inventory: `site/fullflashes.js`;
-currently CX70 v56, EL71 v41, SL65 v49 (TIM), S75 v40, KE800 v11b + EFA
-and KE970 v10d + EFA, fetched from
-`git.siepatch.dev`) — pressing Start downloads it on first use (live
-progress; one status line says whether it is cached, and a **Clear cache**
-link drops the local copy) and keeps it in the browser's Cache API storage,
-so later boots come straight from the cache. **Own file** takes a `.bin` of
-your own, dropped or picked; LG fullflashes can be picked together with
-their `.cfi-efa` sidecar in one go — the EFA block holding the LG EEPROM, a
-missing one makes LG firmware factory-reset — and the sidecar picker only
-appears once an LG device is selected. Start/Stop live in the status pill
-above the screen — amber with a `· slow` suffix while the guest is running
-under 0.80× real time — the **Run** panel holds the keypad/HUD settings,
-**Copy diagnostics** and the flash + EFA exports, a two-line performance
-strip sits on the top edge of the screen while the guest runs, and the
-on-screen keypad has every phone key as its own `<button>` (plus
+The page opens on **Phone emulator**, the start screen. It picks a phone
+from the predefined fullflashes (the **Phones** list, by brand; inventory:
+`site/fullflashes.js`; currently CX70 v56, EL71 v41, SL65 v49 (TIM), S75
+v40, KE800 v11b + EFA and KE970 v10d + EFA, fetched from
+`git.siepatch.dev`) — **Start phone** downloads it on first use (progress
+on **Please wait**) and keeps it in the browser's Cache API storage, so
+later boots come straight from the cache; the Phones list's **Options**
+menu has **Clear cache** and **Clear all cached**. **Own fullflash…** takes
+a `.bin` of your own, picked or dropped on the page; LG fullflashes can be
+picked together with their `.cfi-efa` sidecar in one go — the EFA block
+holding the LG EEPROM, a missing one makes LG firmware factory-reset — and
+the Own fullflash screen offers the sidecar picker once an LG device is
+selected. While the phone runs, the status bar above it opens the
+**Controls** screen (on desktop the same controls sit in two panels beside
+the phone, under a top bar): Stop, the network, sound and the memory card,
+and under Setup the keyboard, **Export** (the flash, an LG phone's EFA,
+the card image) and **Diagnostics** (a two-line performance strip on the
+top edge of the screen, off by default, and **Copy diagnostics**). Its
+title reads `Running 3:12 · slow` while the guest runs under 0.80× real time. When a
+run ends, **Phone stopped** shows why, the last screen and the downloads.
+The on-screen keypad has every phone key as its own `<button>` (plus
 physical-keyboard mapping; F5 is not mapped and reloads the page, so the
-music key is on the screen only). With **Type letters on the phone** (Run ▸
-Keyboard; on by default wherever the keyboard has a multi-tap table, and
-remembered once unticked), a letter, space or punctuation mark typed on the
-computer presses
+music key is on the screen only). With **Type letters** (Keyboard; on by
+default where there is a mouse or trackpad, remembered once changed, and
+greyed out for a keyboard without a multi-tap table), a letter, space or
+punctuation mark typed on the computer presses
 its digit key as many times as that phone's multi-tap needs (the phone's
 editor has to be in multi-tap, not T9; Shift reaches the characters on keys
 that are phone keys of their own, e.g. Shift+1 for "!"). A character no key
@@ -50,14 +54,16 @@ assumes the phone is in lower case; where the phone capitalises by itself
 (the start of a new message, and on the KE970 after "! "), type that letter
 in lower case. The phone itself is the same view everywhere and
 fills whatever it is given: the screen takes the board's own aspect ratio and
-the keypad scales with it, on a phone and on a desktop alike. From 900px wide
-the two panels flank it; below that they are bottom sheets, and a window that
-is short and wide puts the keypad beside the screen instead of under it.
-`load` options (device
-inference, IMEI/ESN→OTP, SIM, operator, startup scenario) are under
-**Advanced**, and so is **Siemens keys** — the three ways pmb887x-emu can
-reconcile an own-file Siemens fullflash with the ESN the phone is handed
-(see below).
+the keypad scales with it, on a phone and on a desktop alike. A window at
+least 1268×621 px gets the desktop layout (the two panels flank the phone);
+a smaller one gets the phone layout, and one that is short and at least
+560 px wide puts the keypad beside the screen instead of under it.
+`load` options are on the screens the start screen opens: the device
+(inferred from the file name) on **Own fullflash ▸ Device**, the SIM and
+operator on **SIM & network**, IMEI/ESN→OTP and the startup scenario on
+**Advanced**; **Siemens keys**, the three ways pmb887x-emu can reconcile an
+own Siemens fullflash with the ESN the phone is handed (see below), is on
+Own fullflash. [doc/ui.md](doc/ui.md) describes the UI.
 
 ## Running it (experimental)
 
@@ -79,10 +85,10 @@ on the wire; `GZIP=0` disables) and revalidates with ETags, so repeat
 visits skip the re-download (`tools/loadbench.mjs` measures the startup
 path). The page also prefetches the engine wasm (plus the small Siemens
 keys tool) in the background once the page itself is up — fetched *and*
-compiled ahead of time, so Start only instantiates; the idle status pill
-shows the progress (`Prefetching emulator · …`, no percent while the body
-arrives gzip-compressed). A Start that beats the download rides the very
-same in-flight fetch out (`Downloading emulator · …`, Cancel aborts), and
+compiled ahead of time, so Start only instantiates; the page shows
+nothing of it. A Start that beats the download rides the very same
+in-flight fetch out (Please wait says "Downloading emulator", Cancel
+aborts), and
 a failed prefetch falls back to the loader fetching at boot as before
 (`tools/engine-prefetch-web.mjs` covers the flow end to end).
 
@@ -131,15 +137,15 @@ other pthread workers park in futex waits.
 Siemens firmware binds itself to the NOR flash serial number: the keys in
 the bootcore and the confidential EEPROM blocks must match the ESN the phone
 is handed, or it refuses to boot. A dump read off a real phone answers to
-*that* phone's ESN, not to the page's. **Advanced ▸ Siemens keys** offers the
-three ways `pmb887x-emu` settles this, for a `siemens-*` device in **Own
-file** mode (the presets in the inventory are published already
+*that* phone's ESN, not to the page's. **Own fullflash ▸ Siemens keys** offers the
+three ways `pmb887x-emu` settles this, for a `siemens-*` device with an own
+fullflash (the presets in the inventory are published already
 recalculated, so the modes have nothing to do there):
 
 | mode | what happens |
 | ---- | ------------ |
-| **Automatically recalculate keys** (default) | The bootcore HASH/IMEI and the confidential EEPROM blocks in *this run's copy* are rewritten for the IMEI and ESN in the fields below. Your file is not touched; **Export ▸ Flash** hands the patched copy back. A flash that already matches is left alone. |
-| **Brute-force ESN** | The IMEI, SKEY and stored key are read out of the image and the 2³² ESN space is swept for the one they were built from; the flash then boots byte for byte with its own identity. ~10 M candidates/s per core in a browser (20 M under node) over `min(hardwareConcurrency, 8)` workers, so single-digit minutes at worst — with progress on the status pill and Cancel in place of Start. The answer is remembered (keyed on the IMEI + stored key, so it follows the image, not the filename) and re-verified on every reuse; **Clear ESN cache** drops it. Needs intact keys — there is nothing to recover from a cleared bootcore. |
+| **Recalculate keys** (default) | The bootcore HASH/IMEI and the confidential EEPROM blocks in *this run's copy* are rewritten for the IMEI and ESN set under Advanced. Your file is not touched; **Export ▸ Flash** hands the patched copy back. A flash that already matches is left alone. |
+| **Brute-force ESN** | The IMEI, SKEY and stored key are read out of the image and the 2³² ESN space is swept for the one they were built from; the flash then boots byte for byte with its own identity. ~10 M candidates/s per core in a browser (20 M under node) over `min(hardwareConcurrency, 8)` workers, so single-digit minutes at worst — with progress on Please wait ("Recovering ESN", the share searched) and Cancel. The answer is remembered (keyed on the IMEI + stored key, so it follows the image, not the filename) and re-verified on every reuse; **Clear ESN cache** drops it. Needs intact keys — there is nothing to recover from a cleared bootcore. |
 | **Run as is** | The fullflash goes to the phone unchanged. |
 
 pmb887x-emu's Siemens fullflash code is a library of its own upstream (`src/siemens`, "siemensfw", namespace
@@ -315,7 +321,8 @@ still points one run at another binary.
                         in the wasm64 backend, without the emulator
   site/                 the served web root — editable static page (index.html /
                         app.js / style.css / keyboards.js; fullflashes.js holds
-                        the preset-fullflash inventory + Cache API handling)
+                        the preset-fullflash inventory + Cache API handling;
+                        ui-s75/ is the UI app.js mounts, see doc/ui.md)
                         plus dist/ — build artifacts (gitignored);
                         dist-*/ are A/B snapshots
   tools/                headless-browser test/bench/probe helpers (playwright);

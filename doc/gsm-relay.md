@@ -93,12 +93,13 @@ GSM_RELAY=127.0.0.1:4725 node serve.mjs
   tab takes another IMSI. Without Web Locks (plain http on the LAN) each
   tab keeps its own IMSI in sessionStorage: a reload keeps it, a new tab
   gets a new one.
-- `site/app.js` / `index.html`: Advanced ▸ "Online GSM network (SMS, calls,
-  USSD)", shown only when the server offers a relay, on by default there;
-  greyed out unless the GSM network option is on and the SIM is not "none". The run then gets
+- `site/app.js` / `site/ui-s75/prestart.js`: SIM & network ▸ "Calls, SMS,
+  USSD", shown only when the server offers a relay, on by default there;
+  greyed out unless GSM network is ticked and the SIM is not "No SIM". The run then gets
   `-chardev wasm-gsm,id=gsmrelay`, `gsm-bts,...,relay=gsmrelay` and
-  `gsm-sim,...,imsi=<page IMSI>`. The number shows in the pill's network
-  line ("Registered (emu.example.org) · 8440"; "(local)" without the relay). Unticked, or a server
+  `gsm-sim,...,imsi=<page IMSI>`. The number shows in the status bar and
+  in the Controls screen's Phone number row; its Network row names the
+  relay's host ("local" without the relay). Unticked, or a server
   without a relay: the run's arguments are exactly as before.
 - `qemu/ui/wasm.c` (WASM PORT, removable): chardev type `wasm-gsm`, two
   64 KB byte rings, exports `_wasm_gsmrelay_ready/buf/take/put/open`. The
@@ -250,7 +251,7 @@ starting everyone from scratch.
   channel; CCCH → paging for the phone's IMSI when nothing else is queued;
   SDCCH downlink and uplink → gsm-relay.c's LAPDm instead of gsm-bts's;
   the bursts of TS 2 while a call is on the TCH. The registration bit of
-  `ms-state` (the page's badge) is kept on the relay path too.
+  `ms-state` (the page's signal picture) is kept on the relay path too.
   `gsm_bts_sacch_transmit` is no longer static.
 - `gsm-coding.c`: four exported helpers for the channel coding without the
   burst mapping (`gsm_xcch_code_bits`, `gsm_xcch_decode_bits`,

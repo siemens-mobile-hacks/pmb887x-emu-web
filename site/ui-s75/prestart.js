@@ -11,7 +11,7 @@ import { KBD_KEYBOARDS } from "../keyboards.js";
 export const SUGGESTED = ["s75v40lg1", "cx70v56lg3", "el71v41lg91"];
 
 // "Siemens", "LG": the brand family a preset or board belongs to
-export function familyOf(label) {
+function familyOf(label) {
   const w = String(label ?? "").split(" ")[0];
   return w === "BenQ-Siemens" ? "Siemens" : w;
 }
@@ -19,13 +19,13 @@ const presetFamily = (p) => familyOf(p.label);
 const byShort = (a, b) => (a.short ?? a.label).localeCompare(b.short ?? b.label, "en", { numeric: true });
 
 // the phones above the divider: recently used, then the suggested ones, three at most
-export function topPresets() {
+function topPresets() {
   const { B, S } = U;
   const ids = [...S.recent, ...SUGGESTED].filter((id, i, a) => a.indexOf(id) === i);
   return ids.map((id) => B.presets.find((p) => p.id === id)).filter(Boolean).slice(0, 3);
 }
 
-export function cacheLine(p) {
+function cacheLine(p) {
   const st = U.S.cache[p.id];
   if (st?.complete) return "Cached in this browser";
   if (!U.B.cacheAvailable()) return `Browser cache unavailable · fetches ${fmtSize(p.size)} on every Start`;
@@ -121,7 +121,7 @@ function fileInput(accept, multiple, onPick, test) {
   return el;
 }
 const binPicker = () => binInput ??= fileInput(".bin,.cfi-efa", true, (files) => picked(files), "fullflash-input");
-export function pickBin() {
+function pickBin() {
   binPicker().click();
 }
 export function pickEfa() {
@@ -148,7 +148,7 @@ function cardValue() {
   return "None";
 }
 
-export function simValue() {
+function simValue() {
   const { set, def } = U.S;
   if (set.sim === "none") return "No SIM";
   if (!set.gsm) return "Off";
@@ -174,7 +174,7 @@ function startupRows(set, change) {
   });
 }
 
-export function advChanged() {
+function advChanged() {
   const { set, def } = U.S;
   return startupFor(set, U.s.currentDevice) !== def.startup || set.imei.trim() !== def.imei
     || set.esn.trim().toLowerCase() !== def.esn.toLowerCase();
@@ -212,7 +212,7 @@ const EXPECT = [
 // ---- Phone emulator ----
 
 export function emulatorBody() {
-  const { s, B, S } = U;
+  const { s, B } = U;
   let top = topPresets();
   const sel = s.ffMode === "preset" ? B.presets.find((p) => p.id === s.presetId) : null;
   // a phone picked from the full list stands in for the third row until Start
@@ -236,7 +236,6 @@ export function emulatorBody() {
 
 // desktop 005: the list inline, Own fullflash and Setup on the right
 export function emulatorBodyDesk() {
-  const { S } = U;
   return [
     txt("Run real Siemens and compatible firmware in your browser."),
     h("div", { class: "cols" },
@@ -436,7 +435,7 @@ export function deviceBody(p, { split = false } = {}) {
 
 const bruteForce = () => U.s.ffMode === "own" && U.s.siemensKeys && U.s.siemensMode === "recover-esn";
 
-export function validField(name, value, screenTitle) {
+function validField(name, value, screenTitle) {
   if (RX[name].test(String(value).trim())) return true;
   U.popup({ kind: "bang", title: screenTitle, text: BAD[name], field: name, buttons: "ok" });
   return false;
@@ -547,7 +546,7 @@ export function cardSections() {
   return { radios, folder, how, mode };
 }
 
-export async function pickFolder() {
+async function pickFolder() {
   const { B } = U;
   try {
     await B.pickCardFolder();
@@ -568,7 +567,7 @@ const cardPicker = () => cardInput ??= fileInput(".img,.bin,application/octet-st
   }
   U.invalidate();
 }, "card-image-input");
-export function pickImage() {
+function pickImage() {
   cardPicker().click();
 }
 
@@ -613,8 +612,8 @@ export function accSections({ desk = false } = {}) {
   const eject = plugged ? iconBtn({ name: "px12-eject", label: "Disconnect", cls: "sq", disabled: !can, attrs: { key: "eject" },
     // the button goes with what it ejected: the focus moves to the field
     onClick: () => { if (document.activeElement?.getAttribute("aria-label") === "Disconnect") S.focusAfter = desk ? "#dd-acc" : "[aria-checked]"; B.plug(acc.unplugged); } }) : null;
-  const fieldBox = h("div", { style: "display:flex;gap:6px;align-items:center;margin:2px 0 4px 4px;position:relative" },
-    h("div", { class: "ib", style: "flex:1;margin:0;min-height:44px;display:flex;align-items:center;padding:0 8px;font:30px/34px 'S75 Medium'" }, label),
+  const fieldBox = h("div", { class: "accrow" },
+    h("div", { class: "ib" }, label),
     eject,
     // the swap button is the list's field: the list's keys return the focus to it
     desk ? iconBtn({ name: "px12-swap", label: "Plug in another accessory", cls: "sq", disabled: !can,

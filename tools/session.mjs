@@ -139,8 +139,8 @@ const PROBE = `(() => {
   const vclockNs = g("_wasm_vclock");
   return { module: !!m, insns: g("_wasm_insns"), vclockMs: vclockNs == null ? null : vclockNs / 1e6,
            fb: g("_wasm_fb_updates"), serLen: ser.length, ser,
-           // window.__ui is the page's own run state (site/app.js): the pill
-           // text alone no longer says whether the guest exited, and its
+           // window.__ui is the page's own run state (site/app.js): what the
+           // page draws does not say whether the guest exited, and its
            // parsed EXIT report covers the x65 dump that has no >>EXIT<<
            state: ui.state || "", exitCode: ui.exitCode ?? null,
            exitReport: ui.exit ? ["EXIT", ui.exit.type, ui.exit.code].filter(Boolean).join(" ") : "",

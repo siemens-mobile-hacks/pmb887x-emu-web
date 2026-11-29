@@ -185,7 +185,7 @@ function cachePut(id, esn) {
 // are bounded per worker so a cancel lands between them.
 const SLICE = 1 << 24;
 
-export function workerCount() {
+function workerCount() {
   return Math.max(1, Math.min(navigator.hardwareConcurrency || 4, 8));
 }
 

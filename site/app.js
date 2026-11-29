@@ -16,7 +16,7 @@ import {
   cacheAvailable, cacheChecked, entryCacheState, downloadEntry, deleteEntry, readCachedEntry,
 } from "./fullflashes.js";
 import {
-  readIdentity, recalc, recoverEsn, cachedEsnCount, clearEsnCache, workerCount, cachedEsn,
+  readIdentity, recalc, recoverEsn, cachedEsnCount, clearEsnCache, cachedEsn,
 } from "./recalc.js";
 import { loadSiemensFW } from "./siemensfw.js";
 import { GprsNet } from "./gprs-net.js";
@@ -72,8 +72,8 @@ const CODE_TO_KEY = {
   Escape: "end",
 };
 
-// Physical-keyboard binding drawn on each key ("Show shortcuts on keys"
-// checkbox in the Run panel). Derived from CODE_TO_KEY so the two cannot
+// Physical-keyboard binding drawn on each key ("Show shortcuts on keys" on
+// the Keyboard screen). Derived from CODE_TO_KEY so the two cannot
 // drift: the first code listed there for a key is the one shown. Digit keys
 // are left out — their own legend already names the key that presses them.
 const CODE_LABEL = {
@@ -159,7 +159,7 @@ let acc = null;
 const accChoice = new Map();
 // The filename the image came in under, so a saved dump is named after it.
 let ranFlashName = null;
-// What Advanced ▸ Siemens keys did to this run's image, for Copy diagnostics.
+// What Own fullflash ▸ Siemens keys did to this run's image, for Copy diagnostics.
 let keyReport = null;
 // The ESN sweep's AbortController while it runs — Cancel uses it, the way
 // downloadAbort works for a preset download.
@@ -209,15 +209,13 @@ function describeError(x, depth = 0) {
 addEventListener("error", (e) => noteFatal(describeError(e)));
 addEventListener("unhandledrejection", (e) => noteFatal(describeError(e.reason)));
 
-// HUD elements up here: render() reaches the HUD, and render() runs long
-// before the HUD section further down
+// HUD elements up here: render() reaches the HUD, and render() runs while
+// the HUD section further down is still in its temporal dead zone
 const hudEl = $("hud");
 const hudMetricsEl = $("hud-metrics");
 const hudEnvEl = $("hud-env");
 const hudRuler = $("hud-ruler");
 let hudOn = store.get("opt-hud") === "1";
-// render() reaches the HUD, and render() runs while the HUD section further
-// down is still in its temporal dead zone
 let hudReady = false;
 
 /* ------------------------------------------------------------------ */
@@ -234,7 +232,7 @@ function setProgress(step) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Firmware panel: Preset | Own file                                    */
+/* firmware: a preset or the user's own file                           */
 /* ------------------------------------------------------------------ */
 
 let ffMode = "preset";
@@ -266,7 +264,7 @@ function setNote(id, kind, text) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Advanced ▸ Siemens keys                                              */
+/* Own fullflash ▸ Siemens keys                                         */
 /* ------------------------------------------------------------------ */
 
 // Siemens firmware checks the keys stored in the fullflash against the ESN it
@@ -469,7 +467,7 @@ function render() {
 
 const STATE_SAY = {
   idle: "Emulator stopped", downloading: "Downloading", recovering: "Recovering the ESN",
-  booting: "Booting", running: "Running", paused: "Paused",
+  booting: "Booting", running: "Running",
 };
 
 function setEmuState(next) {
@@ -544,8 +542,9 @@ window.__boardCpu = boardCpu;   // tools/ui-acceptance.mjs
 /* ---- GSM network ---- */
 
 // Does a run of this board get the GSM network, qemu's built-in cell
-// (gsm-bts)? Advanced ▸ GSM network, on unless unticked, and only a board
-// whose config has a transceiver: on the others the option does nothing.
+// (gsm-bts)? "GSM network" on SIM & network, on unless unticked, and only a
+// board whose config has a transceiver: on the others the option does
+// nothing.
 function gsmFor(device) {
   return bootSettings.gsm && !!device && gsmBoardHasRadio(device);
 }
@@ -1252,7 +1251,7 @@ async function boot({ restart = false } = {}) {
     let flashBytes = new Uint8Array(await file.arrayBuffer());
     checkCancel();
 
-    // Advanced ▸ Siemens keys. The image only ever lives in this run's
+    // Own fullflash ▸ Siemens keys. The image only ever lives in this run's
     // MEMFS, so "recalculate" changes this copy and the one Export ▸ Flash
     // hands back — never the preset cache or the file on disk.
     if (keyMode === "recalc") {
@@ -1527,7 +1526,7 @@ relayOffered().then((ok) => {
   render();
 });
 
-/* ---- network badge ---- */
+/* ---- network state ---- */
 // The network state the UI's status bar draws (gprs-net.js): the phone's
 // registration and GPRS attach as the cell sees them, and the relay's link
 // to the gateway. Told on a change of either, from the relay's traffic
@@ -2753,8 +2752,8 @@ function stopGuestOutput() {
 //   Checksum: 0x0000
 //
 // Receiving one ends the run — there is nothing left to run — and the page
-// says so the way the phone itself would have: a short beep, the backlight
-// off, the pixels fading out over half a minute, and the dump left on top.
+// says so: a short beep, the last frame kept on the canvas, and Phone
+// stopped showing that screen with the dump over it.
 
 const EXIT_SETTLE_MS = 250;  // quiet on the port = the dump is all here
 const EXIT_MAX_MS = 2000;    // …and a phone that will not stop talking
@@ -2938,7 +2937,7 @@ function envTokens() {
 
 // The budget in characters: how many glyphs of the lines' own monospace font
 // fit the container, less two. Measured from a hidden "0" — once per font,
-// which is what changes when the strip moves between the two layouts.
+// which changes with the screen's width (the type is sized off it).
 let hudCharW = 0, hudCharFont = "";
 function hudCharWidth() {
   // not the `font` shorthand: Chrome serializes it to "" as soon as
@@ -3057,16 +3056,6 @@ function trackStall(s) {
   render();
 }
 
-// The guest is gone and the page is the only witness: say what the last
-// thing qemu managed to say was, so a report from a phone carries it.
-function stallReason() {
-  const secs = Math.round(stallMs / 1000);
-  const why = fatalMsg ? `Failed with: ${fatalMsg}`
-    : logTail.length ? `Last log: ${logTail.at(-1)}`
-    : "Nothing was logged.";
-  return `No guest instructions for ${secs}s. ${why} — Copy diagnostics has the rest.`;
-}
-
 // The slow warning: three consecutive seconds under 0.80x set it, three
 // back over it clear it. The hysteresis is the point — one slow sample (a
 // GC pause, a tab coming back) must not flicker it.
@@ -3103,23 +3092,24 @@ function hudReset() {
   if (!hudEl.hidden) drawHud();
 }
 
-// A firmware EXIT ends the run before qemu has finished going away, and the
-// strip shares the top of the screen box with the dump: the guest is dead,
-// so there is nothing left to sample either way.
-const hudLive = () => !exitReport
-  && (emuState === "booting" || emuState === "running" || emuState === "paused");
+// A guest is live while it boots or runs. A firmware EXIT ends the run
+// before qemu has finished going away: the guest is dead from then on, so
+// there is nothing left to sample or to tap.
+function guestLive() {
+  return !exitReport && (emuState === "booting" || emuState === "running");
+}
 
-// The strip is an overlay on the screen box, so it waits for a guest rather
-// than sitting on an idle screen. The sampler follows the guest, not the
-// strip: it runs for any live guest either way — the slow warning does not wait for the strip — and stops the moment the
-// guest goes, since there is nothing left to sample and calling the exports
-// past the runtime's exit aborts it. A strip left on keeps the last
-// window's numbers.
+// The strip sits on the top edge of the screen, so it waits for a guest
+// rather than sitting on an idle screen. The sampler follows the guest, not
+// the strip: it runs for any live guest either way — the slow warning does
+// not wait for the strip — and stops the moment the guest goes, since there
+// is nothing left to sample and calling the exports past the runtime's exit
+// aborts it. A strip left on keeps the last window's numbers.
 function syncHud() {
   if (!hudReady) return;
-  const show = hudOn && hudLive();
+  const show = hudOn && guestLive();
   hudEl.hidden = !show;
-  if (hudLive()) { if (!hudTimer) hudTimer = setInterval(hudTick, HUD_MS); }
+  if (guestLive()) { if (!hudTimer) hudTimer = setInterval(hudTick, HUD_MS); }
   else stopHudTimer();
   if (show) drawHud();
 }
@@ -3174,7 +3164,7 @@ function diagnostics() {
     // last thing qemu said — the whole report a stalled phone can give
     stalled, fatal: fatalMsg, log: logTail.slice(),
     viewport: viewportReport(),
-    // what Advanced ▸ Siemens keys was set to, and what it did to this image
+    // what Own fullflash ▸ Siemens keys was set to, and what it did to this image
     siemensMode: currentDevice()?.startsWith("siemens-") ? siemensMode() : null,
     siemensKeys: keyReport,
     bank: banked ? "banked" : "off",
@@ -3194,9 +3184,8 @@ function diagnostics() {
   };
 }
 
-// drawHud so a driver can render the strip without a guest to sample: it is
-// an overlay on the screen box now, so it never shows on its own until one
-// is running
+// drawHud so a driver can render the strip without a guest to sample: it
+// only shows while one is live
 window.__hud = { shortUserAgent, diagnostics, drawHud };
 
 hudReady = true;
@@ -3291,8 +3280,7 @@ for (const id of ["keypad", "aux-keys-left", "aux-keys-right", "lcd-soft"]) {
 // its key go too.
 function syncLcdSoft() {
   const box = $("lcd-soft");
-  const show = box.childElementCount > 0 && !exitReport
-    && (emuState === "booting" || emuState === "running" || emuState === "paused");
+  const show = box.childElementCount > 0 && guestLive();
   if (box.hidden === !show) return;
   box.hidden = !show;
   if (!show) releaseLcdSoft();
@@ -3306,7 +3294,8 @@ function releaseLcdSoft() {
 }
 
 // label each key with the physical key that presses it; the labels stay in
-// the DOM and the "Show shortcuts on keys" checkbox only toggles a body class
+// the DOM and "Show shortcuts on keys" (the Keyboard screen) only toggles a
+// body class
 function renderKeyHints() {
   for (const btn of document.querySelectorAll(KEY_SELECTOR)) {
     const hint = KEY_HINT[btn.dataset.key];
@@ -3706,7 +3695,7 @@ const uiShownP = new Promise((r) => { uiShown = r; });
 }
 
 /* ------------------------------------------------------------------ */
-/* what the S75 firmware UI (site/ui-s75/) reads and calls             */
+/* what the UI (site/ui-s75/) reads and calls                          */
 /* ------------------------------------------------------------------ */
 
 const fileSize = (path) => {
@@ -3734,7 +3723,7 @@ const uiBridge = {
       detect: detectInfo, bootKeyMode, ranDevice,
       siemensMode: siemensMode(), siemensKeys: siemensKeysApply(), esnCached: cachedEsnCount(),
       cardDir: cardDir?.name ?? null, cardImage: cardImage && { name: cardImage.name, size: cardImage.bytes.length },
-      cardRun, cardBusy, cardState, cardFails, cardRetryAt, cardStep, cardManual,
+      cardRun, cardBusy, cardState, cardRetryAt, cardStep, cardManual,
       relayAvail,
       recording: !!recorder, recSupported,
       soundOn, micOn: mic.on, micPending: !!mic.pending, micSupported: !running || !!qemuModule?._wasm_mic_put,

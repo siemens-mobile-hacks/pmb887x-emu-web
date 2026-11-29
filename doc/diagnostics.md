@@ -23,7 +23,7 @@ option they do not know (exit 2).
 | Param | Effect |
 |---|---|
 | `?dist=<dir>` | build output under `site/` to run: default `dist` (wasm64 TCG backend); any `dist-*` A/B snapshot. Only a bare directory name (letters, digits, `_`, `.`, `-`; not `.` or `..`) is taken; anything else blocks Start with a message |
-| `?bank=<s>` | `vcpu-timers-bank`: for the guest's first `<s>` seconds of its own clock (default 30, the boot) time lost to a slow host is caught up — whenever the guest idles — instead of dropped; `0` = upstream (lag over 100 ms is dropped). The clock never runs ahead of wall time. While banked the pill's `slow` warning stays off (see below) |
+| `?bank=<s>` | `vcpu-timers-bank`: for the guest's first `<s>` seconds of its own clock (default 30, the boot) time lost to a slow host is caught up — whenever the guest idles — instead of dropped; `0` = upstream (lag over 100 ms is dropped). The clock never runs ahead of wall time. While banked the `· slow` warning stays off (see below) |
 | `?idlelead=<us>` | `vcpu-timers-idle-lead`: while the guest waits for an interrupt, its virtual timers run in batches up to `<us>` ahead of wall time, so the vCPU thread sleeps once per batch instead of once per timer (the DSP sync timer fires every 100 us). Default 2000; `0` = the idle clock follows wall time exactly. A build older than the option needs `?qargs=` with its own `-accel` |
 | `?trace=<channels>` | `-debug-channels log=<channels>,io=<channels>` (e.g. `trace=dsp,scu`): log lines and register accesses of the matching devices. A channel is a pattern matched against device ids, QOM types and their parents, and subchannels (`dsp.*`); the flash is `cfi-flash`. qemu exits on a pattern that matches nothing (`qemu/qemu-options.hx`) |
 | `?tracebuf=1` | buffer raw stderr in `window.__qemulog` (no console flood) |
@@ -34,16 +34,16 @@ option they do not know (exit 2).
 | `?lockstep=1` (+ `ls-*`) | built-in guest-state fold on the wasm64 backend — the b-side of `tools/lockstep-wasm.mjs`; `ls-*` params (`insns`, `period`, `epoch`, `meminsns`, `mem`, `from`, `to`) set the insn budget and grid |
 | `?sound=off` | no audiodev at all. lockstep-wasm uses it, because the native leg it is compared with boots without one. The benchmarks keep sound on: bootbench and scenebench measure the audio (site/app.js's comment at the option still says otherwise) |
 | `?serialpoll=1` | don't tap the serial log's MEMFS ops — read the file on a 1 Hz timer instead (the page's fallback path; `SERIAL_POLL=1 tools/exitcheck.mjs` takes it through the EXIT checks) |
-| `?vp=1` | draw the viewport height budget on the page (it also shows itself on a real overflow; see architecture.md § Page) |
 
 Fullflash, device, IMEI/ESN, SIM, operator, startup and the Siemens key mode
-are form controls in the Firmware panel, not params. **Copy diagnostics**
+are set on the start screen and the screens it opens (Own fullflash,
+Device, SIM & network, Advanced), not params. **Copy diagnostics**
 carries the last of those as `siemensMode`, and what it did to this run's
 image as `siemensKeys` (`changed`/`complete` for a recalculation, the
 recovered `esn` and whether it came from the cache for a sweep).
 The pflash drive is always writable — the image only lives in this run's
-MEMFS, and **Export ▸ Flash** in the Run panel hands that copy back. The
-stats HUD is a control too:
+MEMFS, and **Flash** (under Export while the phone runs, and on Phone
+stopped) hands that copy back. The stats HUD is a control too:
 a two-line strip sampled at 2 Hz. Line 1 is this second's guest: speed
 (`1.00×` — virtual seconds per wall second, 1.0 = real time, below it the
 guest is compute-bound; green ≥ 0.95, amber ≥ 0.80, red under), `MIPS`
@@ -58,18 +58,20 @@ a short user agent (`Android 8 · Chrome 147 · SM-G955U`), cores, memory and
 `isolated`. Narrow screens drop whole tokens off the line rather than wrap
 or shrink, paint first.
 
-**"Performance HUD"** in the Run panel draws it as an overlay on the top
-edge of the screen box, at every width, shown only while a guest is booting,
-running or paused rather than covering the idle panel. It starts off and the
-choice is remembered. Either way the pill itself turns amber and gains `· slow` after
+**Performance HUD** (Controls ▸ Diagnostics in the phone layout, the
+Setup panel on desktop) draws it over the top edge of the phone's screen,
+at every width, shown only while a guest is booting or running. It starts
+off and the choice is remembered. Either way the run's title ("Running
+3:12", on the Controls screen, and on desktop the left panel) gains `· slow` after
 three seconds under 0.80× — except while the clock is still banked
 (`?bank=` above), where below 1.00× is a guest that is behind and will
 catch up, not a slow one. The three-second
 hysteresis restarts when the bank ends. The HUD's own `×` and `lag` tokens keep
-their colours throughout: the strip is a raw instrument, the pill is a
+their colours throughout: the strip is a raw instrument, `· slow` is a
 judgement about whether the user should care.
 
-**"Copy diagnostics"**, beside the toggle, puts the last 60 s of samples,
+**Copy diagnostics**, under the toggle (and in Help, under About in the
+phone layout, and on Phone stopped), puts the last 60 s of samples,
 the 10 s averages, the environment and the full unmodified user agent on the
 clipboard as JSON — which is how a phone without a debugger reports its own
 number. `window.__hud.diagnostics()` returns the same object.
@@ -85,7 +87,7 @@ build (`tools/perf/swab.sh`), and a census is a temporary patch
 |---|---|
 | `W64_LOCKSTEP`, `W64_LOCKSTEP_*` | the page's built-in guest-state fold; set by `?lockstep=1` + `ls-*` and driven by `tools/lockstep-wasm.mjs`, not set by hand |
 | `QEMU_COSTACK=1` | logs every distinct stack at a coroutine switch, for `tools/asyncify-audit.mjs` (lessons.md, Emscripten runtime) |
-| `PMB887X_BOARD`, `PMB887X_STARTUP`, `PMB887X_FLASH0_OTP0/1`, `PMB887X_FLASH0_EFA_FILE` | set by the page (and `run-native.sh`) from the Firmware panel and the EFA sidecar (`hw/arm/pmb887x/board.c`, `board/startup.c`, `board/memory.c`) |
+| `PMB887X_BOARD`, `PMB887X_STARTUP`, `PMB887X_FLASH0_OTP0/1`, `PMB887X_FLASH0_EFA_FILE` | set by the page (and `run-native.sh`) from the device, the startup mode, IMEI and ESN (Advanced) and the EFA sidecar (`hw/arm/pmb887x/board.c`, `board/startup.c`, `board/memory.c`) |
 | `PMB887X_MEMORY_TIMING=1`, `PMB887X_WAIT_FOR_SERIAL=1`, `QEMU_ARM_STOP_ON_EXCP` | upstream board options (`hw/arm/pmb887x/board.c`) |
 
 Device tracing and the SIM are qemu options, not environment:
@@ -106,8 +108,9 @@ IP side; the page's relay is `window.__gprsNet`, with `frames` and `bytes`
 counted both ways, its `state` and the last close's `reason`),
 `_wasm_gsm_state()` (the cell's view of the phone: 1 registered, 2 GPRS
 attached, 4 PDP context active, as of the last call, which asks for the
-next; `window.__gprsNet.ms`; what the pill's network badge shows is
-`window.__ui.gprs.badge`, the phone's state `window.__ui.gsm`), and the runtime's `FS`,
+next; `window.__gprsNet.ms`; `window.__ui.gprs.badge` sums up the GPRS
+link, or without one the cell's view of the phone, in one word
+(`site/gsm-badge.js`), the phone's state is `window.__ui.gsm`), and the runtime's `FS`,
 `ENV`, `HEAPU8`, `TTY`, `addFunction`/`removeFunction`. A dist built with
 `tools/perf/freerun.diff` also has `_wasm_free_run`.
 
@@ -118,7 +121,7 @@ There are no counter exports: the September ones (`_wasm_memstat`,
 
 The vCPU is a worker thread and the page's state machine never hears
 about one that dies or wedges. Without a detector a dead guest reads
-"Running · 0:21" behind a frozen splash screen, and a phone has no console
+"Running 0:21" behind a frozen splash screen, and a phone has no console
 to read a log from.
 
 The page watches three counters and calls a stall when instructions
@@ -130,9 +133,11 @@ cannot tell idle from dead. Fifteen seconds because a GC pause, a
 compile burst or a merely slow phone must never be called dead, and it
 still lands while the user is still looking at the splash.
 
-What you get: the pill goes `· stopped` and turns red, an overlay says
-how long it has been still plus either the worker's fatal message or the
-last non-blank line qemu printed, and **Copy diagnostics** carries
+What you get: a popup over the running phone, "The phone isn't
+responding.", says how long it has done nothing plus the worker's fatal
+message when there is one, with **Force stop** and **Wait** (Wait hides it
+for 15 s; Force stop ends on Phone stopped, "Force stopped"), and **Copy
+diagnostics** carries
 `stalled`, `fatal` and a 40-line `log` tail (also on `window.__qemutail`).
 The fatal message needs its own hook — a pthread that aborts, traps or
 fails an allocation surfaces on the main thread as an `error` event and

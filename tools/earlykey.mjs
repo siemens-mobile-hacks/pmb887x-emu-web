@@ -44,9 +44,7 @@ const dist = opt("dist", "dist");
 const port = opt("port", process.env.PORT || "8080");
 
 const b = await chromium.launch({ headless: true });
-// wide enough for the three-column layout: below 900px the Firmware and
-// Run panels are bottom sheets, and a driver would have to open one to
-// reach the controls it sets here
+// the desktop layout (from 1268x621, layout() in site/ui-s75/main.js)
 const p = await b.newPage({ viewport: { width: 1280, height: 900 } });
 const errs = [];
 p.on("pageerror", (e) => errs.push(String(e).slice(0, 200)));

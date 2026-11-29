@@ -30,7 +30,7 @@ export function preloadPictures(list) {
   }));
 }
 
-export const fwSrc = (n) => asset(`fw/${n}.webp`);
+const fwSrc = (n) => asset(`fw/${n}.webp`);
 export const cropSrc = (n) => asset(`crops/${n}.webp`);
 
 // a firmware picture at 2x; alt only where it carries meaning
@@ -62,7 +62,7 @@ export function softKeys({ left, right, mid }) {
   const key = (k, cls) => k
     ? h("button", { class: cls, type: "button", disabled: !!k.disabled, onClick: k.onClick,
       "data-nav": k.nav, "data-test": k.test, "aria-disabled": k.disabled ? "true" : null }, k.text)
-    : h("span", { class: cls, style: "flex:1 1 0" });
+    : h("span", { class: cls });
   return h("div", { class: "sk" },
     key(left, "skl"),
     mid ? h("button", { class: "mid", type: "button", "aria-label": mid.label ?? left?.text,
@@ -102,7 +102,7 @@ export function row({ kind, on, label, value, line2, chev, disabled, onClick, ke
   },
   bm,
   h("span", { class: "c" },
-    h("span", { class: "l1", style: "flex-wrap:wrap" },
+    h("span", { class: "l1" },
       h("span", { class: "lt" }, label),
       value != null && value !== "" ? h("span", { class: "rv" }, value) : null),
     line2 ? h("span", { class: "l2" }, line2) : null),

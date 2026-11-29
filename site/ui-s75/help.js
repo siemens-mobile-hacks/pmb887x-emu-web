@@ -5,7 +5,7 @@ import { h } from "./vdom.js";
 import { U } from "./ctx.js";
 import { row, lab, txt, infoBox, greenBtn } from "./widgets.js";
 
-export const SOURCE_URL = "https://github.com/siemens-mobile-hacks/pmb887x-emu-web";
+const SOURCE_URL = "https://github.com/siemens-mobile-hacks/pmb887x-emu-web";
 
 const KEYS = [
   ["Left soft key", "F1"], ["Right soft key", "F2"], ["Call", "F3"], ["End", "Esc or F4"],

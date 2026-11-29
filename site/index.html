@@ -8,8 +8,8 @@
      with nothing to subtract. Without it the viewport is the safe area. -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>qemu-pmb887x — Siemens/LG phone emulator (WASM)</title>
-<!-- the start screen's fonts (their core parts, s75.css) and the styles;
-     the scripts follow them (the loader at the end of the body) -->
+<!-- the start screen's fonts (their core parts: style.css's @font-face) and
+     the stylesheet; the scripts follow them (the loader at the end of the body) -->
 <link rel="preload" href="ui-s75/assets/fonts/S75PixelMedium-Regular.core.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="ui-s75/assets/fonts/S75PixelMedium-Bold.core.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="ui-s75/assets/fonts/S75PixelSmall-Regular.core.woff2" as="font" type="font/woff2" crossorigin>
@@ -21,11 +21,10 @@
 <style>html.fonts-wait body { background: none !important; } html.fonts-wait .s75pre { visibility: hidden; }</style>
 <script>document.documentElement.classList.add("fonts-wait");</script>
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="ui-s75/s75.css">
 </head>
 <body>
-<!-- The page is the S75 firmware UI (ui-s75/), which app.js mounts. These are
-     the emulator's own nodes, which the UI places in its phone body. -->
+<!-- The page is the UI (ui-s75/), which app.js mounts. These are the
+     emulator's own nodes, which the UI places in its phone body. -->
 <div class="emu-nodes">
   <!-- keyboards.js fills the side keys and the keypad per phone layout -->
   <div id="aux-keys-left" class="aux-keys-left"></div>
@@ -54,7 +53,7 @@
 <div id="live-region" class="sr-only" role="status" aria-live="polite"></div>
 
 <!-- app.js and every module it imports, fetched at once, but only when the
-     styles (this script waits for them) and the start screen's fonts are in,
+     stylesheet (this script waits for it) and the start screen's fonts are in,
      or 3 s on: on a slow link the scripts would share the line with them and
      hold the first paint up. The list: tools/page-preloads.mjs -->
 <script id="boot">

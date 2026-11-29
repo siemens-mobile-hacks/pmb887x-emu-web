@@ -46,8 +46,6 @@ function lcdSize() {
   return p ? { w: p.w, h: p.h } : { w: 132, h: 176 };
 }
 
-const sides = () => ({ l: U.B.auxLeft.childElementCount > 0, r: U.B.auxRight.childElementCount > 0 });
-
 // Everything the body is drawn from: the key height, the space the LCD may
 // take, Max's scale, the custom steps that fit and the scale in use.
 U.bodyGeom = () => bodyGeom();   // for the tools' fit checks
@@ -92,7 +90,7 @@ function tiedMax(g, roomH, maxS) {
   return lo;
 }
 
-// the UI's root is the window rounded down to even pixels (s75.css .s75),
+// the UI's root is the window rounded down to even pixels (style.css .s75),
 // so the geometry is too
 const evenDown = (v) => (CSS.supports("width: round(down, 1px, 2px)") ? Math.floor(v / 2) * 2 : v);
 
@@ -132,7 +130,7 @@ export function bodyGeom() {
     g.availH = H - 46 - g.padTop - g.padBottom - g.gap - (7 * g.kh + 36);
   }
   // a side key that prints a word ("MP3" on the KE970) widens its columns
-  // to the word, as the old page's .tabs-wide did; the LCD pays for it
+  // to the word; the LCD pays for it
   if (!desk) {
     const w = sideWordWidth();
     if (w) {
@@ -180,7 +178,7 @@ function defaultCustom(g) {
 
 /* ---------------- the phone body ---------------- */
 
-export function phoneBody({ fullscreen = false } = {}) {
+function phoneBody({ fullscreen = false } = {}) {
   const { B } = U;
   const g = bodyGeom();
   if (fullscreen) {
@@ -214,17 +212,15 @@ export function phoneBody({ fullscreen = false } = {}) {
     B.canvas.setAttribute("role", "img");
     B.canvas.setAttribute("aria-label", lcdLabel);
   }
-  const sd = sides();
   const style = {
-    "--key-h": g.kh + "px", "--pad-h": g.padH + "px", "--pad-w": g.padW + "px", "--kgap": "6px",
-    "--tab-w": g.tabW + "px", "--box-h": g.lh + "px", "--box-w": g.lw + "px", "--side": g.side + "px",
-    "--lw": g.lw + "px", "--lh": g.lh + "px",
+    "--key-h": g.kh + "px", "--pad-h": g.padH + "px", "--pad-w": g.padW + "px",
+    "--tab-w": g.tabW + "px", "--side": g.side + "px", "--lw": g.lw + "px", "--lh": g.lh + "px",
     "--pb-t": g.padTop + "px", "--pb-x": g.padX + "px", "--pb-b": g.padBottom + "px",
     "--pb-sx": g.shrinkX + "px", "--pb-sb": g.shrinkBottom + "px",
   };
   const shrink = g.custom && g.fits;
   const fill = g.desk && !shrink && !fullscreen;
-  return h("div", { class: ["pbody", shrink ? "shrink" : "", fill ? "fill" : "", fullscreen ? "fsbody" : "", sd.l ? "" : "noleft", sd.r ? "" : "noright"],
+  return h("div", { class: ["pbody", shrink ? "shrink" : "", fill ? "fill" : ""],
     key: "pbody", style, role: "group", "aria-label": "Phone" },
   h("i", { class: "slot", "aria-hidden": "true" }),
   h("div", { class: "srow" },
@@ -245,7 +241,7 @@ function retryIn(at) {
 // the run's settings: those it started with
 const runSet = () => U.S.run?.set ?? U.S.set;
 
-export function netState() {
+function netState() {
   const { s, S } = U;
   const set = runSet();
   const run = S.run;
@@ -329,7 +325,7 @@ export function onNet() {
   if (relay?.number) run.lastNumber = relay.number;
 }
 
-export function networkBox() {
+function networkBox() {
   const n = netState();
   const { s } = U;
   const rows = [];
@@ -374,7 +370,7 @@ export function tickRun() {
   closeCardFailed();
 }
 
-export const runTime = () => fmtRun(U.S.run?.secs ?? 0);
+const runTime = () => fmtRun(U.S.run?.secs ?? 0);
 
 // "Running 3:12", or "Booting" before the first frame
 export function runTitle() {
@@ -387,7 +383,7 @@ const runLabel = () => U.S.run?.firstFrame ? `Running, ${spokenRun(U.S.run.secs 
 /* ---------------- Stop, Stopping, Phone not responding ---------------- */
 
 function askStop() {
-  const { S, s } = U;
+  const { S } = U;
   if (!S.run) return;
   if (!S.run.firstFrame) { U.stopPressed(); return; }
   if (S.run.stopAt) return;
@@ -587,7 +583,7 @@ function onlineBox(entries) {
   const box = h("p", { class: "nums", id, ref: (el) => (open ? showAll(el, entries) : fitTwoLines(el, entries)) },
     entries.flatMap((e, i) => [h("span", { class: "n" }, e + (i < entries.length - 1 ? "," : "")), i < entries.length - 1 ? " " : null]));
   const more = S.onlineCut || open;
-  return [box, more ? h("div", { style: "display:flex;justify-content:center" },
+  return [box, more ? h("div", { class: "showmore" },
     h("button", { class: "gbs", type: "button", onClick: () => { S.onlineOpen = !open; U.invalidate(); } }, open ? "Show less" : "Show more")) : null];
 }
 
@@ -637,7 +633,7 @@ function cardFailed() {
   return !!U.s.cardStep;
 }
 
-export function cardRetrySecs() {
+function cardRetrySecs() {
   const at = U.s.cardRetryAt;
   return Math.max(0, Math.ceil((at - performance.now()) / 1000));
 }
@@ -965,8 +961,8 @@ function statusBar() {
   if (s.recording) {
     return h("div", { class: "stbar recbar", key: "stbar", onClick: open },
       h("i", { class: "rsq", "aria-hidden": "true" }),
-      h("b", { class: "rt", style: "text-align:left;flex:none", "aria-label": `Recording, ${spokenRun(Math.floor((performance.now() - (S.recAt ?? performance.now())) / 1000))}` }, recTime()),
-      h("span", { style: "flex:1" }),
+      h("b", { class: "rt", "aria-label": `Recording, ${spokenRun(Math.floor((performance.now() - (S.recAt ?? performance.now())) / 1000))}` }, recTime()),
+      h("span", { class: "grow" }),
       h("button", { class: "wbtn", type: "button", onClick: (e) => { e.stopPropagation(); toggleRecord(); } }, "Stop recording"),
       h("button", { class: "open", type: "button", "aria-label": "Open the controls", "data-test": "open-controls", onClick: (e) => { e.stopPropagation(); open(); } }, icon("px9-chevd")));
   }
@@ -989,7 +985,7 @@ function barLeft(n, bar) {
   S.barIn ??= {};
   S.barIn[bar] = [n.sig.fw ?? n.sig.crop, showNum ? n.number : "", !!(s.cardRun), s.micSupported, s.micOn, s.soundOn, S.run?.name ?? "", n.hideGprsIcon].join("|");
   return (ghost) => [
-    h("span", { role: ghost ? null : "img", "aria-label": ghost ? null : n.label, style: "display:flex" }, sigPic(n)),
+    h("span", { role: ghost ? null : "img", "aria-label": ghost ? null : n.label, class: "sigp" }, sigPic(n)),
     showNum ? h("b", { class: ["num", n.numberDim ? "dim" : ""] }, n.number) : null,
     gprsSlot(n)];
 }

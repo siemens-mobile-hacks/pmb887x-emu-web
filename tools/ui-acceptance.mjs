@@ -182,7 +182,7 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   const got = await layout(page);
   const fits = await ev(page, () => {
     const r = document.getElementById("s75").getBoundingClientRect();
-    // the root is the window rounded down to even pixels (s75.css), so its
+    // the root is the window rounded down to even pixels (style.css), so its
     // pixel-font text never lands on half pixels
     return document.documentElement.scrollWidth <= innerWidth
       && r.width === innerWidth - (innerWidth % 2) && r.height === innerHeight - (innerHeight % 2);

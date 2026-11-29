@@ -5,8 +5,8 @@
 
 Each font becomes <name>.core.woff2 (Latin, Cyrillic for Russian typed in a
 field or in a phone's name, and the UI's own punctuation and symbols) and
-<name>.rest.woff2 (every other glyph) in site/ui-s75/assets/fonts. s75.css
-gives each part its unicode-range, so a browser fetches a part only for a
+<name>.rest.woff2 (every other glyph) in site/ui-s75/assets/fonts.
+site/style.css gives each part its unicode-range, so a browser fetches a part only for a
 page showing its characters; together they draw exactly what the whole font
 did (ui-s75/fontcps.js is unchanged).
 """
@@ -16,7 +16,7 @@ from fontTools.ttLib import TTFont
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC, OUT = ROOT / 'site-src/fonts', ROOT / 'site/ui-s75/assets/fonts'
-# keep in step with the unicode-ranges of the faces in s75.css
+# keep in step with the unicode-ranges of the faces in site/style.css
 CORE = [(0x0000, 0x024F), (0x0400, 0x045F), (0x2000, 0x206F), (0x20A0, 0x20CF), (0x2100, 0x23FF), (0x2700, 0x27BF)]
 
 

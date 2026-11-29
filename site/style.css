@@ -1,22 +1,24 @@
 :root {
-  /* the page is light (the S75 UI, ui-s75/s75.css): native controls follow
-     it. These colours are the phone body's own, dark keys and side keys. */
+  /* the page is light, the firmware's green: native controls follow it */
   color-scheme: light;
+  --body: linear-gradient(#addb39, #adeb42 25%, #c6f76b 45%, #c6f76b 65%, #b5eb42 85%, #addb39);
+  /* the phone body's own colours: its dark keys and side keys */
   --panel: #1e2229;
   --panel2: #262b34;
   --border: #343b47;
   --text: #d7dce4;
   --muted: #8b93a3;
   --accent: #4da3ff;
-  --good: #3ecf6f;
-  --warn: #e8b339;
-  --bad: #ff5d5d;
+  /* the HUD's own, on its dark strip: the UI's root has a --warn of its own,
+     for text on green */
+  --hud-good: #3ecf6f;
+  --hud-warn: #e8b339;
+  --hud-bad: #ff5d5d;
   font-family: system-ui, "Segoe UI", Roboto, sans-serif;
 
-  /* the phone body's constants; the UI (ui-s75/running.js) sets the rest
-     (--key-h, --pad-h, --pad-w, --tab-w) on the body it draws */
+  /* the phone body's constant; the UI (ui-s75/running.js) sets the rest
+     (--key-h, --pad-h, --pad-w, --tab-w, --lw, --lh, ...) on the body it draws */
   --kgap: 6px;        /* between keypad rows and columns */
-  --ar: 0.75;         /* the guest panel's ratio; the UI sizes the box */
 }
 * { box-sizing: border-box; }
 /* several components below set their own `display`, which would otherwise
@@ -28,7 +30,7 @@
    above it (a `min-height: 100vh` here once pushed the keypad's last row off
    a phone). */
 html, body { height: 100dvh; min-height: 0; overflow: hidden; }
-body { margin: 0; color: var(--text); }
+body { margin: 0; color: var(--text); background: var(--body); }
 
 /* screen-reader-only live region + anything else that must be announced
    without taking space */
@@ -37,15 +39,10 @@ body { margin: 0; color: var(--text); }
   overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
 }
 
-.lcd-wrap {
-  position: relative; width: 100%;
-  aspect-ratio: var(--ar); max-height: 100%;
-}
+.lcd-wrap { position: relative; }
 #lcd {
   width: 100%; height: 100%; display: block;
-  background: #000; border: 0; border-radius: 6px;
-  box-shadow: 0 0 0 1px var(--border), 0 8px 30px rgba(0,0,0,.45);
-  image-rendering: pixelated;
+  background: #000; border: 0; image-rendering: pixelated;
 }
 /* tap zones over the bottom of the screen; the keyboard's screenKeys
    (keyboards.js) give their height and columns */
@@ -53,7 +50,6 @@ body { margin: 0; color: var(--text); }
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: grid;
   touch-action: none; -webkit-tap-highlight-color: transparent;
 }
-.lcd-soft[hidden] { display: none; }
 .lcd-soft button {
   all: unset; cursor: pointer; user-select: none; -webkit-user-select: none;
 }
@@ -115,8 +111,10 @@ body { margin: 0; color: var(--text); }
    in. So the picture is the row's own background layer (::before, a grid
    item like any other) and the three keys ride on top of it: OK on the
    roller, left and right on the caps. Nothing about the grid changes, so
-   every hit area is still the pad's. */
-.kwheel { background: none; border: none; padding: 0; gap: 0; }
+   every hit area is still the pad's. The rows carry the picture's own
+   proportions (it is ~4:1), so the roller is not stretched and the arrows
+   above and below it grow rather than shrink. */
+.kwheel { background: none; border: none; padding: 0; gap: 0; grid-template-rows: 1fr 1.6fr 1fr; }
 /* width first, whatever the row's height: what has to line up is the caps
    under the left/right keys, and a row a little shorter than the picture
    trims its rims rather than shrinking it away from those keys */
@@ -124,9 +122,6 @@ body { margin: 0; color: var(--text); }
   content: ""; grid-area: 2 / 1 / 3 / -1;
   background: url("img/ke970-wheel.webp") center / 100% auto no-repeat;
 }
-/* the rows carry the picture's own proportions (it is ~4:1), so the roller
-   is not stretched and the arrows above and below it grow rather than shrink */
-.kwheel { grid-template-rows: 1fr 1.6fr 1fr; }
 /* the keys on the metal: no button of their own, dark ink on the chrome */
 .keypad .kwheel .kpad-left, .keypad .kwheel .kpad-right, .keypad .kwheel .kpad-ok {
   background: none; border: none; color: #10151b;
@@ -201,8 +196,8 @@ button {
 .key-sub .sub-pair svg { position: absolute; margin: 0; }
 .key-sub .sub-pair svg.icon-flash { top: 0; right: 0; height: 1.05rem; }
 .key-sub .sub-pair svg.icon-arrow { bottom: 0; left: 0; height: 0.8rem; }
-/* physical-keyboard binding under the legend — hidden until the checkbox
-   in the Run panel adds .show-key-hints to the body. It is laid out on top
+/* physical-keyboard binding under the legend — hidden until Keyboard ▸ Show
+   shortcuts on keys adds .show-key-hints to the body. It is laid out on top
    of the key's bottom padding rather than in the flex column, so turning the
    hints on cannot change the size of any key */
 .key-hint {
@@ -255,24 +250,25 @@ body.show-key-hints .key-hint { display: block; }
 /* Side columns: thin edge tabs hugging the screen, top-aligned 34px below
    its top edge. `--tab-w` is the width a ratio-locked box could not use, so
    nothing is left blank beside the screen until they have reached a full
-   touch target. A column with no keys for this board is not laid out at all
-   (no width, and no gap either). */
+   touch target. A column with no keys for this board still takes its place
+   in the body's row (.srow), so the screen stays centred. The keys are as
+   tall as the screen box at most: a long column (the generic Siemens
+   board's seven) shrinks its keys into it. */
 .aux-keys-left, .aux-keys-right {
-  flex: none; width: var(--tab-w); min-height: 0;
+  flex: none; width: var(--tab-w); min-height: 0; align-self: stretch;
   /* 34px below the top of the screen, and 8px apart — until the row is short
      enough that the offset and the gaps are what the keys needed. The
      `generic` board puts seven of these down one flank, which is what sets
      the floor: with these they fit any row over ~138px, well under the
      shortest window the keypad itself supports. */
-  padding-top: min(34px, calc(var(--box-h) * 0.12));
+  padding-top: min(34px, calc(var(--lh) * 0.12));
   display: flex; flex-direction: column;
-  gap: min(8px, calc(var(--box-h) * 0.028));
+  gap: min(8px, calc(var(--lh) * 0.028));
   /* no `overflow: hidden` here, however tempting: it would clip the keys'
      own touch targets, which deliberately reach 8px out past the tab. The
      column is stretched to the row and its keys shrink into it, so there is
      nothing to clip until well below the shortest supported window. */
 }
-.aux-keys-left:empty, .aux-keys-right:empty { display: none; }
 .aux-keys-left button, .aux-keys-right button {
   flex: 0 1 40px; min-height: 14px; width: 100%; padding: 0;
   line-height: 1; font-size: clamp(0.7rem, calc(var(--tab-w) * 0.32), 1rem);
@@ -294,7 +290,6 @@ body.show-key-hints .key-hint { display: block; }
 .aux-keys-left .key-short, .aux-keys-right .key-short { display: block; }
 body.show-key-hints .aux-keys-left .key-hint,
 body.show-key-hints .aux-keys-right .key-hint { display: none; }
-
 
 /* touch screens: a fingertip cannot land on the 17px edge strips the
    engraving gives the S75 pad's arrows, so the arms are about twice as thick
@@ -330,7 +325,7 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
   padding: 3px 6px; text-align: left; pointer-events: none;
   background: rgba(0, 0, 0, 0.6); border-radius: 6px 6px 0 0;
   font-family: ui-monospace, "Cascadia Mono", monospace;
-  font-size: clamp(9px, calc(var(--box-w) * 0.026), 12px); line-height: 1.4;
+  font-size: clamp(9px, calc(var(--lw) * 0.026), 12px); line-height: 1.4;
   font-variant-numeric: tabular-nums;
   color: #d7f0dd;
 }
@@ -339,12 +334,471 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
    min-height keeps the strip two lines tall before the first sample lands */
 .hud-line { white-space: pre; overflow: hidden; min-height: 1.4em; }
 .hud-env { color: var(--muted); }
-.hud-speed.good { color: var(--good); }
-.hud-speed.warn, .hud-lag.warn { color: var(--warn); }
-.hud-speed.bad, .hud-lag.bad { color: var(--bad); }
+.hud-speed.good { color: var(--hud-good); }
+.hud-speed.warn, .hud-lag.warn { color: var(--hud-warn); }
+.hud-speed.bad, .hud-lag.bad { color: var(--hud-bad); }
 /* the character the budget is measured from — in the lines' own font, and
    out of the flow so it never adds a pixel of its own */
 .hud-ruler {
   position: absolute; visibility: hidden; pointer-events: none;
   top: 0; left: 0; white-space: pre;
 }
+
+/* ================================================================== */
+/* The UI (ui-s75/). Values from doc/s75-ui-handoff (README section 2 and
+   mock/*.html). The fonts and pictures are the S75 firmware's and live in
+   ui-s75/assets/, so they can be swapped in one place. */
+
+/* each font in two parts (scripts/split-fonts.py): the core every page draws
+   (Latin, and Russian, which can be typed in any field), and the rest,
+   fetched only for a page that shows such characters */
+@font-face { font-family: "S75 Medium"; src: url("ui-s75/assets/fonts/S75PixelMedium-Regular.core.woff2") format("woff2"); font-weight: 400; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
+@font-face { font-family: "S75 Medium"; src: url("ui-s75/assets/fonts/S75PixelMedium-Regular.rest.woff2") format("woff2"); font-weight: 400; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
+@font-face { font-family: "S75 Medium"; src: url("ui-s75/assets/fonts/S75PixelMedium-Bold.core.woff2") format("woff2"); font-weight: 700; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
+@font-face { font-family: "S75 Medium"; src: url("ui-s75/assets/fonts/S75PixelMedium-Bold.rest.woff2") format("woff2"); font-weight: 700; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
+@font-face { font-family: "S75 Small"; src: url("ui-s75/assets/fonts/S75PixelSmall-Regular.core.woff2") format("woff2"); font-weight: 400; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
+@font-face { font-family: "S75 Small"; src: url("ui-s75/assets/fonts/S75PixelSmall-Regular.rest.woff2") format("woff2"); font-weight: 400; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
+@font-face { font-family: "S75 Small"; src: url("ui-s75/assets/fonts/S75PixelSmall-Bold.core.woff2") format("woff2"); font-weight: 700; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
+@font-face { font-family: "S75 Small"; src: url("ui-s75/assets/fonts/S75PixelSmall-Bold.rest.woff2") format("woff2"); font-weight: 700; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
+@font-face { font-family: "S75 Tiny"; src: url("ui-s75/assets/fonts/S75PixelTiny-Italic.core.woff2") format("woff2"); font-weight: 400; unicode-range: U+0000-024F, U+0400-045F, U+2000-206F, U+20A0-20CF, U+2100-23FF, U+2700-27BF; }
+@font-face { font-family: "S75 Tiny"; src: url("ui-s75/assets/fonts/S75PixelTiny-Italic.rest.woff2") format("woff2"); font-weight: 400; unicode-range: U+0250-03FF, U+0460-1FFF, U+2070-209F, U+20D0-20FF, U+2400-26FF, U+27C0-10FFFF; }
+
+/* the emulator's nodes until the UI mounts (index.html), and while no view
+   shows the phone (main.js parks them) */
+.emu-nodes, .parking { position: absolute; width: 0; height: 0; overflow: hidden; visibility: hidden; }
+
+.s75 {
+  --title: linear-gradient(90deg, #94ba29, #5a6910 70%, #4a4508);
+  --label: #7b2800;
+  --warn: #a8160b;
+  --olive: #6b7518;
+  --green-btn: linear-gradient(#f7ffe7, #deffbd 45%, #bdf384 55%, #ade75a);
+  --dis: #94a263;
+  position: fixed; inset: 0; overflow: hidden;
+  font-family: "S75 Small", sans-serif; font-size: 24px; line-height: 26px;
+  color: #000; background: var(--body);
+  -webkit-font-smoothing: none; -moz-osx-font-smoothing: grayscale; font-synthesis: none;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none; -webkit-user-select: none;
+}
+/* Firefox draws text at fractional positions, which smears the pixel fonts.
+   Everything inside is laid out in even pixels (2x fonts, even line heights
+   and box widths), so an even root keeps every centred box, and its text,
+   on whole pixels whatever the window size */
+@supports (width: round(down, 1px, 2px)) {
+  .s75 { inset: 0 auto auto 0; width: round(down, 100%, 2px); height: round(down, 100%, 2px); }
+}
+/* text worth copying is selectable (owner): paragraphs, info boxes (the
+   phone number), the desktop top bar. Controls, the phone and the bars that
+   act on a tap are not, so a double-click or long press there still acts */
+.s75 :is(p, .ib, .topbar) { user-select: text; -webkit-user-select: text; }
+.s75 :is(button, [role=button], .sk, .tt, .stbar) :is(p, .ib) { user-select: none; -webkit-user-select: none; }
+/* the phone's keys keep the page's own font, not the firmware's (README rule 8) */
+.s75 .keypad, .s75 .aux-keys-left, .s75 .aux-keys-right {
+  font-family: system-ui, "Segoe UI", Roboto, sans-serif; font-size: 16px; line-height: normal; font-weight: 400;
+  -webkit-font-smoothing: auto; -moz-osx-font-smoothing: auto; font-synthesis: weight style;
+}
+:where(.s75 button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: inherit; }
+.s75 :focus { outline: none; }
+.s75 button:disabled:not(.keypad *, .aux-keys-left *, .aux-keys-right *) { opacity: 1; cursor: default; }
+.s75 :focus-visible { outline: 2px solid #000; outline-offset: 1px; }
+:where(.s75) p { margin: 0; }
+.s75 img { image-rendering: pixelated; }
+
+/* ---------- pixel icons (icons.js, from the handoff's assets/icons; currentColor) ---------- */
+.px { display: inline-block; flex: none; width: 18px; height: 18px; background: currentColor;
+  -webkit-mask: var(--i) center / 100% 100% no-repeat; mask: var(--i) center / 100% 100% no-repeat; }
+.px.p12 { width: 24px; height: 24px; }
+/* an icon's own colours (the record dot's red) over its text-coloured shape */
+.px.pxc { position: relative; }
+.px.pxc::after { content: ""; position: absolute; inset: 0; background: var(--c) center / 100% 100% no-repeat; }
+.chev { display: inline-block; flex: none; width: 14px; height: 22px; margin: 0 -4px 0 4px; color: #1a2400; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%207%2011%22%20shape-rendering%3D%22crispEdges%22%3E%3Cpath%20fill%3D%22currentColor%22%20d%3D%22M0%200h1v1h-1zM1%200h1v1h-1zM0%201h1v1h-1zM1%201h1v1h-1zM2%201h1v1h-1zM1%202h1v1h-1zM2%202h1v1h-1zM3%202h1v1h-1zM2%203h1v1h-1zM3%203h1v1h-1zM4%203h1v1h-1zM3%204h1v1h-1zM4%204h1v1h-1zM5%204h1v1h-1zM4%205h1v1h-1zM5%205h1v1h-1zM6%205h1v1h-1zM3%206h1v1h-1zM4%206h1v1h-1zM5%206h1v1h-1zM2%207h1v1h-1zM3%207h1v1h-1zM4%207h1v1h-1zM1%208h1v1h-1zM2%208h1v1h-1zM3%208h1v1h-1zM0%209h1v1h-1zM1%209h1v1h-1zM2%209h1v1h-1zM0%2010h1v1h-1zM1%2010h1v1h-1z%22%3E%3C/path%3E%3C/svg%3E") center / 100% 100% no-repeat; mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%207%2011%22%20shape-rendering%3D%22crispEdges%22%3E%3Cpath%20fill%3D%22currentColor%22%20d%3D%22M0%200h1v1h-1zM1%200h1v1h-1zM0%201h1v1h-1zM1%201h1v1h-1zM2%201h1v1h-1zM1%202h1v1h-1zM2%202h1v1h-1zM3%202h1v1h-1zM2%203h1v1h-1zM3%203h1v1h-1zM4%203h1v1h-1zM3%204h1v1h-1zM4%204h1v1h-1zM5%204h1v1h-1zM4%205h1v1h-1zM5%205h1v1h-1zM6%205h1v1h-1zM3%206h1v1h-1zM4%206h1v1h-1zM5%206h1v1h-1zM2%207h1v1h-1zM3%207h1v1h-1zM4%207h1v1h-1zM1%208h1v1h-1zM2%208h1v1h-1zM3%208h1v1h-1zM0%209h1v1h-1zM1%209h1v1h-1zM2%209h1v1h-1zM0%2010h1v1h-1zM1%2010h1v1h-1z%22%3E%3C/path%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+
+/* ---------- screens ---------- */
+.scr { display: flex; flex-direction: column; background: #000; border: 2px solid #000; min-height: 0; position: relative; }
+.tt { flex: none; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 4px;
+  background: var(--title); border-bottom: 2px solid #d6fba5; color: #fff; }
+.tt .tic { flex: none; min-width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; }
+.tt .tic img { height: 28px; }
+.tt .tn { flex: 1; min-width: 0; font: 700 30px/30px "S75 Medium"; text-shadow: 2px 2px 0 #1e2400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.xbtn { flex: none; width: 34px; height: 34px; background: #fff; border: 2px solid #000; color: #000;
+  display: flex; align-items: center; justify-content: center; position: relative; }
+.xbtn::before { content: ""; position: absolute; inset: -5px; }
+.xbtn .px { width: 18px; height: 18px; }
+.sb { flex: 1; min-height: 0; background: var(--body); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; position: relative; }
+.sbi { padding: 2px 14px 8px 12px; }
+.sk { flex: none; height: 48px; display: flex; align-items: center; padding: 0 10px;
+  background: linear-gradient(#080c08, #000400 30%, #181408); color: #fff; }
+.sk button { flex: 1 1 0; min-width: 0; font: 700 30px/30px "S75 Medium"; height: 48px; white-space: nowrap; }
+.sk .skl { text-align: left; }
+.sk .skr { text-align: right; }
+/* an empty side keeps its half of the bar */
+.sk > span { flex: 1 1 0; }
+.sk button:disabled { color: #6b6f66; cursor: default; }
+.sk .mid { flex: none; width: 44px; height: 48px; display: flex; align-items: center; justify-content: center; }
+.sk .mid img { width: 24px; height: 18px; }
+
+/* scroll bars: native ones hidden, the firmware's drawn by scrollbars.js */
+.s75 :is(.sb, .ddl, .plbox, .exf, .menu) { scrollbar-width: none; }
+.s75 :is(.sb, .ddl, .plbox, .exf, .menu)::-webkit-scrollbar { display: none; }
+.s75 .vs { position: absolute; width: 6px; pointer-events: none;
+  background: linear-gradient(90deg, transparent 2px, #007d39 2px 4px, transparent 4px); }
+.s75 .vs i { position: absolute; left: 0; width: 6px; background: #009631; }
+.s75 :is(.plist, .eb) { position: relative; }
+.s75 .slog.nowrap { scrollbar-width: thin; }
+
+/* ---------- text ---------- */
+.lab { margin: 6px 0 0 4px; font: 24px/30px "S75 Small"; color: var(--label); }
+.txt { margin: 2px 0 0 4px; font: 24px/26px "S75 Small"; }
+.txt + .txt { margin-top: 8px; }
+.txt.warn { color: var(--warn); font-weight: 700; }
+.bcap { text-align: center; margin: -2px 0 2px; font: 20px/22px "S75 Tiny"; }
+
+/* ---------- rows ---------- */
+.it { display: flex; align-items: flex-start; width: 100%; min-height: 38px; padding: 0 4px;
+  border: 2px solid transparent; gap: 10px; color: #000; }
+.it.two { padding-top: 2px; }
+.it .bm { flex: none; width: 24px; height: 24px; margin-top: 5px; }
+.it.two .bm { margin-top: 4px; }
+.it.nobm { padding-left: 38px; }
+.it .c { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.it .l1 { display: flex; flex-wrap: wrap; align-items: flex-start; min-height: 34px; }
+.it .lt { font: 30px/34px "S75 Medium"; flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.it .rv { font: 30px/34px "S75 Medium"; margin-left: auto; padding-left: 10px; white-space: nowrap; flex: none; }
+.it .l2 { font: 30px/34px "S75 Medium"; }
+.it .chev { margin-top: 6px; }
+.it.dis { cursor: default; }
+.it.dis .lt, .it.dis .rv { color: var(--dis); }
+.it.dis .l2 { color: #4a4d42; }
+.it.dis .bm { opacity: .45; }
+
+/* ---------- info box ---------- */
+.ib { margin: 2px 4px 6px; border: 2px solid var(--olive); background: rgba(255,255,240,.6); }
+/* a value stays beside its label while its widest unbreakable piece fits
+   there, wrapping inside its own space (the Network row's picture on the
+   label's line, the host under it); otherwise it takes the next line, and
+   breaks inside a word only if that is still too narrow */
+.ibr { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 6px; padding: 1px 3px 0 6px; min-height: 31px; }
+.ibr + .ibr { border-top: 1px dotted #7d8a22; }
+.ibl { flex: none; font: 20px/24px "S75 Tiny"; color: #5b5208; padding-top: 6px; }
+.fname { word-break: break-all; }
+.devhead { flex: none; background: #fffff7; padding-bottom: 4px; }
+.ibv { flex: 1 1 0; min-width: min-content; max-width: 100%; text-align: right; font: 30px/30px "S75 Medium"; overflow-wrap: break-word; }
+.ibv .nw { font: 24px/30px "S75 Small"; }
+.ibv .ki { vertical-align: -3px; margin-right: 4px; }
+.ibv .nobr { white-space: nowrap; }
+.ibv.warn { color: var(--warn); font-weight: 700; }
+.ibv .dim { opacity: .35; }
+.ibv .px { vertical-align: -2px; }
+/* Accessory: the plugged one's name in a box, its buttons beside it */
+.accrow { display: flex; gap: 6px; align-items: center; margin: 2px 0 4px 4px; position: relative; }
+.accrow > .ib { flex: 1; margin: 0; min-height: 44px; display: flex; align-items: center; padding: 0 8px; font: 30px/34px "S75 Medium"; }
+.nums { display: block; margin: 2px 4px 4px; border: 2px solid var(--olive); background: rgba(255,255,240,.6);
+  padding: 1px 8px 0; font: 30px/32px "S75 Medium"; }
+.nums .n { white-space: nowrap; }
+.nums .n.wide { white-space: normal; overflow-wrap: anywhere; }
+.nums.note { font: 24px/26px "S75 Small"; padding: 3px 8px; }
+
+/* ---------- buttons ---------- */
+.gb { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%;
+  min-height: 50px; margin: 3px 0; padding: 0 4px; border: 2px solid var(--olive); background: var(--green-btn);
+  box-shadow: inset 0 2px 0 #fff, inset 0 -2px 0 #84c731; text-align: center; color: #000; }
+.gb .g1 { display: flex; align-items: center; justify-content: center; gap: 6px; font: 30px/34px "S75 Medium"; }
+.gb .g2 { font: 30px/34px "S75 Medium"; }
+.gb:disabled { color: var(--dis); cursor: default; }
+.gb.split .g1 { width: 100%; justify-content: space-between; padding: 0 8px; }
+.gb:disabled img { opacity: .45; }
+.gb .bi { width: 28px; height: 28px; }
+.gb .stq { display: inline-block; width: 24px; height: 24px; background: #e0301e; border: 2px solid #000; }
+.wg { display: inline-block; width: 14px; white-space: pre; }
+.showmore { display: flex; justify-content: center; }
+.prow { position: relative; }
+.prow > .gbs { position: absolute; right: 10px; bottom: 6px; }
+.gbs { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 8px;
+  border: 2px solid var(--olive); background: var(--green-btn); box-shadow: inset 0 2px 0 #fff, inset 0 -2px 0 #84c731;
+  font: 24px/26px "S75 Small"; position: relative; white-space: nowrap; }
+.gbs::before { content: ""; position: absolute; inset: -5px 0; }
+.icr { display: flex; justify-content: center; gap: 6px; margin: 4px 0 2px; }
+.ibtn { width: 64px; height: 48px; border: 2px solid var(--olive); background: var(--green-btn);
+  box-shadow: inset 0 2px 0 #fff, inset 0 -2px 0 #84c731; color: #1a2400;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; }
+.ibtn.sq { width: 56px; height: 44px; }
+.ibtn.rec { width: auto; min-width: 64px; padding: 0 10px; font: 30px/30px "S75 Medium"; }
+.ibtn .stq { display: inline-block; width: 20px; height: 20px; background: #e0301e; border: 2px solid #000; }
+.ibtn:disabled { color: var(--dis); cursor: default; }
+
+/* ---------- fields ---------- */
+.s75 .fld { display: block; width: calc(100% - 4px); margin: 2px 0 4px 4px; height: 38px; padding: 0 6px;
+  border: 2px solid var(--olive); background: #fff; color: #000; font: 30px/30px "S75 Medium";
+  border-radius: 0; outline: none; caret-color: #000; user-select: text; -webkit-user-select: text; }
+.s75 .fld::placeholder { color: #8a9468; opacity: 1; }
+.s75 .fld:disabled { background: #d6dbc6; border-color: #9caa63; color: #4a4d42; -webkit-text-fill-color: #4a4d42; }
+.s75 .fld:disabled::placeholder { color: #a8b07a; }
+.s75 .fld:focus-visible { outline: 2px solid #000; outline-offset: 1px; }
+
+/* ---------- dropdowns ---------- */
+.dd { position: relative; margin: 2px 0 4px 4px; }
+.ddf { display: flex; width: 100%; height: 38px; border: 2px solid var(--olive); background: #fff; font: 30px/34px "S75 Medium"; }
+.ddf .ddv { flex: 1; min-width: 0; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.ddf .dda { flex: none; width: 36px; border-left: 2px solid var(--olive); background: linear-gradient(#deff8c 0 2px, #c6ef52 2px);
+  display: flex; align-items: center; justify-content: center; color: #1a2400; }
+.ddf:disabled { background: #d6dbc6; color: #4a4d42; cursor: default; }
+.ddf:disabled .dda { background: #d6dbc6; color: #4a4d42; }
+.ddl { position: absolute; left: 0; right: 0; top: 36px; z-index: 30; background: #fff; border: 2px solid var(--olive);
+  overflow-y: auto; }
+.ddl.up { top: auto; bottom: 100%; }
+.ddl .opt { display: block; width: 100%; padding: 0 8px; font: 30px/34px "S75 Medium"; white-space: nowrap; text-align: left; }
+.ddl .opt[aria-selected="true"] { background: var(--body); font-weight: 700; }
+.ddl:focus-visible { outline: 2px solid #000; }
+.ddl .opt.act { outline: 2px dotted #000; outline-offset: -2px; }
+
+/* ---------- tabs and list (Phones) ---------- */
+.btabs { display: flex; gap: 2px; height: 44px; align-items: flex-end; padding: 0 6px; background: #94ba31; border-top: 2px solid #d6fba5; border-bottom: 2px solid var(--olive); }
+.lay-desk .btabs { margin-top: 6px; }
+.btab { height: 36px; padding: 0 8px; border: 2px solid var(--olive); border-bottom: 0;
+  background: linear-gradient(#deff8c 2px, #c6ef52 2px); font: 24px/24px "S75 Small"; }
+.btab.on { height: 42px; background: #f7f7ef; font-weight: 700; margin-bottom: -2px; }
+.pl { background: #f7f7ef; }
+.pl.plbox { height: 338px; overflow-y: auto; padding: 4px 16px 0 6px; border: 2px solid var(--olive); border-top: 0; }
+.dots { width: 72%; height: 0; margin: 8px auto; border-top: 2px dotted #000; }
+
+/* ---------- popups ---------- */
+.scrim { position: absolute; inset: 0; background: rgba(8,10,13,.6); z-index: 50; display: flex; align-items: center; justify-content: center; padding: 8px; }
+/* the layers' scrims are 40 + their index (main.js); Please wait (.solid)
+   is over them, a popup over everything */
+.scrim.solid { background: var(--body); z-index: 45; }
+.scrim.pops { z-index: 60; }
+.pop { width: 300px; max-width: calc(100vw - 16px); max-height: calc(100% - 16px); box-shadow: 0 10px 28px rgba(20,30,0,.45); }
+:is(.pop, .pwbox) .tt { background: #a5ae84; border-bottom: 0; }
+:is(.pop, .pwbox) .tt .tn { color: #e6ead8; text-shadow: none; }
+.pop .sb { background: #fffff7; }
+/* 041/106: the card sync popup, the screen's width on the phone */
+.pop.csync { width: 638px; max-width: 100%; }
+.lay-phone .pop.csync { width: 100%; }
+/* the phone layouts' popups: the screen's width at most (480px), 8px in
+   from the window (the scrim's padding) */
+.lay-phone .scrim > .pop { max-width: min(480px, 100%); }
+.lay-phone.land .pop.lw { width: 480px; }
+.lay-phone.land .csync .csp { height: 150px; }
+.csync .csp { height: 248px; display: flex; flex-direction: column; align-items: center; padding: 2px 12px 0; background: #bdd394; border-bottom: 2px solid #9caa63; }
+.csync .csp p { margin: 0; font: 30px/34px "S75 Medium"; color: #7b7d7b; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.csync .csp img { margin: auto; max-width: 100%; height: auto; image-rendering: pixelated; }
+.csync .csl { padding: 14px 18px 18px; background: #faf6f4; }
+.csync .csl p:first-child { margin: 0; font: 30px/34px "S75 Medium"; }
+.csync .csl .txt { margin: 6px 0 0; }
+.pmsg { display: flex; gap: 16px; padding: 14px 12px 12px 16px; align-items: flex-start; }
+.pmsg > img { flex: none; width: 52px; height: 174px; }
+.pmsg .pt { flex: 1; min-width: 0; font: 30px/34px "S75 Medium"; padding-top: 16px; overflow-wrap: anywhere; }
+.pmsg .ps { margin-top: 10px; font: 24px/26px "S75 Small"; }
+.menu { position: absolute; inset: 44px 0 48px; background: #fff; overflow-y: auto; z-index: 5; display: flex; flex-direction: column; }
+.menu-open > .tt .tn, .menu-open > .tt .tic { opacity: .55; }
+/* desktop (102): a box over the bottom-left soft key, as tall as its items;
+   the body stays visible */
+.lay-desk .wide > .menu { inset: auto auto 48px 0; width: 360px; max-height: calc(100% - 92px); border: 2px solid #000; border-bottom: 0;
+  box-shadow: 0 -6px 18px rgba(20,30,0,.35); }
+.menu .mh { margin: 0; height: 42px; padding: 0 0 0 8px; background: linear-gradient(90deg, #bdf384, #ade75a);
+  border-top: 2px solid #d6fba5; border-bottom: 2px solid #84c731; box-shadow: 0 2px 0 #deffbd;
+  font: 700 30px/36px "S75 Medium"; color: #000; flex: none; position: relative; z-index: 1; }
+.menu .sbi { padding-top: 2px; }
+
+/* ---------- Please wait ---------- */
+.pwbox { width: 100%; max-width: 480px; max-height: 100%; }
+.lay-desk .pwbox { width: 640px; max-width: 640px; }
+.pwc { flex: 0 1 auto; background: #f7f3ef; }
+/* landscape: a short window gets the compact animation (1×) and less air;
+   what still doesn't fit scrolls above the soft keys */
+.lay-phone.land .ptx { margin-top: 8px; }
+.lay-phone.land .pbar { margin-top: 8px; }
+.lay-phone.land .pnote { margin: 6px 16px 8px; }
+.pwz { background: #bdd394; padding-bottom: 18px; }
+.dstrip { text-align: center; font: 30px/32px "S75 Medium"; color: #7b7d7b; min-height: 34px; padding-top: 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pwd { width: 276px; max-width: calc(100% - 16px); margin: 0 auto; height: 200px; background: #fffff6; border: 2px solid #6a741e; box-shadow: inset 2px 2px #ccf7a3, inset -2px -2px #9ba963, inset -4px -4px #f7ffe6; display: flex; align-items: center; padding-left: 30px; gap: 24px; }
+.pwd img { width: 34px; height: 154px; }
+.pwd b { font: 700 30px/34px "S75 Medium"; color: #313031; }
+.pwt { background: linear-gradient(#fffbff, #f7f3ef); padding-bottom: 8px; }
+.ptx { margin: 14px 16px 0; font: 30px/32px "S75 Medium"; overflow-wrap: anywhere; }
+.pbar { margin: 12px 16px 4px; height: 30px; background: #fff; }
+.pbar i { display: block; height: 100%; background: linear-gradient(#ff7110 0 2px, #ffc342 2px, #ff9a10 50%, #ff6a00 50%, #f04800); }
+.pbar.hold { visibility: hidden; }
+.pnum { margin: 0 16px; font: 24px/28px "S75 Small"; text-align: right; min-height: 28px; }
+.pnote { margin: 10px 16px 12px; font: 24px/26px "S75 Small"; }
+
+/* ---------- phone layout ---------- */
+.pre { position: absolute; inset: 0; }
+.cover-l { background: var(--body); }
+.lay-phone .page { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; }
+.lay-phone .page > .scr, .lay-phone .page > .full { width: 100%; max-width: 480px; flex: 1; min-height: 0; }
+
+/* ---------- desktop ---------- */
+.lay-desk .center { position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding: 58px 20px 28px; }
+/* as drawn (812px) at least, taller with its content where the window has room, scrolling only past that */
+.lay-desk .center > .wide { width: min(1120px, 100%); min-height: min(812px, 100%); max-height: 100%; box-shadow: 0 18px 40px rgba(20,30,0,.45); }
+.lay-desk .cols > div { display: flex; flex-direction: column; gap: 8px; }
+.lay-desk .cols.flow > div { gap: 0; }
+.wide .sbi { padding: 6px 24px 10px 20px; }
+.cols { display: grid; grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); column-gap: 32px; }
+.cols3 { --n: 3; }
+/* while running (102, 108; README 11): below the top bar, which stays
+   visible (top 58), min(812px, window − 72px) tall, centred across; the
+   condensed Help fits one screen at 1280×900. (The scrim's padding is 8px.) */
+.lay-desk .scrim > .wide { width: min(1120px, 100%); height: min(812px, calc(100% - 56px)); align-self: flex-start; margin-top: 50px; }
+.slogsb { background: #fbfbf0; }
+.slogsb .slog { border: 0; padding: 0; background: none; min-height: 0; }
+.cols > div { min-width: 0; }
+
+/* ---------- status bar (phone) ---------- */
+.stbar { flex: none; width: 100%; max-width: 480px; margin: 0 auto; height: 46px; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 8px;
+  background: var(--title); border: 2px solid #000; color: #fff; cursor: pointer; position: relative; z-index: 2; }
+.sigp { display: flex; }
+.stbar .sig { flex: none; height: 20px; }
+.stbar .num { font: 700 30px/30px "S75 Medium"; text-shadow: 2px 2px 0 #1e2400; white-space: nowrap; }
+.stbar .num.dim { opacity: .5; }
+.gslot { flex: none; width: 28px; height: 26px; display: flex; align-items: center; justify-content: center; }
+.gslot img { height: 26px; }
+.gslot img.dim { opacity: .35; }
+.stbar .rt { text-align: center; font: 700 30px/30px "S75 Medium"; text-shadow: 2px 2px 0 #1e2400; white-space: nowrap; min-width: 0; }
+:is(.stbar, .topbar) .ics { flex: none; display: flex; color: #4da3ff; }
+:is(.stbar, .topbar) .ics .off { color: #8b93a3; }
+:is(.stbar, .topbar) .ics .amber { color: #ffd23f; }
+.stbar .ics { gap: 4px; }
+.topbar .ics { gap: 6px; }
+.stbar .open { flex: none; width: 34px; height: 34px; background: #fff; border: 2px solid #000; color: #000; display: flex; align-items: center; justify-content: center; position: relative; }
+.stbar .open::before { content: ""; position: absolute; inset: -5px; }
+.stbar.recbar .rt { text-align: left; }
+.stbar.recbar .grow { flex: 1; }
+.stbar.recbar .rsq { width: 22px; height: 22px; background: #e0301e; border: 2px solid #000; flex: none; }
+.stbar .wbtn { flex: none; height: 34px; padding: 0 8px; background: #fff; border: 2px solid #000; color: #000; font: 24px/26px "S75 Small"; white-space: nowrap; }
+@media (max-width: 389px) { .stbar .ics { display: none; } }
+@media (max-width: 370px) { .stbar .num { display: none; } }
+
+/* the bars' three zones (running.js zones()): the side zones are as wide as
+   the wider one needs (each holds the other's group, hidden), the middle
+   takes what is left and is the first to shrink */
+.stbar:not(.recbar), .s75 .topbar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); }
+.s75 .zs { display: grid; align-items: center; min-width: max-content; }
+.s75 .zs > * { grid-area: 1 / 1; display: flex; align-items: center; gap: 6px; }
+.s75 .zr > .zc { justify-content: flex-end; }
+.s75 .zg { visibility: hidden; }
+.s75 .zm { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; overflow: hidden; }
+/* the phone bar's edges are 8px left, 4px right: the left group carries the
+   difference, in both zones, so the zones stay equal */
+.stbar:not(.recbar) { padding: 0 4px; }
+.stbar .zl > .zc, .stbar .zr > .zg { padding-left: 4px; }
+/* where the middle does not fit centred on the bar, it centres in the room
+   between the groups (afterDraw), and only there is the name cut */
+.stbar.zfree, .s75 .topbar.zfree { display: flex; }
+.s75 :is(.stbar, .topbar).zfree .zs { display: flex; flex: none; min-width: 0; }
+.s75 :is(.stbar, .topbar).zfree .zg { display: none; }
+.s75 :is(.stbar, .topbar).zfree .zm { flex: 1; }
+/* the run time keeps the slot of its widest form, "00h00" (README 11) */
+.s75 :is(.stbar, .topbar) .rt { flex: none; min-width: var(--rt-w, 0px); }
+.s75 .topbar .rt { text-align: right; }
+
+/* ---------- desktop top bar and panels ---------- */
+/* as wide as the phone body (owner), and no narrower than what it never cuts;
+   centred by its margins, not a transform, so its text stays on whole pixels */
+.topbar { position: absolute; top: 14px; left: 0; right: 0; margin: 0 auto; height: 40px; min-width: min-content;
+  display: flex; align-items: center; gap: 6px; padding: 0 8px; background: var(--title); border: 2px solid #000; color: #fff; white-space: nowrap; }
+.topbar .num, .topbar .rt { font: 700 30px/30px "S75 Medium"; text-shadow: 2px 2px 0 #1e2400; }
+.topbar .num.dim { opacity: .5; }
+.topbar .fw { font: 24px/26px "S75 Small"; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+.topbar .sep { flex: none; width: 2px; height: 26px; background: rgba(255,255,255,.5); }
+.topbar .sig { height: 20px; flex: none; }
+.panel { position: absolute; top: 58px; bottom: 14px; width: 396px; display: flex; z-index: 2; }
+.panel.left { left: 14px; }
+.panel.right { right: 14px; }
+.panel > .scr { flex: 1; min-width: 0; }
+
+/* ---------- phone body ---------- */
+/* the paddings are bodyGeom()'s (running.js), which sizes the LCD from them */
+.pbody { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--gap, 8px);
+  padding: var(--pb-t) var(--pb-x) var(--pb-b);
+  background: linear-gradient(90deg, #24272b 0, #3c4046 8%, #33363b 26%, #30333a 74%, #3c4046 92%, #24272b 100%);
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.18), inset 0 -3px 0 rgba(0,0,0,.45), inset 2px 0 0 rgba(255,255,255,.07), inset -2px 0 0 rgba(0,0,0,.3), 0 8px 22px rgba(30,50,0,.35); }
+.pbody .slot { position: absolute; top: 4px; left: 50%; margin-left: -30px; width: 60px; height: 5px; border-radius: 3px; background: #111316; }
+/* the row is the screen box's height, whatever the side keys would like */
+.pbody .srow { display: grid; grid-template-columns: var(--side) auto var(--side); grid-template-rows: var(--lh); column-gap: 6px; align-items: start; }
+.pbody .lcdbox { position: relative; background: #000; }
+.pbody .lcd-wrap { width: var(--lw); height: var(--lh); }
+.pbody .aux-keys-left { justify-self: end; }
+.pbody .aux-keys-right { justify-self: start; }
+.pbody .keypad { flex: none; }
+.lay-phone .runv { display: flex; flex-direction: column; align-items: center; }
+.lay-phone .pbody { width: 100%; max-width: 480px; flex: 1; min-height: 0; border-radius: 30px 30px 0 0; }
+.lay-phone .pbody.shrink { flex: none; margin: auto 0; border-radius: 30px; width: auto; padding: var(--pb-t) var(--pb-sx) var(--pb-sb); }
+.lay-phone.land .pbody { max-width: none; flex-direction: row; justify-content: center; align-items: flex-start; gap: 12px; }
+.lay-desk .deskbody { position: absolute; top: 58px; bottom: 14px; left: 416px; right: 416px; display: flex; justify-content: center; align-items: flex-start; }
+.lay-desk .pbody { border-radius: 34px; --gap: 10px; }
+.lay-desk .pbody.fill { align-self: stretch; }
+.lay-desk .pbody.fill .keypad { margin-top: auto; }
+.fsview { position: absolute; inset: 0; background: #000; display: flex; justify-content: center; align-items: center; z-index: 30; }
+.fsview .pbody { border-radius: 30px; }
+
+/* ---------- Phone stopped ---------- */
+.lastscr { display: block; margin: 4px auto 8px; padding: 6px; background: #000; border: 0; position: relative; width: max-content; max-width: 100%; }
+/* 103/104: centred in the room below the top bar, 58px from the top at least */
+.lay-desk .center.stopc { align-items: center; }
+.lay-desk .center > .stopped.wide { width: min(840px, 100%); height: auto; max-height: min(780px, 100%); box-shadow: 0 18px 40px rgba(20,30,0,.45); }
+.stopcols { --n: 2; }
+.reason .rtx { flex: 1; min-width: 0; padding-top: 54px; }
+.lastscr img { display: block; image-rendering: pixelated; }
+.lastscr .none { color: #fff; font: 24px/26px "S75 Small"; display: flex; align-items: center; justify-content: center; text-align: center; }
+/* 049/104: over the last screen, 8px in from its sides, centred, at most
+   as tall as the screen */
+.exitpop { position: absolute; left: 14px; right: 14px; top: 50%; transform: translateY(-50%); max-height: calc(100% - 12px); display: flex; flex-direction: column; text-align: left; }
+/* landscape (rule 6): the last screen is too narrow and too tall for it.
+   340px, centred on it and allowed to overhang it; it starts at the last
+   screen's top and fits the window's height under the title bar, the
+   fields scrolling inside */
+.lay-phone.land .exitpop { left: 50%; right: auto; width: 340px; top: 6px; transform: translateX(-50%);
+  max-height: min(calc(100% - 12px), calc(100dvh - 62px)); }
+/* and a compact head, so more fields show: the icon's ✕ alone (its empty
+   top and foot cropped) beside the headline, less air */
+.lay-phone.land .exitpop .ehd { padding: 6px 4px 6px; gap: 10px; }
+.lay-phone.land .exitpop .ehd img { height: 60px; margin-bottom: 0; object-fit: cover; }
+.lay-phone.land .exitpop .ehd p { padding-top: 0; }
+.lay-phone.land .exitpop .ehd small { margin-top: 2px; }
+.exitpop .tt { background: rgba(165,174,132,.8); border: 0; }
+.exitpop .tt .tn { color: #e6ead8; text-shadow: none; }
+.exitpop .eb { background: rgba(255,255,247,.72); min-height: 0; display: flex; flex-direction: column; }
+.exitpop .ehd { display: flex; gap: 16px; align-items: center; padding: 14px 4px 12px; }
+/* the fields start beside the icon's empty foot (its last 44px), as in the
+   frames, but never over the headline: the foot hangs out of the row, and
+   the headline keeps the same 44px above it, so a short one stays centred
+   on the icon and a long one pushes the fields down */
+.exitpop .ehd img { width: 52px; height: 174px; flex: none; image-rendering: pixelated; margin-bottom: -44px; }
+.exitpop .ehd p { margin: 0; padding-top: 44px; font: 30px/32px "S75 Medium"; color: #000; }
+.exitpop .ehd small { display: block; margin-top: 8px; font: 24px/26px "S75 Small"; }
+.exf { overflow-y: auto; margin: 0 4px 10px; min-height: 0; display: grid; grid-template-columns: auto 1fr; gap: 0 12px; align-content: start; font: 24px/24px "S75 Small"; }
+.exf .er { display: contents; }
+.exf .er .k { color: #7b2800; }
+.exf .er .v { min-width: 0; overflow-wrap: anywhere; }
+.reason { display: flex; gap: 16px; align-items: flex-start; padding: 14px 4px 12px; }
+.reason img { width: 52px; height: 174px; flex: none; }
+.reason .pt { font: 30px/32px "S75 Medium"; }
+.reason .ps { font: 24px/26px "S75 Small"; margin-top: 8px; }
+
+/* ---------- serial log ---------- */
+.slog { margin: 0; padding: 6px 8px; background: #fbfbf0; border: 2px solid var(--olive); font: 24px/26px "S75 Small";
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; min-height: 100px; }
+.slog.nowrap { white-space: pre; overflow-x: auto; }
+.slog .ts { color: var(--label); }
+
+/* the dropped-file target */
+.s75.drag .dropok { outline: 4px dashed #1a2400; outline-offset: -6px; }
+
+/* the HUD keeps its own look (.hud above sets its font); only placed here,
+   and the UI root's crisp rendering is undone */
+.pbody .hud { z-index: 3; }
+.s75 .hud { font-weight: 400; -webkit-font-smoothing: auto; -moz-osx-font-smoothing: auto; font-synthesis: weight style; }
+
+/* fullscreen: the phone body alone */
+.fsx { position: absolute; top: 8px; right: 8px; z-index: 20; display: flex; gap: 8px; align-items: center; }
+.fsx .rect { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 8px; background: #fff; border: 2px solid #000; font: 700 24px/26px "S75 Small"; }
+.pop.pop396 { width: 396px; max-height: calc(100% - 16px); }
+
+/* ?suite=: a test image, the LCD alone */
+.s75 .suite-lcd { display: flex; justify-content: center; padding: 12px 0; }
+.s75 .suite-lcd .lcd-wrap { width: min(100%, 640px); aspect-ratio: 4 / 3; }
+.suite-lcd #lcd { border-radius: 6px; box-shadow: 0 0 0 1px var(--border), 0 8px 30px rgba(0,0,0,.45); }

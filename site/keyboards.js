@@ -35,7 +35,7 @@ const VOL_ARROW = {
 };
 // side power button: broken circle + bar, stroke-drawn (see .key-icon-line)
 const POWER_ICON = '<svg class="key-icon-line" viewBox="0 0 14 14"><line x1="7" y1="1.2" x2="7" y2="7.2"/><path d="M4.2 3.5a4.8 4.8 0 1 0 5.6 0"/></svg>';
-// one-glyph alternates for the aux columns on narrow screens (.key-short in
+// one-glyph alternates for the side keys' narrow columns (.key-short in
 // style.css swaps them in): camera = body + lens, browser = wireframe globe
 const CAMERA_ICON = '<svg class="key-icon-line" viewBox="0 0 16 12.6"><path d="M5.5 2.8 6.7 1.2h2.6l1.2 1.6"/><rect x="1" y="2.8" width="14" height="8.8" rx="1.6"/><circle cx="8" cy="7.2" r="2.7"/></svg>';
 const GLOBE_ICON = '<svg class="key-icon-line" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.6"/><line x1="1.4" y1="7" x2="12.6" y2="7"/><ellipse cx="7" cy="7" rx="2.7" ry="5.6"/></svg>';
@@ -77,9 +77,9 @@ const END_ICON = '<svg class="key-icon key-icon-stack" viewBox="0 0 24 40">'
 // a "board" describes the physical buttons: any number of rows (each with
 // its own grid columns and keys) plus optional auxLeft/auxRight columns for
 // the side keys flanking the LCD (auxLeft = left side, auxRight = right
-// side, top to bottom). label may be HTML (e.g. an icon); short is a one-glyph
-// alternate label aux keys switch to when the screen is narrow (see
-// .key-short in style.css). Every key also needs a KEY_TO_LINUX entry
+// side, top to bottom). label may be HTML (e.g. an icon); short is the
+// one-glyph label a side key shows in its narrow column (see .key-short in
+// style.css). Every key also needs a KEY_TO_LINUX entry
 // (app.js) to reach qemu; keys without one are still clickable but simply
 // send nothing.
 
@@ -661,9 +661,8 @@ export function applyKbdLayout(keyboardId, variantId, onRender) {
     keypad.appendChild(rowEl);
   }
   // side columns: auxLeft = left flank, auxRight = right flank (if the board
-  // has one). A side this board has no keys for is left empty; style.css
-  // takes it out of the layout (`.aux-keys-*:empty`) and sizes the screen box
-  // for the flanks that remain.
+  // has one). A side this board has no keys for is left empty and keeps its
+  // column beside the screen (style.css), so the screen stays centred.
   for (const [elId, defs] of [["aux-keys-left", board.auxLeft], ["aux-keys-right", board.auxRight]]) {
     document.getElementById(elId)
       .replaceChildren(...(defs ?? []).map((def) => keyButton(def)));

@@ -113,9 +113,7 @@ for (const board of BOARDS) {
     if (!fs.existsSync(f)) throw new Error(`fullflash not found: ${f}`);
   }
 
-  // wide enough for the three-column layout: below 900px the Firmware and
-  // Run panels are bottom sheets, and a driver would have to open one to
-  // reach the controls it sets here
+  // the desktop layout (from 1268x621, layout() in site/ui-s75/main.js)
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));

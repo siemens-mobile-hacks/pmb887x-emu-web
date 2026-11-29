@@ -1,0 +1,235 @@
+# The UI
+
+The page has one UI: the screens of a Siemens phone's firmware (the S75's
+fonts, pictures and green), drawn by the modules in `site/ui-s75/`. Its
+look and behaviour were specified in `doc/s75-ui-handoff/` (kept on disk,
+not in git); the comments in `site/ui-s75/` cite it as "README <section>",
+"rule <n>" and frame numbers (041, 106, …). There is no other UI, no flag
+and no toggle.
+
+## How it is built
+
+- **`site/index.html`** holds only the emulator's own nodes, in
+  `.emu-nodes`: `#lcd` (the canvas) in `.lcd-wrap` with the HUD (`#hud`) and
+  the screen's tap zones (`#lcd-soft`), the keypad (`#keypad`) and the two
+  side-key columns (`#aux-keys-left`, `#aux-keys-right`); plus the live
+  region (`#live-region`). A loader at the end of the body waits for the
+  stylesheet and the start screen's fonts (or 3 s), then modulepreloads
+  every module (the list is `tools/page-preloads.mjs`'s) and starts
+  `app.js`. A bundle's `index.html` also carries the start screen
+  prerendered (`tools/prerender.mjs`), which the UI drops on its first draw.
+- **`site/style.css`** is the page's only stylesheet: the keypad, side
+  keys, screen box and HUD first, then the UI's own rules (fonts, screens,
+  rows, popups, bars, phone body).
+- **`site/app.js`** runs the emulator, boards, card, GSM, keyboards and
+  typing, and has no UI of its own. It mounts `ui-s75/main.js` once
+  `boards.tar` is in (or 3 s on) and hands it the bridge, `uiBridge`:
+  - `B.s`: one snapshot of everything the views draw from (run state,
+    firmware choice, download and ESN counters, errors, the EXIT report,
+    card, relay and GPRS state, keyboard, sound and mic, …), read once per
+    draw as `U.s`;
+  - the emulator's nodes (`canvas`, `lcdWrap`, `keypad`, `auxLeft`,
+    `auxRight`), which the UI places in its phone body;
+  - actions: `selectPreset`, `useOwn`, `pickFiles`, `setDevice`,
+    `setSiemensMode`, `start`, `restart`, `stop`, `forceStop`, `screenshot`,
+    `record`, `setSound`, `micStart`, `setHud`, `setKeyboard`, `setHints`,
+    `setTyping`, `plug`, the card pickers and `syncCard`, the downloads
+    (`saveFlash`, `saveEfa`, `saveCard`), `copyDiagnostics`, the serial log
+    (`serialView`, `serialDownload`, `setSerial`), the board tables
+    (`boards`, `boardLabel`, `boardStartups`, `panel`, `boardHasSdSlot`), …;
+  - `bus`, the event bus `uiBus` (an `EventTarget`). Its events: `render`
+    (the run state changed), `progress`, `net` (relay, cell or GPRS),
+    `card`, `detect` (own-file detection), `cache` (a preset's cache
+    changed), `serial` (the log grew), `note` (a file message), `error`,
+    and the run's life below.
+- **`site/settings.js`**: `bootSettings`, what the next Start boots with
+  (SIM, operator, startup mode, GSM, relay, Show my number, nickname,
+  IMEI, ESN). The UI keeps its own remembered copy (`s75-settings`)
+  and copies it in at mount and before Start (`U.pushSettings()`); `boot()`
+  reads only `bootSettings`. The same file has `store`, the localStorage
+  wrapper both sides use (a browser that blocks site data remembers
+  nothing).
+- **The vdom** (`ui-s75/vdom.js`): views are plain functions returning
+  `h()` trees; `patch()` brings the live DOM in line in place, so focus,
+  caret, scroll positions and the moved-in emulator nodes survive every
+  redraw. An element keeps one listener per event type for its life,
+  calling the handler of the latest draw. Draws are coalesced to one per
+  frame; a 250 ms tick redraws only for what is timed on screen (Please
+  wait's animation, a run time or countdown when its second changes).
+
+### The modules (`site/ui-s75/`)
+
+| Module | Holds |
+|---|---|
+| `main.js` | mount, the UI's state (`U.S`), the draw loop, layout, navigation (layers, menus, popups, history), dropdowns (an ARIA listbox), key handling, Start, Please wait, the run's life, the `?suite=` view |
+| `prestart.js` | everything before Start: Phone emulator, Phones, Own fullflash, Device, SIM & network, Advanced, Memory card, Keyboard, Accessory |
+| `running.js` | the phone body and its geometry (`bodyGeom()`, zoom), the status bar and the desktop top bar and panels, the controls and their screens (Screen zoom, Export, Diagnostics, Serial log), the network table, Stop and its popups |
+| `stopped.js` | Phone stopped: the reason, the last screen with the Firmware EXIT popup, the downloads, Restart, Launch another phone |
+| `help.js` | Help: one wide screen on desktop, a list of pages on the phone |
+| `widgets.js` | the building blocks (title bar, soft keys, rows, buttons, info boxes, icons, pictures); every widget takes a `test` that becomes its `data-test` |
+| `ctx.js` | `U`, what every module shares (bridge, snapshot, state, navigation calls); the remembered settings; `fontSafe()` |
+| `format.js` | sizes, run times and data amounts as the UI writes them |
+| `icons.js` | the pixel icons, as data URIs for CSS masks |
+| `pictures.js` | every picture under `assets/`, preloaded once the start screen is up (the list is `tools/page-preloads.mjs`'s) |
+| `fontcps.js` | the code points the S75 Medium and Small fonts draw; `fontSafe()` swaps or replaces the rest with "?" |
+| `scrollbars.js` | the firmware's drawn scroll bar on every pane that overflows (native bars are hidden there) |
+| `assets/` | `fonts/` (each face split in a core and a rest part, `scripts/split-fonts.py`), `fw/` and `crops/` (firmware pictures), `wait/` (Please wait's animation) |
+
+## Layouts
+
+`layout()` in `main.js` picks one on every resize, and the root
+(`#s75`) gets its class:
+
+- **Desktop** (`.lay-desk`): `innerWidth >= 1268 && innerHeight >= 621`.
+  Before Start the Phone emulator screen is one wide screen (at most
+  1120px wide and at least 812px tall where the window has room), centred
+  58px from the top; its layered screens are the same size, and Keyboard,
+  Accessory and Device are 396px popups. While running: the top bar
+  (40px, 14px from the top, as wide as the phone body and never narrower
+  than its content), the Running panel on the left and the Setup panel on
+  the right (396px each, 14px in from the window), the phone body centred
+  between them. Screens opened while running (Help, Serial log) are 1120px
+  popups on a scrim below the top bar.
+- **Phone** (`.lay-phone`): anything else. Screens, the status bar and the
+  phone body are at most 480px wide and centred.
+- **Landscape** (`.lay-phone.land`): the phone layout at least 560px wide
+  and under 621px tall. The LCD and the keypad sit side by side under the
+  status bar.
+
+The UI's root is the window rounded down to even pixels (`round()` in
+style.css), and everything inside is laid out in even pixels, so the 2×
+pixel fonts never land on half pixels.
+
+**The phone body** is computed by `bodyGeom()` (`running.js`): the LCD
+scale, the key height, the side columns and the paddings, for the layout
+and the zoom. `phoneBody()` hands them to the CSS as custom properties
+(`--lw`/`--lh` the screen box, `--key-h`, `--pad-h`, `--pad-w`, `--tab-w`,
+`--side`, `--pb-*`). The keypad is always seven key rows tall. A side with
+no keys for the board keeps its column, so the screen stays centred; a
+side key that prints a word widens its columns on the phone layouts.
+Zoom: Max (the largest that fits) or a custom step in 25% of device
+pixels, remembered per layout (`s75-zoom*`); a custom step that no longer
+fits draws at Max but stays saved.
+
+## The run's life
+
+The run state is `B.s.emuState`: idle, downloading, recovering (ESN),
+booting, running. The UI's own phase (`__s75.phase()`) is idle, starting
+(Please wait), running or stopped. The bus events that move it:
+
+- `firstframe`: the phone drew its first LCD frame. Please wait gives way
+  to the phone; the run time starts (guest clock).
+- `beforeexit`: the guest is about to go. The UI takes the last screen for
+  Phone stopped before anything can touch the canvas.
+- `exit` (`{ code, forced, lastLog }`): a guest ran and has gone, before
+  or after its first frame. The UI shows Phone stopped with its reason
+  (stopped by you, force stopped, turned itself off, quit unexpectedly,
+  Firmware EXIT), except after a plain Stop or Cancel before the first
+  frame, which returns to where Start was pressed.
+- `startended` (`{ why }`): a Start ended with no guest (cancel, download
+  or ESN error, an early return of `boot()`). The UI leaves Please wait for
+  the screen Start was pressed on, and says "The phone couldn't start." if
+  no popup said why.
+
+A run ends by `exit` or `startended` only. A firmware EXIT (`exitReport`,
+`window.__ui.exit`) is kept until the next Start. Restart reuses the run's
+MEMFS flash and `.cfi-efa` (`boot({ restart: true })`), without
+recalculating the keys. Closing or reloading the tab never asks.
+
+## Navigation and keys
+
+- Every screen, menu and popup pushes a history entry, except a popup
+  that opens without a gesture (a stall, a card failure, an error) and a
+  blocking error. Back closes the topmost; during Please wait it stops or
+  cancels the start. The page has no entry of its own, so at the top Back
+  leaves the page, whatever the phone is doing.
+- The topmost popup, else Please wait, else an open menu, else the top
+  layer is modal: everything outside it is `inert`, the phone included.
+- Esc closes the topmost dropdown, menu, popup or screen (or leaves the
+  fullscreen view) and is never sent to the phone; an Esc within 500 ms of
+  one is swallowed. A Tab-focused control keeps the keys; Esc gives them
+  back. Pointer clicks don't focus controls. Closing a screen or popup
+  returns focus to what opened it, found again after the draw
+  (`focusRef()`), unless it opened without one.
+- During Please wait every key but Tab and the focused Stop's Enter or
+  Space is kept from the phone; browser shortcuts keep their default.
+- Errors and file notes are popups, their text made font-safe. Errors a
+  reload can't fix (`setError(msg, { final: true })`: no cross-origin
+  isolation, a bad `?dist=` or `?suite=`) say "The emulator can't run on
+  this page." with no ✕ and no soft keys.
+
+## Test hooks
+
+- **`data-test`**: `start` (Phone emulator), `start-here` (Start on the
+  setup screens), `start-confirm`, `start-phone`, `stop`, `stop-confirm`,
+  `force-stop`, `open-controls`, `options`, `ok`, `retry`, `cancel`,
+  `own-fullflash`, `own-row`, `preset:<id>`, `clear-cache`, `row-card`,
+  `row-sim`, `row-adv`, `row-kbd`, `row-acc`, `show-number`, `sound`,
+  `mic`, `record`, `screenshot`, `save-flash`, `save-efa`, `save-card`,
+  `save-screen`, `refresh-card`, `copy-diagnostics`, `serial-log`,
+  `restart`, `launch-another`, `lcd`, `keypad`; and the file pickers,
+  in the document from mount: `fullflash-input`, `card-image-input`.
+- **`window.__ui`** (app.js, rebuilt on every `render`): `state` (idle,
+  downloading, recovering, booting until the first LCD frame, running),
+  `mode`, `device`, `preset`, `file`, `detect`, `ready`, `error`,
+  `exitCode`, `slow`, `stalled`, `progress` (`{ msg }`: the step under
+  way), `noEfa`, `bank`, `serialTap`, `gprs`, `gsm`, `relay`
+  (`{ state, number }`), `exit` (`{ type, code, fields }`).
+- **`window.__s75`** is `U`: `B` (the bridge, so `__s75.B.s` is the
+  snapshot), `S` (the UI's state: layers, popups, menu, zoom, run, …),
+  `phase()`, `invalidate()`, `open(id)`, `back()`, `popup(spec)`,
+  `pushSettings()`, `bodyGeom()`, `layout`, `land`.
+- `window.__hud`, `window.__engine`, `window.__qemu`, `window.__qemutail`,
+  `window.__boardCpu` and `window.__gprsNet` are app.js's (see
+  [diagnostics.md](diagnostics.md)).
+- `tools/lib/page.mjs` drives the page as a user does (`pressStart`,
+  `pressStop`, `loadOwnFlash`, `bootOwnFlash`, `setSettings`, `toBase`).
+  `tools/ui-acceptance.mjs` checks the UI (`SKIP_BOOT=1` without a boot,
+  `--flash s75-v40` with one); `tools/uidiff.mjs` compares the keypad
+  geometry of two servers; `tools/exitcheck.mjs` the Firmware EXIT path.
+
+## Remembered (localStorage)
+
+| Key | What |
+|---|---|
+| `s75-settings` | the SIM & network and Advanced settings (JSON) |
+| `s75-recent` | the recently started phones (JSON) |
+| `s75-zoom`, `s75-zoom-custom` (desktop); `-phone`, `-land` suffixed on the phone layouts | the zoom and the last custom step |
+| `ff-preset` | the selected preset (app.js); on the first visit with no `s75-recent` it becomes the first recent phone, once |
+| `siemens-mode` | Own fullflash ▸ Siemens keys |
+| `siemens-esn-v1` | ESNs a brute force found, keyed on IMEI + stored key |
+| `kbd-keyboard`, `kbd-variant`, `kbd-board:<board>`, `kbd-typing`, `kbd-hints` (`kbd-layout` is read once, from an older page) | the keyboard, its language, per-board choice, Type letters, Show shortcuts on keys |
+| `opt-sound`, `opt-hud` | Sound, the performance HUD |
+| `ser-wrap`, `ser-tail` | the serial log's Wrap lines and Follow |
+| `gsm-relay-imsi` (and `gsm-relay-imsi-tab` in sessionStorage) | the relay's IMSI, so the phone number survives a reload |
+
+## Decisions where the spec was silent
+
+- Please wait uses the popup title style; it is the full width on the
+  phone and 640px on desktop.
+- The desktop Setup panel's Help is a "Help ›" row opening the Help screen
+  over the run.
+- While running, the Memory card section with no card is an info box
+  "Card: None".
+- Online now shows only its label until the relay's first list.
+- Icons are data URIs (`icons.js`): the dev server (`serve.mjs`) serves
+  `.svg` as octet-stream, which breaks CSS masks.
+- The phone status bar has a 2px black border, as the mock's island.
+- Keyboard and Accessory before Start on the phone have Start and ✔ like
+  the other setup screens; the desktop popups keep only their keys.
+- Esc on a Tab-focused phone key only takes the focus off it. Enter and
+  Space still press it.
+- A landscape message popup that would scroll at 300px widens to 480px
+  (`.lw`).
+- The keypad, the side keys and the HUD keep the page's system font, not
+  the firmware's (the owner's).
+- Copy diagnostics' `viewport` reports the window, dpr, layout and the
+  LCD and keypad boxes.
+
+## Known gaps
+
+- The status bar's network states ("Network: offline mode", …) reach a
+  screen reader only as the picture's `aria-label`; network changes are
+  announced only as far as app.js's own `say()` does.
+- An open listbox swallows the keys itself rather than through app.js's
+  `takesText()`.

@@ -80,7 +80,7 @@ mcopy -i card.img@@1M new.txt ::Misc/            # any host-side change
 - `tools/cardcheck.mjs --card <image>` boots a phone with the card in the page and runs out, in, a quick out+in, the
   clean unmount and a remount, each to the state the firmware must reach.
 - `tools/cardfoldercheck.mjs` runs folder mode (the folder picker answered with an origin-private folder): a file added
-  after boot must reach the card on Sync card, and the phone must read the card again. Both are close-tier gate jobs (`card`, `cardfolder`).
+  after boot must reach the card on Refresh contents, and the phone must read the card again. Both are close-tier gate jobs (`card`, `cardfolder`).
 
 ## Verified (2026-11-27, upstream MCI + sd-slot + the card assist)
 
@@ -102,7 +102,7 @@ A phone shows only its own folders; files elsewhere on the card are there but in
 - **LG KE800** (KE800-v11b): on mount it creates `Images/`, `Videos/`, `Sounds/MP3/` (and lists `Others/`).
   My stuff ▸ External memory shows only Videos, Images, Sounds, Others, not the root or any other top-level
   folder. The **MP3 player** lists the MP3s in `Sounds/MP3/` only (long and 8.3 names both), and only those on the card
-  when the phone booted: a Sync card while it runs puts them on the card (My stuff sees them) but the player's list
+  when the phone booted: a Refresh contents while it runs puts them on the card (My stuff sees them) but the player's list
   stays as it was until a restart. Checked in the page with a folder card (`q08-mp3.png` run: two card MP3s after
   the 10 built-in tracks).
 - **Siemens S75**: on mount it created `Pictures/` and `Videos/` on a card without them (cardfoldercheck run).
@@ -195,7 +195,7 @@ The assist takes the card out of the slot or puts it in (`inserted`) and then ma
 
 ### Clean unmount before the change (2026-11-24): no "Data lost"
 
-"Sync card" first asks the phone to unmount the card itself, as its "Eject card" option does:
+"Refresh contents" first asks the phone to unmount the card itself, as its "Eject card" option does:
 message 0x18 to the memory card file system process 0x4100 with drive 4,
 `GBS_SendMessage(0x4100, 0x18, 0, 4, 0)` (`pmb887x_card_unmount`, `wasm_card_unmount`).
 - The FS writes its FAT and directories to the card and drops its cache. The card then goes out and in as above; the FS
@@ -253,20 +253,19 @@ To get there: My stuff > card tab > Options > Format card. It asks two confirmat
 
 ## Browser: a folder as the card
 
-**Memory card**, above Advanced in the Firmware panel (shown only for boards with an sd-slot; the others boot without one).
-The line under the pickers says what is chosen ("SD Card: synced to folder *name*" / "SD Card: image *name* (N MB)", with Remove):
-- **Folder…** (Chrome/Edge, File System Access API, read+write): the page builds a FAT16 SD image from the folder (`site/sdcard.js`: MBR with one FAT16 partition at LBA 2048, 2 FATs, 512 root entries, VFAT long names, power-of-two size 64 MB-2 GB, at least 4 sectors per cluster) and keeps the two in sync while the phone runs. Entries starting with `.` are left out.
-- **Image…**: a raw card image is the card (padded to a power of two when qemu would refuse its size; an empty file or one over 2 GB is refused); no sync. What the phone writes stays in the page: the next run starts from it, and **Card** downloads it. The file picked is never written. Leaving the page asks first while the phone has written what **Card** has not downloaded.
-- **Card** (Export row): downloads the image as it is now. **Sync card**: put the folder on the card at once (below).
+**Memory card**, a row on the start screen and on Own fullflash (greyed out for a board without an sd-slot, which boots without a card), opens a screen with three choices, **None**, **Folder on your disk** and **Image file**; the chosen folder's or image's name shows there:
+- **Folder on your disk** (Chrome/Edge, File System Access API, read+write): the page builds a FAT16 SD image from the folder (`site/sdcard.js`: MBR with one FAT16 partition at LBA 2048, 2 FATs, 512 root entries, VFAT long names, power-of-two size 64 MB-2 GB, at least 4 sectors per cluster) and keeps the two in sync while the phone runs. Entries starting with `.` are left out.
+- **Image file** (`.img` or `.bin`): a raw card image is the card (padded to a power of two when qemu would refuse its size; an empty file or one over 2 GB is refused); no sync. What the phone writes stays in the page until it is closed: the next run starts from it, and **MMCard image** downloads it. The file picked is never written. The page does not ask before it is left.
+- **MMCard image** (under Export while the phone runs, and on Phone stopped): downloads the image as it is now. **Refresh contents** (the Memory card box of the Controls screen or, on desktop, of the left panel, and Export, folder mode only): put the folder on the card at once (below).
 
 The image is a MEMFS file (`/data/card.img`) given to qemu as `-drive if=sd,format=raw`, with the card assist. Sync (`site/app.js`, "memory card"):
 - **phone → folder.** `wasm_card_writes()` counts the blocks the phone wrote. When it changed and then stayed still for 3 s, the page reads the image (FAT parse in JS) and writes new and changed files to the folder and deletes the ones the phone deleted. A file deleted on the phone is deleted on disk only if the disk copy is unchanged since the last sync.
-- **folder → phone.** Only on **Sync card** (user 2026-11-23, again 2026-11-27: no automatic folder poll; a half-written folder is never pushed, and every push is a card swap that closes whatever the phone has open from the card). The page does not look at the folder between syncs (the check on window focus was removed 2026-11-28): Sync card is the only way the folder's changes reach the phone. Sync card: the phone unmounts the card first (`wasm_card_unmount()`, as its own "Eject card", so no "Data lost" note), then `wasm_card_eject()`, the phone's changes are pulled, the image is rebuilt from the folder, written to MEMFS and `wasm_card_insert()` (path in `wasm_card_buf()`; `wasm_card_done()` counts finished eject/insert operations). The phone sees a removal and an insertion and reads the card again (above). The page then waits (at most 4 minutes; with the timer move-up about a second) until `wasm_card_state()` says the phone has read the card; the button stays disabled meanwhile, so pushes never overlap and never eject in the middle of a mount.
-- **Card state** under Export: "Card: in / out / going out… N s / reading… N s / not seen by the phone", with "(waiting for the phone's card timer, ~13 s of phone time)" when the assist could not move that timer up.
+- **folder → phone.** Only on **Refresh contents** (user 2026-11-23, again 2026-11-27: no automatic folder poll; a half-written folder is never pushed, and every push is a card swap that closes whatever the phone has open from the card). The page does not look at the folder between syncs (the check on window focus was removed 2026-11-28): Refresh contents is the only way the folder's changes reach the phone. Refresh contents: the phone unmounts the card first (`wasm_card_unmount()`, as its own "Eject card", so no "Data lost" note), then `wasm_card_eject()`, the phone's changes are pulled, the image is rebuilt from the folder, written to MEMFS and `wasm_card_insert()` (path in `wasm_card_buf()`; `wasm_card_done()` counts finished eject/insert operations). The phone sees a removal and an insertion and reads the card again (above). The page then waits (at most 4 minutes; with the timer move-up about a second) until `wasm_card_state()` says the phone has read the card; the button stays disabled meanwhile, so pushes never overlap and never eject in the middle of a mount.
+- **Card state**, in the "Syncing card" popup while a refresh runs (and under Export, and in the desktop's left panel): "Card: in / out / going out… N s / reading… N s / not seen by the phone", the two with seconds adding "waiting for the phone to check its card".
 - **Both changed** the same file: the folder keeps its version and the phone's is written next to it as `name~phone.ext` (`name~phone2.ext`, ... when that name is taken on the disk), once per version of the phone's file.
 - What the phone writes as plain 8.3 names comes back in capitals (`TEST.PNG`).
 - **Names differing only in case** (a case-sensitive disk): FAT cannot hold both; the first listed goes on the card, the other (and what is under it) stays on the disk only (logged), and a pull never touches it.
-- **A card that cannot be read** (a broken cluster chain, a loop, a file shorter than its size: the phone mid-write, or a damaged card) syncs nothing: the pull fails and is tried again after 6 s, 12 s, ... up to a minute while the run lasts. A pull that fails after the run (the last one) keeps the image in the page: the next boot with the same folder writes it first, and does not start if that fails again (the image built from the folder would drop the phone's changes). Leaving the page asks first meanwhile.
+- **A card that cannot be read** (a broken cluster chain, a loop, a file shorter than its size: the phone mid-write, or a damaged card) syncs nothing: the pull fails and is tried again after 6 s, 12 s, ... up to a minute while the run lasts. A pull that fails after the run (the last one) keeps the image in the page: the next boot with the same folder writes it first, and does not start if that fails again (the image built from the folder would drop the phone's changes).
 - Long names are UTF-16 as VFAT stores them (an emoji is its surrogate pair).
 
 

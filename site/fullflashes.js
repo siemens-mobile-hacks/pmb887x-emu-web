@@ -241,8 +241,8 @@ const FULLFLASH_REPO =
 // files are its .cfi-* sidecars (see SIDE_CAR_RE) and are downloaded and
 // cached together with it. `size` is the sum of the files' bytes — the page
 // says up front what a first Start will fetch, before anything is cached.
-// `short` is the name for the phone-width status pill, where the label plus
-// its cache state has to fit on one ellipsised line.
+// `short` is the name the UI writes for it: the phone list, titles and
+// Please wait (ui-s75/prestart.js).
 // Extend this list as the repo grows.
 export const PRESET_FULLFLASHES = [
     { id: "cx70v56lg3", label: "Siemens CX70v56", short: "CX70v56", files: ["CX70v56lg3.bin"], size: 33554432 },

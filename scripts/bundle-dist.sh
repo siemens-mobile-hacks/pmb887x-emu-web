@@ -38,8 +38,8 @@ if [ "${BUNDLE_SYMBOLS:-0}" = 1 ]; then note "including .symbols maps"; fi
 
 # The editable page (site/ top level; index.html pulls in the rest).
 page="index.html app.js boards.js exit-report.js otp.js ua.js style.css keyboards.js fullflashes.js siemensfw.js recalc.js recalc-worker.js audio-worklet.js gprs-net.js gsm-badge.js gsm-relay.js mic.js sdcard.js settings.js"
-# the S75 UI: its modules, CSS, fonts and firmware pictures (STATUS.md is notes)
-ui=$(cd "$SITE" && find ui-s75 -type f ! -name STATUS.md | sort)
+# the UI: its modules, fonts and firmware pictures
+ui=$(cd "$SITE" && find ui-s75 -type f | sort)
 # page images (style.css references them by relative path)
 images="img/ke970-wheel.webp"
 
@@ -56,7 +56,7 @@ node "$WEB_DIR/tools/page-preloads.mjs" --check || fail "run node tools/page-pre
 # missed in production
 if git -C "$WEB_DIR" rev-parse --git-dir >/dev/null 2>&1; then
   while IFS= read -r f; do
-    case " $page $images $(echo $ui) ui-s75/STATUS.md " in
+    case " $page $images $(echo $ui) " in
       *" $f "*) ;;
       *) fail "site/$f is tracked but not in this script's page or image list" ;;
     esac

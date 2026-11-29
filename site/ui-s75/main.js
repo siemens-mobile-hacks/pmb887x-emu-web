@@ -114,7 +114,6 @@ export function mount(B) {
   document.fonts?.ready.then(invalidate);
   P.refreshCache();
   // a page error that came before this module did
-  // what went wrong before the UI was up
   if (B.s.errorMsg) onError({ msg: B.s.errorMsg, block: B.s.startBlocked, final: B.s.errorFinal });
   // a reload over our own history entries: back to the base one first, so
   // Back isn't spent on entries no screen stands for
@@ -270,7 +269,7 @@ const startKey = (test = "start-here") => ({ text: "Start", onClick: () => start
 
 // the screens a layer can be, before Start and while running
 function screenDef(layer) {
-  const { s, S } = U;
+  const { S } = U;
   const desk = U.layout === "desktop";
   const running = phase() === "running";
   const preStart = !running && !S.stopped;
@@ -370,7 +369,7 @@ function layerView(layer, i, under) {
   if (def.kind === "wide") {
     return phase() === "running"
       ? h("div", { class: "scrim", "data-layer": i, key: "Ls" + i, style: "z-index:" + (40 + i) }, scr)
-      : h("div", { class: "cover-l center", "data-layer": i, key: "Lc" + i, style: `background:var(--body);z-index:${10 + i}` }, scr);
+      : h("div", { class: "cover-l center", "data-layer": i, key: "Lc" + i, style: "z-index:" + (10 + i) }, scr);
   }
   return h("div", { class: "scrim", "data-layer": i, key: "Lq" + i, style: "z-index:" + (40 + i) }, scr);
 }
@@ -384,7 +383,7 @@ function prestartView() {
     : h("div", { class: "page", key: "base" },
       screen({ pic: "0061", title: "Phone emulator", id: "s75-emu", cls: "full dropok", body: P.emulatorBody(),
         left: startKey("start"), mid: true, right: { text: "Help", onClick: () => open("help") } }));
-  return h("div", { class: "pre", key: "pre", style: "position:absolute;inset:0" },
+  return h("div", { class: "pre", key: "pre" },
     base, U.S.layers.map((l, i) => layerView(l, i)));
 }
 export { layerView };
@@ -526,7 +525,7 @@ function popupView(p) {
   if ([p.title, p.text, p.small, p.titleLabel].some((v) => typeof v === "function")) tickFor("sec");
   const body = p.body ? p.body() : h("div", { class: "pmsg" }, popupIcon(p.kind),
     h("div", { class: "pt" }, val(p.text), small ? h("p", { class: "ps" }, small) : null));
-  return h("div", { class: "scrim", key: p.key + "s", style: "z-index:60" },
+  return h("div", { class: "scrim pops", key: p.key + "s" },
     h("section", { class: ["scr", "pop", p.cls, p.landWide && U.land ? "lw" : ""], role: p.blocking ? "alertdialog" : "dialog", "aria-modal": "true",
       tabindex: "-1", id: p.key, key: p.key, "aria-labelledby": p.key + "-t", ref: (el) => widenInLand(el, p) },
     titleBar({ pic: p.pic ?? "0061", title, id: p.key + "-t", label: val(p.titleLabel),
@@ -1071,10 +1070,8 @@ function pleaseWait() {
   const stop = st === "downloading" || st === "recovering" ? "Cancel" : "Stop";
   const frames = [0, 1, 2, 3, 2, 1];
   const lit = frames[waitFrame % 6];
-  const desk = U.layout === "desktop";
-  return h("div", { class: "scrim solid", key: "wait", style: "z-index:45" },
-    h("section", { class: "scr pwbox", role: "dialog", "aria-modal": "true", "aria-labelledby": "s75-wait-t",
-      style: desk ? "width:640px;max-width:640px" : "width:100%" },
+  return h("div", { class: "scrim solid", key: "wait" },
+    h("section", { class: "scr pwbox", role: "dialog", "aria-modal": "true", "aria-labelledby": "s75-wait-t" },
     titleBar({ pic: "0061", title: "Phone emulator", id: "s75-wait-t" }),
     // a short window scrolls this, never the soft keys (Cancel, Stop)
     h("div", { class: "sb pwc" },

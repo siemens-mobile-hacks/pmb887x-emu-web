@@ -2,7 +2,7 @@
 
 The page puts the emulated phone on a GSM network: qemu's own cell,
 `gsm-bts` (upstream, `qemu/hw/gsm/gsm-bts*.c`), which runs in the page with
-nothing outside it. The option is Advanced ▸ GSM network, **on by default**,
+nothing outside it. The option is SIM & network ▸ GSM network, **on by default**,
 and it does something on the boards whose config has a radio, which since
 bsp 191612c (2026-11-13) is every phone here. A run with the box unticked has
 no network object at all (upstream removed the default beacon cell in 23d7df3200), no
@@ -25,7 +25,7 @@ bsp 191612c (2026-11-13). Upstream's cell now defaults to DCS1800 ARFCN 512
 
 When the cell registered each phone, read from the cell itself
 (`_wasm_gsm_state()`, below) on qemu 133f91266b, bsp 191612c, 2026-11-14,
-seconds after Start; the page's badge follows within a second. EL71 and
+seconds after Start; the page's status bar follows within a second. EL71 and
 S75v40 were each the only run on the host, the others ran five at a time:
 
 | image | registered | GPRS attached | the LCD at the end |
@@ -72,8 +72,9 @@ gateway, `gprs-gw` (branch `gprs-gw` of
   `WASM PORT (removable)`).
 - **The page.** `site/gprs-net.js` relays the cell's Ethernet frames over a
   WebSocket to the page's own `/gprs`, one frame a message, both ways. It
-  looks at none of them. Under Advanced ▸ GSM network a caption says why
-  there is no Internet when the gateway refuses or cannot be reached. A
+  looks at none of them. While the phone runs, the GPRS row of the Controls
+  screen says why there is no Internet when the gateway refuses or cannot
+  be reached (`shortReason` in `site/gsm-badge.js`). A
   link that closes (the gateway's 15-minute idle close, a restart) is
   dialled again when the phone next sends a frame, after a backoff of 1 s
   doubling to 30 s; after a refusal that may clear (4001, 4002, 4029) it
@@ -172,7 +173,7 @@ Two things the check had to get past:
   `-machine pmb887x,gsm-network=gsm0`. The fork's qemu has no GSM code of
   its own: `hw/gsm` is upstream's with one fix, the uplink LLC buffer (GPRS
   data, above), and the registration state below, which the owner
-  approved for the page's badge: twelve lines, each marked
+  approved for the page's network display: twelve lines, each marked
   `WASM PORT (removable)`.
 - **The board.** A board gets the cell when its config chain has a
   transceiver of a type qemu models (`RADIO_TYPE_RE` in `site/app.js`:
@@ -183,21 +184,23 @@ Two things the check had to get past:
   data cable; see the deep-sleep entry below. Picking another accessory in
   the control still works and is the user's choice.
 
-### The page's network badge, and the phone's registration
+### The page's network display, and the phone's registration
 
-While a run has the network the status pill shows an antenna over a
-bearer tag (doc/architecture.md, "Network badge"; redesigned from the
-owner's mockups on 2026-11-15, it was a boxed G), drawn at 3/4 in the
-phone layout, whose pill stays 32 px tall. The antenna is the
-cell, read from the bits below for the whole run: muted and struck
-through until the phone is registered, lit after, and muted and struck
-through again if the phone loses the cell, also while a link is up ("GPRS
-Connected · no network" on desktop). The tag is the data link: none before GPRS attaches
-(the antenna, larger, fills the badge alone until then), then
-attached, connecting, connected (▴/▾ for traffic), offline or refused. On
-desktop a status line says the state in words and, from the phone's
-first data until Stop, the amounts sent and received sit beside the
-uptime.
+While a run has the network, the left of the status bar (the top bar on
+desktop) holds a signal picture, the phone's number when the relay gave
+one, and a GPRS picture; the Network box of the Controls screen (the left
+panel on desktop) says the same in rows (`netState` in
+`site/ui-s75/running.js`, the GPRS part from `gprsView` in
+`site/gsm-badge.js`; doc/ui.md has the rest). The signal picture is the
+cell, read from the bits below for the whole run: the firmware's
+searching picture until the phone is registered, full signal after, and
+its no-network picture if the phone loses the cell, also while a GPRS link
+is up (the Network row: "searching…", then "local" or the relay's host,
+or "no network"). The GPRS picture is the data link: dim ("not attached")
+until GPRS attaches, then connecting, connected (its arrows lit for
+traffic each way), offline or refused, the GPRS row adding the reason and
+the redial countdown. From GPRS attach a Data row has the amounts sent
+and received.
 
 - **What the cell records** (qemu 133f91266b). `gsm-bts` keeps a byte,
   the read-only property `ms-state` (`GSM_BTS_MS_*` in gsm-bts.h): bit 0
@@ -227,13 +230,13 @@ phone's uplink IP packets, which need a PDP context, and ARP replies to
 the gateway's requests, which need a link), the hub adds none, and the
 phones above do not even attach to GPRS at boot. What the owner saw was
 the "idle" glyph: two dim arrows on a dark chip, appearing the moment the
-run starts, which read as a data link. The badge that replaced it starts
-at "no network", moves to "registered" when the cell says so, and its tag
-turns green only while the gateway's WebSocket is open, which the
-phone's first IP frame dials. ui-acceptance records every badge of its GSM boot with
-the frames the phone had handed the relay and fails a link state
-reached before the phone sent one. Real traffic is relayed and shown as
-it was.
+run starts, which read as a data link. What the page shows now starts
+at searching, shows full signal once the cell says the phone registered,
+and keeps the GPRS picture dim until the phone attaches to GPRS; a link
+state (connecting, connected) needs the gateway's WebSocket, which the
+phone's first IP frame dials. ui-acceptance checks on its S75 boot that
+the cell knows the phone and that no link was dialled (`__ui.gprs.state`
+"idle"). Real traffic is relayed and shown as it was.
 
 ### Where it runs, and why not in a worker
 

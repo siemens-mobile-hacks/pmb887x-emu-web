@@ -104,7 +104,7 @@ function update(el, v) {
   v.props.ref?.(el);
 }
 
-export function patchChildren(parent, vs) {
+function patchChildren(parent, vs) {
   let node = parent.firstChild;
   for (const v of vs) {
     if (node && same(node, v)) {

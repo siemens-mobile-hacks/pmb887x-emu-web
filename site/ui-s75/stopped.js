@@ -118,5 +118,5 @@ export function stoppedView(st = U.S.stopped) {
     titleBar({ pic: "0061", title: "Phone stopped", id: "s75-stopped-t" }),
     h("div", { class: "sb" }, h("div", { class: "sbi" }, body)));
   const layers = U.S.run ? [] : U.S.layers.map((l, i) => U.layerView(l, i));
-  return h("div", { class: desk ? "center stopc" : "page", key: "stoppedv", style: "position:absolute;inset:0" }, scr, layers);
+  return h("div", { class: desk ? "center stopc" : "page", key: "stoppedv" }, scr, layers);
 }
