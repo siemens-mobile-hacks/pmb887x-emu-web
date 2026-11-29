@@ -1,11 +1,15 @@
 # The page as the native emulator's UI
 
-Status: working on Linux (2026-11-29). In this repo: the page's native
-engine (`site/engine-native.js`), the desktop shell (`desktop/`) and the
-protocol both sides speak ([page-protocol.md](page-protocol.md)). In this
-fork's qemu: `-display page` and the output mute (section 4). Recording
-sound on the page's side, packaging and upstreaming are still ahead
-(section 12).
+Status: working on Linux, packaged as a .deb and an AppImage (2026-11-29).
+In this repo: the page's native engine (`site/engine-native.js`), the
+desktop shell (`desktop/`), its packaging (`scripts/build-desktop.sh`,
+section 10) and the protocol both sides speak
+([page-protocol.md](page-protocol.md)). In this fork's qemu: `-display page`
+and the output mute (section 4). The same ported onto upstream master (qemu
+branch `page-upstream`) runs the app without the fork's features. Recording
+sound on the page's side, the relay on the desktop, Windows and macOS
+packages, CI and upstreaming are still ahead (section 12). Android, with the
+same page and qemu: [android.md](android.md) (a plan).
 
 ## 1. The request
 
@@ -74,7 +78,8 @@ them. On upstream's qemu the app runs without those rows.
 
 **Where things live.** This repo is the UI part: the page, the engine
 adapter and the Electron shell are built and released here. qemu-pmb887x
-gets `-display page` and the output mute.
+gets `-display page` and the output mute: the qemu branch `page-upstream`
+is the candidate (section 4).
 
 ## 3. What the page needs from an engine
 
@@ -98,7 +103,9 @@ The interface is:
 - the argv and environment `boot()` builds (`site/app.js`)
 
 The table lists each of these by feature. The last column is upstream qemu
-master (`827e5a7e62`, 2026-11-24). pmb887x-emu pins an older `3403936c99`.
+master (`827e5a7e62`, 2026-11-24); "with `-display page`" means with the
+port on the qemu branch `page-upstream` (section 4). pmb887x-emu pins an
+older `3403936c99`.
 
 | Feature | wasm today | native | upstream qemu |
 |---|---|---|---|
@@ -147,6 +154,36 @@ line (qemu branch `wasm-browser-port`):
   `page-ipc.c` and the mute without the fork's features, which it will not
   take; `page-ipc.c` never includes `page-fork.h`, and the UI drops what the
   caps lack.
+
+**On upstream master: the qemu branch `page-upstream`**, from `827e5a7e62`
+in the submodule's repository (worktree `build/qemu-upstream-page`, not
+pushed), one commit per mechanism:
+
+| Commit | Adds | HELLO caps |
+|---|---|---|
+| `1e997250e5` | `ui/page.c`, `page.h`, `page-ipc.c` as of the fork's `e0fe2217ae`; `CONFIG_PAGE_DISPLAY`; the QAPI display `page` | `0x3`: KEYS_TIMED, ACCESSORY |
+| `adab0e4b48` | the output mute (`audio_set_output_muted`), `MUTE` | `0x103` |
+| `fb1d83e0e0` | `REC`, `REC_AUDIO` | `0x303` |
+
+- **The code is the fork's.** `page-ipc.c` differs from the fork's
+  `fdf6fe0f6a` in two header comment lines. Comments that pointed at
+  `page-wasm.c` or `page-fork.c` now name the browser build from outside,
+  and the fork's `PMB887X-WEB FEATURE` markers are gone. `PageFeatures`
+  stays: it is how a tree adds the card, mic, relay and cell state, and it is
+  NULL here.
+- **Not on it:** `page-fork.c`, `page-wasm.c`, anything wasm, and protocol
+  additions made on `wasm-browser-port` after `fdf6fe0f6a`.
+- **Checked.** It builds with `--without-default-features` plus tcg, pixman,
+  slirp and pa; the page files compile without a warning. Upstream's own
+  `hw/arm/pmb887x/board/cpu_module.c:84` fails `-Werror` under GCC 15
+  (`-Wformat-overflow`), so this build, like upstream's, uses
+  `--disable-werror`. The S75's power-on jingle through `-audio wav`, to 12 s
+  of guest time with a SIM and the cell: 328096 bytes at rms 68, and muted
+  from `HELLO` on as many bytes at rms 0; `REC` on from `HELLO` brought
+  329904 bytes of `REC_AUDIO` at rms 68, as many as the wav backend wrote in
+  that run, and none after `REC` off. The app on it: section 12, step 3.
+  `tools/page-proto-check.mjs` boots with the fork's options (the relay
+  chardev, the banked clock), so it does not run on this qemu.
 
 **Why stock qemu isn't enough**, given that upstream's configure already turns
 VNC and the D-Bus display off (`--without-default-features`):
@@ -369,9 +406,24 @@ drive it too.
 - **Permissions:** the mic, the folder picker (`showDirectoryPicker`, the
   card's folder sync), the clipboard and fullscreen, for the page's own
   origin only. Links out of the page open in the system browser.
-- **To verify:** the Cache API on `app://` (if it fails, the presets would
-  be cached in the app's data folder), and preset downloads from
-  git.siepatch.dev under COEP from an `app://` origin.
+- **Presets work as on the web (checked 2026-11-29).**
+  - **The download.** The page is `crossOriginIsolated` on `app://`.
+    git.siepatch.dev answers `Access-Control-Allow-Origin: *` with a
+    `Content-Length`, so the page's `mode: "cors"` fetch
+    (`site/fullflashes.js:315`) passes COEP `require-corp`, with progress.
+    CX70v56 (32 MiB) came in 7.5–8 s.
+  - **The cache.** The Cache API works on the privileged scheme. The cache
+    lives in the profile (`~/.config/pmb887x emulator/Service
+    Worker/CacheStorage` on Linux) and survives the app's restart: the
+    preset then boots with no request to the repo. As in a browser it is
+    best-effort storage (the page asks for no `navigator.storage.persist()`,
+    on the web either), so only disk pressure evicts it; the quota here was
+    31 GB.
+  - Nothing in `desktop/` had to change for either.
+- **No relay, by the page's own probe.** `relayOffered`
+  (`site/gsm-relay.js`) asks `app://localhost/gsmrelay`, which the shell
+  answers 404: the desktop offers no relay, and the console shows that one
+  404.
 
 **Testing.**
 - `tests/unit/desktop-bridge.test.mjs`: the argv translation, the allowlist
@@ -380,9 +432,16 @@ drive it too.
 - `tools/desktop-smoke.mjs` starts the app and attaches Playwright over
   CDP once its window has loaded the page (a debugger attached while the
   window is being created, as `_electron.launch` does, hangs it now and
-  then), then drives it with the helpers in `tools/lib/page.mjs`: caps
-  probe, own fullflash boot, LCD, guest clock, timed keys, serial log,
-  Export ▸ Flash, Stop with exit code 0, Restart, and no wasm fetched.
+  then), then drives it with the helpers in `tools/lib/page.mjs`.
+  - **The checks:** caps probe, own fullflash boot, LCD, guest clock, the
+    UI against the caps (section 8), timed keys, serial log, Export ▸ Flash,
+    Stop with exit code 0, Restart, no wasm fetched, and no run directory
+    left once the app has quit.
+  - **Options.** `--app` runs a packaged app (section 10) and checks it
+    runs its own qemu. `--preset ID` downloads a preset, checks the cache,
+    restarts the app and boots it from the cache alone. `--qemu` picks the
+    binary.
+  - **Isolation.** Each run gets a profile and a temp folder of its own.
 - `tools/page-proto-check.mjs` checks qemu's side of the protocol alone
   (section 5).
 - `serve.mjs` is not involved; it is being retired in favour of nginx. A
@@ -392,22 +451,109 @@ drive it too.
 
 ## 10. Packaging
 
-**electron-builder, for x64 and arm64 each** (configured in
-`desktop/package.json`, not yet built in CI):
-- Linux: .deb and AppImage
-- Windows: NSIS installer and zip
-- macOS: .dmg and zip
+**electron-builder, for x64 and arm64 each** (`desktop/package.json`):
+Linux .deb and AppImage, Windows NSIS installer and zip, macOS .dmg and zip.
+The app takes its qemu from `resources/qemu` and the page from
+`resources/site` (`desktop/main.mjs:21-24`).
 
-**qemu inside the packages.**
-- Built per platform by upstream's existing CMake and Docker setup, and
-  staged in `build/desktop-qemu/`.
-- Shipped under the app's `resources/qemu`, next to the page in
-  `resources/site` (without the wasm engine, which the app never loads).
-- The build must enable `-display page` and the slirp cell; GTK and SDL
-  become optional.
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| qemu | built and staged by `scripts/build-desktop.sh` | not built | not built |
+| packages | .deb, AppImage, x64; built here | configured | configured |
+| checked | `tools/desktop-smoke.mjs --app` on all three forms | nothing could run here | nothing could run here |
+| CI | none | none | none |
+
+**Linux: `scripts/build-desktop.sh [qemu|site|pack|all]`.**
+- **qemu.** `QEMU_SRC` (default the submodule) is configured as pmb887x-emu
+  configures its Linux qemu (`pmb887x-emu/CMakeLists.txt:151-200`:
+  `--without-default-features`, release, LTO, tcg, pixman, slirp, pa) but
+  without GTK, since the page is the window. It is built in
+  `build/desktop-qemu-build` and stripped into `build/desktop-qemu`. The
+  libraries a desktop that runs Electron may lack (libslirp, libfdt) go
+  into `lib/` beside it through an `$ORIGIN` rpath. Glibc, zlib, glib,
+  pixman and libpulse are the system's; the .deb depends on them. The
+  script checks for `-display page`, `-netdev user` and the pmb887x
+  machine.
+- **site.** `site/` without its build outputs. From `dist/` it takes only
+  what the app loads: `boards.tar`, packed from the bsp, and
+  `siemens-recalc.{js,wasm}`. It copies the working tree as it is; a
+  release wrapper that insists on clean pins, as `build-release.sh` does,
+  is still to write.
+- **pack.** electron-builder for the host's architecture into
+  `build/desktop-dist`: `pmb887x-desktop-0.1.0-amd64.deb`,
+  `…-x86_64.AppImage`, `linux-unpacked/`.
+  - The .deb's install script picks the sandbox mode and installs the
+    AppArmor profile Ubuntu 24.04+ needs.
+  - The .desktop entry, `StartupWMClass` and the app id all read
+    `pmb887x-desktop` (`desktopName`).
+  - The icon is still electron-builder's default.
+
+**Sizes (x64, 2026-11-29):**
+
+| Piece | Size |
+|---|---|
+| qemu-system-arm, stripped | 32 MB (4.5 MB compressed) |
+| the page | 1.5 MB |
+| unpacked app | 306 MB |
+| .deb | 102 MB |
+| AppImage | 127 MB |
+
+**Checked with `tools/desktop-smoke.mjs --app`, on the fork's qemu
+(`fdf6fe0f6a`, caps `0x37f`):**
+
+| Form | Checks |
+|---|---|
+| `linux-unpacked/` with `--preset cx70v56lg3` | 16/16 |
+| the AppImage, `--appimage-extract-and-run` | 13/13 |
+| the .deb installed with apt on Ubuntu 26.04, run from `/opt/pmb887x emulator/` | 13/13 |
+
+**The glibc floor.** Built on Ubuntu 26.04, the qemu needs `GLIBC_2.43`,
+so these packages run on 26.04 and newer only. A release builds the qemu
+on the oldest distribution it supports, as upstream's Docker setup does
+(Ubuntu 22.04: glibc 2.35, glib 2.72 ≥ qemu's 2.66). No Docker daemon
+runs in this container, so that is untried.
+
+**Windows: what is left.**
+- **qemu.** Cross-built with llvm-mingw in upstream's Docker image
+  (`pmb887x-emu/CMakeLists.txt:67-98`), configured
+  `--without-default-features --enable-tcg --enable-pixman --enable-slirp
+  --enable-dsound`, with no GTK or SDL. Its DLLs (glib, pixman, slirp, intl,
+  iconv, pcre2, ffi, zlib, winpthread) go beside `qemu-system-arm.exe` in
+  `build/desktop-qemu`: Windows looks in the exe's directory first, so no
+  rpath is needed.
+- **Never run: the link.** qemu serves a named pipe
+  (`-chardev pipe,path=pmb887x-<hex>`) and the bridge connects to it,
+  retrying for 30 s (`desktop/bridge.mjs:65-85`). Things to see on Windows:
+  - HELLO arrives once the pipe connects;
+  - frames are paced: the win32 pipe chardev has no write watch and waits
+    for each `WriteFile` to complete (qemu's `chardev/char-win.c:161`), so
+    `page-ipc.c`'s writes block the main loop while the host is not
+    reading;
+  - closing the pipe ends qemu;
+  - the run directory goes even if a dying qemu still holds a file
+    (`dispose()` retries, then leaves it to the temp folder).
+- **Packaging.** `electron-builder --win nsis zip` needs Wine on Linux
+  (rcedit) or a Windows runner. Unsigned, it meets SmartScreen.
+
+**macOS: what is left.**
+- **qemu.** Built on macOS with Homebrew's glib, pixman and libslirp and
+  `--enable-coreaudio`. Its dylibs are bundled with `@loader_path`
+  install names, or linked statically. One build per architecture, or
+  joined with `lipo`.
+- **Signing.** Notarization needs the hardened runtime. Under it, qemu's
+  TCG needs `com.apple.security.cs.allow-jit` on `qemu-system-arm` (its
+  code buffer is `MAP_JIT`), besides Electron's own entitlements. An
+  unsigned app runs only after the user overrides Gatekeeper.
+- **The link.** A Unix socket in the run directory. `sun_path` is limited
+  to 104 bytes on macOS; `os.tmpdir()` (`/var/folders/…/T/`, about 50
+  characters) plus `pmb887x-run-XXXXXX/pg.sock` comes to about 76, which
+  fits.
+
+**CI** is not written: none of it can run here.
 
 **Costs:**
-- Electron adds roughly 100 MB to each package.
+- Electron adds roughly 100 MB to each package (97 of the Linux .deb's
+  102 MB).
 - Homebrew would move from a source formula to a cask.
 - AUR can depend on Arch's system `electron` package.
 - An unsigned Electron app meets Gatekeeper and SmartScreen warnings, as the
@@ -445,24 +591,39 @@ Each step ends on a gate; nothing moves on while a gate is red.
    - Gate: the unit tests, `tools/desktop-smoke.mjs`, and for the web
      `bash scripts/gate.sh close` and `tools/ui-acceptance.mjs`.
 3. **Upstream's qemu.** The app on a build of upstream master plus `ui/page*`
-   only.
+   only. Built: the qemu branch `page-upstream` (section 4).
    - Gate: it boots, and the UI shows no Refresh contents, mic, relay or
-     network state.
+     network state. Green (2026-11-29): `tools/desktop-smoke.mjs --qemu` on
+     that build passes 12/12 with caps `0x303`. Its UI check found Sound
+     alone: no Mic row, `cardLive` false (no Refresh contents), no relay,
+     `netUnknown` (no signal or GPRS pictures, no Network box). The same
+     check on the fork's qemu (`0x77f`) finds the mic, card and network
+     state there, so the check sees them when present.
 4. **Recording sound** (the page's half of `REC_AUDIO`) and **the relay**
    on the desktop.
 5. **Packaging:** Linux, then Windows, then macOS, and CI that builds each.
+   Linux built: .deb and AppImage, x64, checked by the smoke (section 10).
+   Windows and macOS are configured, not built; section 10 lists what is
+   left. CI is not written.
 6. **Upstreaming:** `ui/page.c`, `page-ipc.c` and the output mute go to
-   qemu-pmb887x. The app and its packages are built and released from this
+   qemu-pmb887x, as the three commits of `page-upstream`. The app and its packages are built and released from this
    repo. The fork features stay in this fork.
 
 ## 13. Open questions for upstream
 
-1. **Size.** Is ~100 MB of Electron per package acceptable?
+1. **Size.** Is ~100 MB of Electron per package acceptable? Measured on
+   Linux: the .deb is 102 MB, of which qemu is 4.5 MB; the AppImage is
+   127 MB (section 10).
 2. **Distribution.** A Homebrew cask instead of the formula, a macOS `.app`,
-   and signing or notarization.
-3. **The qemu window.** Does it stay available (GTK/Cocoa via the CLI) next
+   and signing or notarization. The oldest Linux the packages support sets
+   the build image (the glibc floor, section 10).
+3. **Which qemu the app ships.** `scripts/build-desktop.sh` builds the qemu
+   submodule, this fork's qemu with every feature. Released from upstream's
+   tree, the app would carry `page-upstream`'s qemu and leave the fork's
+   rows out (section 8).
+4. **The qemu window.** Does it stay available (GTK/Cocoa via the CLI) next
    to the app? This proposal assumes yes.
-4. **Who builds the qemu command line natively?**
+5. **Who builds the qemu command line natively?**
    - Option A, the bridge: it ports the page's boot recipe.
    - Option B, the launcher: `pmb887x-emu` grows a flag that appends
      `-display page,…`. Its multi-threaded ESN recovery and its board lookup
