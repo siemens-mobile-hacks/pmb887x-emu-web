@@ -268,7 +268,8 @@ body { background: linear-gradient(#addb39, #adeb42 25%, #c6f76b 45%, #c6f76b 65
 
 /* ---------- desktop ---------- */
 .lay-desk .center { position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding: 58px 20px 28px; }
-.lay-desk .center > .wide { width: min(1120px, 100%); height: min(812px, 100%); box-shadow: 0 18px 40px rgba(20,30,0,.45); }
+/* as drawn (812px) at least, taller with its content where the window has room, scrolling only past that */
+.lay-desk .center > .wide { width: min(1120px, 100%); min-height: min(812px, 100%); max-height: 100%; box-shadow: 0 18px 40px rgba(20,30,0,.45); }
 .lay-desk .cols > div { display: flex; flex-direction: column; gap: 8px; }
 .lay-desk .cols.flow > div { gap: 0; }
 .wide .sbi { padding: 6px 24px 10px 20px; }

@@ -230,8 +230,7 @@ export function emulatorBody() {
     lab("Setup:"),
     setupRows(),
     startPhoneBtn(),
-    lab("What to expect:"),
-    EXPECT.map((t) => txt(t)),
+    expect(),
   ];
 }
 
@@ -252,10 +251,7 @@ export function emulatorBodyDesk() {
         lab("Setup:"),
         setupRows(),
         startPhoneBtn())),
-    lab("What to expect:"),
-    h("div", { class: "cols flow" },
-      h("div", null, txt(EXPECT[0]), txt(EXPECT[1])),
-      h("div", null, txt(EXPECT[2]), txt(EXPECT[3]))),
+    expect({ desk: true }),
   ];
 }
 
@@ -338,7 +334,7 @@ function detectedText() {
   return "–";
 }
 
-export function ownSections() {
+function ownSections() {
   const { s, B } = U;
   const bin = s.ownBin;
   const dev = s.device;
@@ -379,6 +375,29 @@ export function ownSections() {
     ],
   ] : [];
   return { fullflash, phone, keys };
+}
+
+// Own fullflash laid out like Phone emulator (owner): what is run on the
+// left (fullflash, phone, keys), Setup and Start phone on the right, What
+// to expect under both; one column on the phone layout
+export function ownBody({ desk = false } = {}) {
+  const sec = ownSections();
+  const setup = [lab("Setup:"), setupRows(), startPhoneBtn()];
+  if (!desk) return [sec.fullflash, sec.phone, sec.keys, setup, expect()];
+  return [
+    h("div", { class: "cols" }, h("div", null, sec.fullflash, sec.phone, sec.keys), h("div", null, setup)),
+    expect({ desk: true }),
+  ];
+}
+
+function expect({ desk = false } = {}) {
+  return [
+    lab("What to expect:"),
+    desk ? h("div", { class: "cols flow" },
+      h("div", null, txt(EXPECT[0]), txt(EXPECT[1])),
+      h("div", null, txt(EXPECT[2]), txt(EXPECT[3])))
+      : EXPECT.map((t) => txt(t)),
+  ];
 }
 
 // ---- Device (011) ----

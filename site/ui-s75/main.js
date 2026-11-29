@@ -274,11 +274,8 @@ function screenDef(layer) {
         left: { text: "Options", test: "options", onClick: () => U.menu({ id: "phones" }) }, right: back1, menu: phonesMenu };
     }
     case "own": {
-      const sec = P.ownSections();
       return { pic: "1208", title: "Own fullflash", kind: desk ? "wide" : "full", drop: true,
-        body: desk ? h("div", { class: "cols cols3" }, h("div", null, sec.fullflash), h("div", null, sec.phone), h("div", null, sec.keys))
-          : [sec.fullflash, sec.phone, sec.keys],
-        left: startKey(), mid: true, right: back1 };
+        body: P.ownBody({ desk }), left: startKey(), mid: true, right: back1 };
     }
     case "device":
     {
