@@ -1509,7 +1509,8 @@ async function boot({ restart = false } = {}) {
   // a dist built before the wasm-gsm chardev existed has no relay
   if (relayRun && qemuModule._wasm_gsmrelay_ready) {
     const mod = qemuModule;
-    gsmRelay = new GsmRelay(mod, { onChange: () => uiEmit("net"), alive: () => liveModule() === mod });
+    gsmRelay = new GsmRelay(mod, { onChange: () => uiEmit("net"), alive: () => liveModule() === mod,
+      presence: { show: bootSettings.showNum, nick: bootSettings.nick } });
     window.__gsmRelay = gsmRelay; // debugging
     gsmRelay.start();
   }

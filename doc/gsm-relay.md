@@ -84,7 +84,10 @@ GSM_RELAY=127.0.0.1:4725 node serve.mjs
   message, as background tabs throttle timers), redials with a 1-30 s
   backoff, closes and redials when the emulator has not taken 256 KB of
   relay bytes (stalled), and reads the relay's `N` frame (the phone's
-  number). `relayOffered()` asks `GET /gsmrelay`. `simImsi(operator)`: the
+  number) and `o` frames (Online now, below). It adds `O` frames of its
+  own to the cell's stream: the chunks it takes from the cell end anywhere,
+  so it follows the cell's frames going out and puts an `O` only where one
+  ends. `relayOffered()` asks `GET /gsmrelay`. `simImsi(operator)`: the
   page's IMSI = the operator + 10 random digits kept in localStorage, each
   held by its tab with a Web Lock, so a reload keeps the number and a second
   tab takes another IMSI. Without Web Locks (plain http on the LAN) each
@@ -148,10 +151,46 @@ A byte stream both ways (TCP natively), frames `[type u8][len u8][payload]`.
 | `Q` | cell → relay | USSD request, the text the user typed |
 | `q` | relay → cell | USSD answer, UCS2 big-endian |
 | `T` | cell → relay | trace entry `[kind][data]` for the relay's log: `U`/`D` layer 3 from/to the phone, `R` RACH, `A` phone on the TCH, `E` channel end |
+| `O` | page → relay | presence `[flags][nickname]`: flags bit 0 = show my number; the nickname UTF-8, may be empty |
+| `o` | relay → page | Online now, one part of the list: `[part][parts][others u16 BE][entries]`, each entry `[len][number ASCII][len][nickname UTF-8]` |
 | `P` | both | keepalive, empty |
 
 One call per phone. The relay paces `V` by wall-clock time; the cell plays
 50 frames a second of guest time (see Limits).
+
+### Online now
+
+The page's Online now (doc/s75-ui-handoff, 4.7) lists the other phones on
+the relay that show their number. `O` and `o` are the page's, not the
+cell's: the page writes `O` into the cell's stream, and the cell skips `o`
+as it skips any type it does not know.
+
+- The page sends `O` when its link opens and whenever Show my number or the
+  nickname changes (the nickname when its field loses focus or on Enter),
+  at most one every 2 s (the last change waits).
+- The relay answers a link's first `O` and from then on sends it the list
+  whenever that link's list changes. Changes less than 1 s apart
+  (`ONLINE_DELAY`) go out as one list, and a link gets a list only when it
+  differs from the last one it got, so a burst of joins costs one list each.
+- A list is `parts` `o` frames sent back to back, numbered from 0; it is
+  complete with the last. `others` (in every part) counts every other phone
+  that said hello, shown or not; the page picks its empty message by it
+  ("Nobody else is online" with 0, "Nobody else shows their number"
+  otherwise). The entries are the other phones with Show my number on,
+  ascending by number, at most 100 (`ONLINE_MAX`). A link's own number is
+  never in its list.
+- The relay sends a number and a nickname, nothing else about a phone.
+- A link that never sends `O` (a real phone's bridge) is counted in
+  `others` but not listed, and gets no `o`.
+- A phone leaves the lists when it turns Show my number off or its link
+  closes.
+- Nicknames: the relay drops invalid UTF-8 and every character outside the
+  S75 Medium font (`NICK_CPS`, a copy of `MEDIUM_CPS` in
+  `site/ui-s75/fontcps.js`), trims spaces at the ends and keeps at most 16
+  characters. The page also strips control and format characters, keeps
+  16, and draws the list as text.
+- Floods: `O` has a token bucket of 30 a minute per link; past it the link
+  is dropped, as for any frame type over its bucket.
 
 Without a relay connected (the link down, or the relay restarting) the
 phone is told the network is out of order: an SMS fails with RP-ERROR cause

@@ -491,9 +491,7 @@ function audioSection() {
 // shown only where the relay is offered and the phone can have a number
 function onlineSection() {
   const { s, S } = U;
-  // the relay's presence frames (README 7) are not in the protocol yet:
-  // nothing of this is drawn or computed until a relay offers them
-  if (!s.relayAvail || !s.relay?.setPresence) return null;
+  if (!s.relayAvail || !s.relay) return null;
   if (!netState().relayOn) return null;
   const set = S.set;
   const relay = s.relay;
@@ -512,8 +510,8 @@ function onlineSection() {
   return [
     lab(list ? `Online now · ${list.numbers.length}:` : "Online now:"),
     box,
-    row({ kind: "check", on: set.showNum, label: "Show my number",
-      onClick: () => { set.showNum = !set.showNum; saveSettings(set); U.pushSettings(); sendPresence(); U.invalidate(); } }),
+    row({ kind: "check", on: set.showNum, label: "Show my number", test: "show-number",
+      onClick: () => { set.showNum = !set.showNum; saveSettings(set); sendPresence(); U.invalidate(); } }),
     lab("Nickname (optional):"),
     field({ id: "s75-nick-run", value: set.nick, placeholder: "Shown with your number", aria: "Nickname (optional)",
       disabled: !set.showNum,
@@ -524,8 +522,8 @@ function onlineSection() {
 }
 
 function sendPresence() {
-  const relay = U.B.s.relay;
-  relay?.setPresence?.({ show: U.S.set.showNum, nick: U.S.set.nick });
+  U.pushSettings();
+  U.B.s.relay?.setPresence({ show: U.S.set.showNum, nick: U.S.set.nick });
 }
 
 // at most two lines of whole entries, then ", …" and Show more

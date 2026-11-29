@@ -900,6 +900,8 @@ function pushSettings() {
     startup: set.startup,
     gsm: set.gsm,
     relay: set.relay,
+    showNum: set.showNum,
+    nick: set.nick,
   });
   // Brute-force ESN reads both from the image: what it found stays shown
   if (!P.bruteForce()) {

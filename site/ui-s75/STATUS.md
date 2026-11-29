@@ -16,11 +16,10 @@ The page is the S75 firmware UI, following `doc/s75-ui-handoff/`. It is the only
 3. **Phone stopped and Restart: done.**
 4. **Zoom: done.**
 5. **Per-board keyboards and the Russian Type-letters rule: done.**
-6. **Online now with the relay: partial.**
-   - The page side is built: the box states, the two-line fit, Show more/less, sorting and nicknames.
-   - It is hidden unless `relayOffered()` is true **and** the relay object exposes presence (`relay.online`, `relay.setPresence`).
-   - The relay protocol has no presence frames yet, so nothing feeds it. Online now therefore never shows today.
-   - Show my number and Nickname are stored and shown before Start, but are not sent anywhere.
+6. **Online now with the relay: done.**
+   - The relay's `O` (presence) and `o` (list) frames, `doc/gsm-relay.md` "Online now"; `gsm-relay.js` sends Show my number and the Nickname (`setPresence`) and keeps the list (`relay.online`).
+   - It is hidden only when `relayOffered()` is false.
+   - Checked between pages with `tools/onlinecheck.mjs` (phone and desktop, Show more/less with 16 others).
 
 ## README areas
 
@@ -98,7 +97,7 @@ The page is the S75 firmware UI, following `doc/s75-ui-handoff/`. It is the only
 - Booting ends on the first LCD frame (a new `firstframe` event from app.js).
 - The stall and Stopping popups also run during Booting, titled "Booting".
 
-### 4.7 Running: done (Online now partial, see stage 6)
+### 4.7 Running: done
 - Phone status bar:
   - signal picture by state, number (50% while the relay is down), GPRS slot, centred run time, mic, sound and card icons, white ⌄;
   - the whole bar opens the controls.
@@ -185,7 +184,7 @@ The page is the S75 firmware UI, following `doc/s75-ui-handoff/`. It is the only
 - **Desktop Setup panel's Help** is a "Help ›" row opening the 108 screen over the run.
 - **Wide screens while running** (Help, Serial log) are 1120×640 popups on a scrim.
 - **Memory card section with no card** while running shows an info box "Card: None".
-- **Online now** is hidden entirely until the relay exposes presence (see stage 6), rather than showing an empty box.
+- **Online now** shows nothing in its box until the relay's first list on the link (the label alone).
 - **Please wait title** uses the popup title style. Its box is full width on the phone and 640px on desktop.
 - **A run's end** is two events only: `exit` when a guest ran (before or after its first frame), `startended` when a Start ended with none (cancel, download error, ESN error, early return).
 - **The old `?vp=1` probe** is gone with the old layout. Copy diagnostics' `viewport` now reports the window, dpr, layout and the LCD and keypad boxes.
@@ -526,7 +525,6 @@ Selectors: a crawl of the three layouts (every layer, a menu, popups, a run with
 ## Known gaps
 
 Still open after the last QA round:
-- Online now and presence need relay protocol work (stage 6). The box's two-line fit and Show more are checked only against a stubbed list.
 - The accessory choice per board lives for the page's session; it is not stored across reloads.
 - README 018: whether LG firmware takes the IMEI from qemu's setting or from its EFA is still unchecked, so the IMEI and ESN fields stay enabled for LG.
 - A dropdown that opens upwards covers its own label (the accessory list at 1280×900 covers "Keyboard layout:" and "Accessory:" while open).

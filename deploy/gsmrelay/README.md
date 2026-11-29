@@ -51,7 +51,7 @@ relay.py's flags (`relay.py --help`), e.g. `--record` or `--play <file>`.
 
 - Per address: `GSMRELAY_PER_IP` phones and 30 new connections a minute
   (`503`). Per connection, a token bucket per frame type: SMS, calls and
-  USSD 20 a minute, hello 10, speech (`U`) 100 a second sustained (a call
+  USSD 20 a minute, hello 10, Online now presence (`O`) 30, speech (`U`) 100 a second sustained (a call
   sends 50), trace 50 a second, every other type 5 a second, WebSocket
   messages 250 a second. Past one the phone is dropped (the page redials
   after its backoff).

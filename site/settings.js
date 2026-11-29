@@ -7,6 +7,8 @@ export const BOOT_DEFAULTS = Object.freeze({
   startup: "ONLINE",     // ONLINE | PTEST | OFFLINE
   gsm: true,             // the GSM cell (gsm-bts), on boards with a radio
   relay: true,           // the virtual network's relay, where the server has one
+  showNum: true,         // the relay's Online now: the others see this phone's number
+  nick: "",              // and this nickname with it
   imei: "490154203237518",
   esn: "12345678",
 });
