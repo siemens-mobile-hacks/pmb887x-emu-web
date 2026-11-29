@@ -32,14 +32,11 @@
 #include "utils/binary.h"
 
 #include <emscripten.h>
-#include <spdlog/sinks/base_sink.h>
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
 #include <cstring>
 #include <fstream>
-#include <memory>
-#include <mutex>
 #include <string>
 #include <vector>
 
@@ -50,29 +47,11 @@ namespace {
 std::vector<uint8_t> g_flash;
 
 // The library logs through spdlog (recalculateFullflash explains what it
-// rewrote). Capture it instead of stdout: the page shows the log next to a
-// failed recalc, and a wasm module has no stdout worth reading anyway.
+// rewrote); in this build that is the stand-in in site-src/recalc/include,
+// which hands every formatted line to spdlog::wasmLog below. The page shows
+// the log next to a failed recalc, and a wasm module has no stdout worth
+// reading anyway.
 std::string g_log;
-
-class CaptureSink final : public spdlog::sinks::base_sink<std::mutex> {
-protected:
-	void sink_it_(const spdlog::details::log_msg &msg) override {
-		if (!g_log.empty())
-			g_log += '\n';
-		g_log.append(msg.payload.data(), msg.payload.size());
-	}
-
-	void flush_() override {
-	}
-};
-
-// Installed before any sr_* entry point can run, so no log line is lost.
-__attribute__((constructor)) static void installLogCapture() {
-	auto logger = std::make_shared<spdlog::logger>("siemensfw", std::make_shared<CaptureSink>());
-	logger->set_level(spdlog::level::info);
-	logger->flush_on(spdlog::level::info);
-	spdlog::set_default_logger(std::move(logger));
-}
 
 // probeFullflash() reads its image from a file, and only ever seeks — 16
 // bytes at each of four fixed offsets — so the page's head of the flash
@@ -100,6 +79,12 @@ struct SrProbe {
 };
 
 } // namespace
+
+void spdlog::wasmLog(std::string line) {
+	if (!g_log.empty())
+		g_log += '\n';
+	g_log += line;
+}
 
 extern "C" {
 

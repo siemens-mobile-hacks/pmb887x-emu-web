@@ -33,9 +33,11 @@ if [ ! -f "$SRC/siemens/fullflash.cpp" ]; then
   echo "  git submodule update --init pmb887x-emu" >&2
   exit 1
 fi
-# spdlog (log capture) and tomlplusplus (esn.cpp) are submodules of the
-# submodule; the root-level submodule update does not reach them.
-for dep in spdlog tomlplusplus; do
+# tomlplusplus (esn.cpp) is a submodule of the submodule; the root-level
+# submodule update does not reach it. spdlog is not needed: the library's
+# logging compiles against the stand-in in site-src/recalc/include, which
+# is all of it the page uses and a fraction of the size.
+for dep in tomlplusplus; do
   if [ ! -e "$EMU/third_party/$dep" ] || [ -z "$(ls -A "$EMU/third_party/$dep" 2>/dev/null)" ]; then
     git -C "$EMU" submodule update --init "third_party/$dep"
   fi
@@ -49,7 +51,7 @@ mkdir -p "$DIST"
 # the emsdk. FORCE=1 builds anyway.
 if [ "${FORCE:-0}" != 1 ] && [ -f "$DIST/siemens-recalc.wasm" ] && [ -f "$DIST/siemens-recalc.js" ] &&
    [ -z "$(find "$SRC/siemens" "$SRC/crypto" "$SRC/utils" "$ROOT/site-src/recalc" \
-             "$EMU/third_party/spdlog/include" "$EMU/third_party/tomlplusplus/include" \
+             "$EMU/third_party/tomlplusplus/include" \
              "$ROOT/scripts/build-recalc-wasm.sh" "$DEPS_ROOT/emsdk/upstream/emscripten/emscripten-version.txt" \
              -newer "$DIST/siemens-recalc.js" -print -quit 2>/dev/null)" ]; then
   echo "recalc module up to date: site/dist/siemens-recalc.wasm"
@@ -72,8 +74,8 @@ emcc -O3 -std=gnu++20 -msimd128 \
   -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAPU32,stringToUTF8,UTF8ToString \
   -sEXPORTED_FUNCTIONS=_malloc,_free \
   -sEXIT_RUNTIME=0 \
+  -I"$ROOT/site-src/recalc/include" \
   -I"$SRC" \
-  -I"$EMU/third_party/spdlog/include" \
   -I"$EMU/third_party/tomlplusplus/include" \
   "$SRC/siemens/bruteforce.cpp" \
   "$SRC/siemens/crypto.cpp" \
