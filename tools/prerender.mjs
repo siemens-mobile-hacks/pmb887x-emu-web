@@ -78,7 +78,7 @@ const css = `<style>
 </style>`;
 let page = fs.readFileSync(file, "utf8");
 const at = page.indexOf("<!-- app.js and every module");
-if (at < 0 || page.includes("s75pre")) throw new Error("index.html: no script loader, or already prerendered");
+if (at < 0 || page.includes("(tools/prerender.mjs) -->")) throw new Error("index.html: no script loader, or already prerendered");
 page = page.slice(0, at) + `<!-- the start screen until the scripts are in (tools/prerender.mjs) -->\n${css}\n${snaps.join("\n")}\n` + page.slice(at);
 fs.writeFileSync(file, page);
 console.log(`prerender: ${LAYOUTS.map((l, i) => `${l.name} ${snaps[i].length} bytes`).join(", ")}`);

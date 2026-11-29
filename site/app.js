@@ -558,8 +558,7 @@ function bootAccessory(conf) {
 }
 
 async function loadBoards() {
-  // low: on a slow link the start screen's fonts and pictures go first
-  const res = await fetch("dist/boards.tar", { priority: "low" });
+  const res = await fetch("dist/boards.tar");
   if (!res.ok) throw new Error(`dist/boards.tar: HTTP ${res.status}`);
   boardsBuf = await res.arrayBuffer();
   const files = [];
@@ -3927,8 +3926,11 @@ const uiBridge = {
   boardKnown: (dev) => !!dev && boardText.has(dev + ".toml"),
 };
 
+// mounted once boards.tar is in (or 3 s on), so the first draw already has
+// the rows the board decides (Accessory) and doesn't change under the
+// prerendered start screen it replaces
 import("./ui-s75/main.js")
-  .then((m) => m.mount(uiBridge))
+  .then((m) => Promise.race([boardsReady, new Promise((r) => setTimeout(r, 3000))]).then(() => m.mount(uiBridge)))
   // the first draw is a frame away; a layout after it asks for the fonts
   .then(() => new Promise((r) => requestAnimationFrame(() => { void document.body.offsetHeight; r(); })))
   .then(() => document.fonts.ready)
