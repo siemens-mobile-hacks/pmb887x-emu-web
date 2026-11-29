@@ -53,9 +53,10 @@ image builds libslirp 4.9.7 statically from the upstream release
 builds `slirp-pipe` against that 4.8.0; compiled that way here, it fails
 (`unknown type name 'slirp_os_socket'`).
 
-Debian package versions are pinned. When Debian replaces one of them (a
-point or security release) the old version leaves the mirror and the build
-fails at `apt-get install`; bump the pin to the new version then.
+Debian package versions are not pinned: the base image is pinned by digest,
+and a pinned package version leaves the mirror with every Debian point or
+security release, which stopped the build. Each build installs the current
+ones, security fixes included.
 
 ## Build and run
 

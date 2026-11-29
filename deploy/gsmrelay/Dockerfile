@@ -13,8 +13,11 @@ FROM python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfe
 
 # ffmpeg turns the clips and the built-in melody into GSM-FR frames when the
 # relay starts (its libgsm encoder; without it every call is silent)
+# Debian packages unpinned: the base image is pinned by digest, and a pinned
+# version leaves the mirror with every point or security release
+# hadolint ignore=DL3008
 RUN apt-get update \
-	&& apt-get install --no-install-recommends -y ffmpeg=7:7.1.5-0+deb13u1 \
+	&& apt-get install --no-install-recommends -y ffmpeg \
 	&& rm -rf /var/lib/apt/lists/* \
 	&& useradd --system --uid 1000 --home-dir /var/lib/gsmrelay --shell /usr/sbin/nologin relay \
 	&& install -d -o relay -g relay -m 0750 /var/lib/gsmrelay
