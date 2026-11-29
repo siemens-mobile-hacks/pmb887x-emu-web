@@ -232,7 +232,8 @@ function phoneBody({ fullscreen = false } = {}) {
 
 /* ---------------- network state (README 6, Network box values) ---------------- */
 
-function host() { return location.host; }
+// a native run's cell goes out through the computer's own network
+function host() { return U.s.native ? "this computer" : location.host; }
 
 function retryIn(at) {
   return Math.max(0, Math.ceil((at - Date.now()) / 1000));
@@ -249,6 +250,8 @@ function netState() {
   const relay = s.relay;
   const st = { relay: null, number: null };
   if (!set.gsm) return { ...st, kind: "off", sig: { fw: "0345" }, text: "off", label: "Network: off", gprs: { fw: "0095", text: "off", label: "GPRS off" }, number: "–", hideGprsIcon: true };
+  // an engine that cannot read the cell (upstream's native qemu): no state to draw
+  if (s.netUnknown) return { ...st, kind: "unknown", sig: null, label: "", parts: [], gprs: null, number: "–", hideGprsIcon: true };
   if (set.sim === "none") return { ...st, kind: "nosim", sig: { fw: "0568" }, text: "no SIM", label: "Network: no SIM", gprs: gprsView(null), number: "–" };
   const registered = !!(g && (g.registered || g.gprsAttached));
   const relayOn = !!relay && relay.state !== "off";
@@ -325,8 +328,14 @@ export function onNet() {
   if (relay?.number) run.lastNumber = relay.number;
 }
 
-function networkBox() {
+// the Network label and box, or nothing when the run's network state is unknown
+function networkSection() {
   const n = netState();
+  if (n.kind === "unknown") return null;
+  return [lab("Network:"), networkBox(n)];
+}
+
+function networkBox(n) {
   const { s } = U;
   const rows = [];
   if (n.kind === "off") {
@@ -521,10 +530,11 @@ function soundValue() {
 
 function audioSection() {
   const { s, B, S } = U;
+  if (!s.soundSupported && !s.micSupported) return null;
   return [
     lab("Audio:"),
-    row({ kind: "check", on: s.soundOn, label: "Sound", test: "sound", value: soundValue(),
-      onClick: () => { if (s.soundOn && s.audioState === "suspended") B.wakeAudio(); else B.setSound(!s.soundOn); } }),
+    s.soundSupported ? row({ kind: "check", on: s.soundOn, label: "Sound", test: "sound", value: soundValue(),
+      onClick: () => { if (s.soundOn && s.audioState === "suspended") B.wakeAudio(); else B.setSound(!s.soundOn); } }) : null,
     s.micSupported ? row({ kind: "check", on: s.micOn || !!s.micPending, label: "Mic", test: "mic", value: s.micOn ? "On" : "Off",
       onClick: async () => {
         if (s.micOn) { B.micStop(); S.set.mic = false; saveSettings(S.set); }
@@ -666,7 +676,7 @@ function cardSection({ desk } = {}) {
     lab("Memory card:"),
     infoBox(rows),
     desk ? cardStatusLine() : null,
-    s.cardDir ? refreshBtn() : null,
+    s.cardDir && s.cardLive ? refreshBtn() : null,
   ];
 }
 
@@ -905,8 +915,7 @@ function controlsBody() {
   return [
     stopBtn(),
     iconRow(),
-    lab("Network:"),
-    networkBox(),
+    networkSection(),
     onlineSection(),
     audioSection(),
     cardSection(),
@@ -924,11 +933,12 @@ function statusIcons() {
   const ic = (cls, label, name) => h("span", { class: cls, role: "img", "aria-label": label }, icon(name));
   return h("span", { class: "ics" },
     s.micSupported ? ic(s.micOn ? "" : "off", s.micOn ? "Mic on" : "Mic off", s.micOn ? "px9-mic" : "px9-micoff") : null,
-    ic(s.soundOn ? "" : "off", s.soundOn ? "Sound on" : "Sound off", s.soundOn ? "px9-spk" : "px9-spkoff"),
+    s.soundSupported ? ic(s.soundOn ? "" : "off", s.soundOn ? "Sound on" : "Sound off", s.soundOn ? "px9-spk" : "px9-spkoff") : null,
     card ? ic(cardFailed() ? "amber" : "", `Memory card: ${name}${cardFailed() ? ", sync failed" : ""}`, "px9-card") : null);
 }
 
 function sigPic(n) {
+  if (!n.sig) return null;
   return n.sig.fw ? fw(n.sig.fw, { cls: "sig" }) : crop(n.sig.crop, { cls: "sig" });
 }
 
@@ -983,9 +993,9 @@ function barLeft(n, bar) {
   const { s, S } = U;
   const showNum = n.number && n.number !== "–" && n.number !== "waiting…";
   S.barIn ??= {};
-  S.barIn[bar] = [n.sig.fw ?? n.sig.crop, showNum ? n.number : "", !!(s.cardRun), s.micSupported, s.micOn, s.soundOn, S.run?.name ?? "", n.hideGprsIcon].join("|");
+  S.barIn[bar] = [n.sig?.fw ?? n.sig?.crop ?? "", showNum ? n.number : "", !!(s.cardRun), s.micSupported, s.micOn, s.soundSupported, s.soundOn, S.run?.name ?? "", n.hideGprsIcon].join("|");
   return (ghost) => [
-    h("span", { role: ghost ? null : "img", "aria-label": ghost ? null : n.label, class: "sigp" }, sigPic(n)),
+    n.sig ? h("span", { role: ghost ? null : "img", "aria-label": ghost ? null : n.label, class: "sigp" }, sigPic(n)) : null,
     showNum ? h("b", { class: ["num", n.numberDim ? "dim" : ""] }, n.number) : null,
     gprsSlot(n)];
 }
@@ -1005,7 +1015,7 @@ function topBar(width) {
 
 function runPanel() {
   return screen({ pic: "0061", title: runTitle(), titleLabel: runLabel(), id: "ui-runpanel", key: "runpanel",
-    body: [stopBtn(), iconRow(), lab("Network:"), networkBox(), onlineSection(), audioSection(), cardSection({ desk: true })] });
+    body: [stopBtn(), iconRow(), networkSection(), onlineSection(), audioSection(), cardSection({ desk: true })] });
 }
 
 function setupPanel() {

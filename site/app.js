@@ -109,6 +109,7 @@ let detectInfo = null;
 let qemuModule = null;   // current emscripten module instance
 let running = false;     // a guest is live (the module object outlives it)
 let gprsNet = null;      // the GSM cell's IP side (gprs-net.js) while it runs
+let runGsm = false;      // the run has the GSM cell
 let gsmRelay = null;     // the cell's link to the virtual network's relay (gsm-relay.js)
 let relayAvail = false;  // does this server pipe /gsmrelay to a relay?
 let relayRun = false;    // does this run's cell have the relay chardev?
@@ -505,6 +506,7 @@ function distBroken(e) {
 // the instance the factory call returns (one per run: it is single-use once
 // main() has run through exit()).
 async function loadFactory() {
+  if (NATIVE) return (await import("./engine-native.js")).nativeFactory;
   try {
     return (await import(engineUrl("qemu-system-arm.js"))).default;
   } catch (e) {
@@ -710,6 +712,12 @@ async function applyFullflashFile(file) {
  * the wasm fetch and the loader import both resolve against ENGINE_DIR,
  * since fetch() and import() resolve a free-form value differently. */
 const DIST_DEFAULT = "dist";
+// In the desktop shell (desktop/) the engine is a native qemu, driven through
+// the same exports (engine-native.js): no wasm to fetch, no isolation needed.
+const NATIVE = !!globalThis.pmbNative;
+let nativeInfo = null;   // the shell's qemu: { version, caps }, once probed
+const NATIVE_CAP_MIC = 0x8, NATIVE_CAP_MUTE = 0x100;   // engine-native.js CAP
+const nativeCap = (bit) => !!nativeInfo && (nativeInfo.caps & bit) !== 0;
 const DIST = QS.get("dist") || null;
 const DIST_OK = !DIST || (/^[\w.-]+$/.test(DIST) && !/^\.\.?$/.test(DIST));
 const ENGINE_DIR = new URL(`${DIST_OK && DIST || DIST_DEFAULT}/`, import.meta.url);
@@ -815,7 +823,7 @@ function engineTick() {
 // it. Returns null after a non-abort failure (boot falls back to the
 // loader's own fetch); rethrows AbortError for boot()'s cancelled path.
 async function ensureEngine() {
-  if (engineMod) return engineMod;
+  if (engineMod || NATIVE) return engineMod;
   const st = startEngine();
   engineAbort = st.ctl;
   dlWhat = "engine";
@@ -1198,6 +1206,8 @@ async function boot({ restart = false } = {}) {
     let file, sidecars;
     const shim = (f) => ({ name: f.name, arrayBuffer: async () => f.bytes.buffer });
     if (restart) {
+      // a force-stopped native qemu's files come back once its process has gone
+      await qemuModule.settled?.();
       const files = restartFiles(qemuModule, flashName ?? "fullflash.bin");
       file = shim(files[0]);
       sidecars = files.slice(1).map(shim);
@@ -1517,9 +1527,12 @@ async function boot({ restart = false } = {}) {
   setEmuState("running");
   refreshTyping();
   attachAudio();   // needs liveModule(); the worklet loads on its own time
-  // a dist built before the export existed runs without the phone's Internet
-  if (gsm && qemuModule._wasm_net_attach) {
-    gprsNet = new GprsNet(qemuModule, { onChange: onGprsChange });
+  // a dist built before the export existed runs without the phone's Internet;
+  // a native qemu's cell has it through its own slirp, and reports only its state
+  runGsm = gsm;
+  const netLocal = !qemuModule._wasm_net_attach && !!qemuModule.netLocal;
+  if (gsm && (qemuModule._wasm_net_attach || (netLocal && qemuModule._wasm_gsm_state))) {
+    gprsNet = new GprsNet(qemuModule, { onChange: onGprsChange, local: netLocal });
     window.__gprsNet = gprsNet; // debugging and tools/gprscheck.mjs --web
     gprsNet.start();
     renderGprs();
@@ -1720,6 +1733,7 @@ function stop() {
 function forceStop(m) {
   forcedModules.add(m);
   for (const w of engineWorkers.get(m) ?? []) w.terminate();
+  m.kill?.();   // a native qemu is a process of its own
   lastForced = true;
   onGuestExit(-1);
   releaseHeap(m);
@@ -1732,7 +1746,8 @@ function forceStop(m) {
 // the first waits) closes it again once no other Start is under way.
 let startsPending = 0;
 async function startRun(opts) {
-  if (QS.get("sound") !== "off" && !QS.get("suite")) audioContext();
+  // a native qemu plays through the computer's own audio: no context
+  if (QS.get("sound") !== "off" && !QS.get("suite") && !NATIVE) audioContext();
   startsPending++;
   if (startsPending === 1) {
     cardLines = [];
@@ -1925,6 +1940,23 @@ function cardStop() {
   // the phone's last writes still go to the folder, after any operation
   // under way: the image is taken now, the next run may replace the module
   const m = qemuModule, sync = cardSync;
+  // a native qemu without card assist (upstream's) counts no writes: its
+  // card, left in the run directory, is pulled whatever the phone did
+  const uncounted = !!m?.native && !m._wasm_card_writes;
+  if (m?.native) {
+    // the card as the process left it, which comes back once it has gone
+    // (at once after its own exit; a force stop waits for the kill)
+    if (sync && (cardDirty || cardUnseenWrites(m) || uncounted)) {
+      cardDirty = false;
+      cardRunExclusive(() => cardPull(m, sync), true);
+    } else if (cardRun && cardImage && !sync) {
+      const picked = cardImage;
+      m.readRunFile(CARD_PATH).then((bytes) => {
+        if (cardImage === picked) cardImage = { ...picked, bytes };
+      }, () => { /* the picked image stays */ });
+    }
+    return;
+  }
   if (sync && (cardDirty || cardUnseenWrites(m)) && m?.FS) {
     cardDirty = false;
     let img = null;
@@ -1946,7 +1978,9 @@ function cardStop() {
 // the card's image to the folder. A pull that fails is tried again, with a
 // growing wait, by cardTick while the run lasts (the phone's changes are only
 // in the image until then); after the run, by the next boot with this folder
-async function cardPull(m, sync, img = m.FS.readFile(CARD_PATH)) {
+async function cardPull(m, sync, img = m.readRunFile ? null : m.FS.readFile(CARD_PATH)) {
+  // a native qemu's card is in its run directory (engine-native.js)
+  img ??= await m.readRunFile(CARD_PATH);
   try {
     await sync.pull(img);
   } catch (e) {
@@ -2107,7 +2141,8 @@ async function cardPush(m) {
   try {
     m._wasm_card_eject();
     await cardWait(m, d0 + 1);
-    await cardSync.pull(m.FS.readFile(CARD_PATH)).catch((e) => { throw cardStepped(e, "save"); });
+    const out = m.readRunFile ? await m.readRunFile(CARD_PATH) : m.FS.readFile(CARD_PATH);
+    await cardSync.pull(out).catch((e) => { throw cardStepped(e, "save"); });
     const img = await cardSync.rebuild().catch((e) => { throw cardStepped(e, "read"); });
     m.FS.writeFile(CARD_PATH, img);
   } finally {
@@ -2209,6 +2244,13 @@ function downloadBlob(blob, name) {
 function downloadMemfs(path, name) {
   const m = qemuModule;
   if (!m?.FS?.analyzePath(path)?.exists) return false;
+  // a native qemu's files are in its run directory, which the guest writes
+  if (m.readRunFile) {
+    m.readRunFile(path).then(
+      (bytes) => downloadBlob(new Blob([bytes], { type: "application/octet-stream" }), name),
+      (e) => say(`${name} could not be saved: ${e?.message ?? e}`));
+    return true;
+  }
   downloadBlob(new Blob([m.FS.readFile(path)], { type: "application/octet-stream" }), name);
   return true;
 }
@@ -2575,6 +2617,7 @@ function endAudio() {
 // What the guest's mixer resamples to. Matching the device's own rate leaves
 // the worklet copying frames instead of interpolating them.
 function audioRate() {
+  if (NATIVE) return 48000;   // unused: the bridge gives qemu the host's backend
   return audioContext()?.sampleRate ?? 48000;
 }
 
@@ -2587,6 +2630,8 @@ function setRingActive(on) {
 function updateListening() {
   setRingActive((soundOn || !!recSound) && audioCtx?.state === "running");
   if (speaker) speaker.gain.value = soundOn ? 1 : 0;
+  // a native qemu plays through the computer's own audio: muted there
+  liveModule()?.setMuted?.(!soundOn);
 }
 
 // Opening the microphone switches a mobile browser into call mode, which can
@@ -2624,6 +2669,7 @@ function endRecordSound() {
 
 async function attachAudio() {
   const m = liveModule();
+  if (m?.native) { updateListening(); return; }   // no ring: qemu plays it
   const ac = audioContext();
   if (!m?._wasm_audio_ring_ptr || !ac) return;
   const ptr = Number(m._wasm_audio_ring_ptr());
@@ -2671,7 +2717,10 @@ async function setSound(on) {
   render();
   // the run's context; between runs there is none, and the next Start makes it
   const ac = audioCtx;
-  if (!ac) return;
+  if (!ac) {
+    liveModule()?.setMuted?.(!soundOn);
+    return;
+  }
   if (soundOn) await wakeSpeaker();
   updateListening();
 }
@@ -2931,19 +2980,21 @@ const hudPad = (s, n) => String(s).padStart(n);
 // fit, lowest first: paint goes before halts because the two narrow cases
 // pin it that way (272px keeps speed, MIPS, fps and lag; 312px keeps
 // halt/s too).
+// An engine without a counter (a native qemu has no instruction count, and
+// upstream's no halt count) has no token for it.
 function metricTokens(r) {
   if (!r) return [];
   const lag = Math.max(0, r.lag);
   return [
     { t: `${r.vratio.toFixed(2)}×`, drop: 6,
       cls: "hud-speed " + (r.vratio >= 0.95 ? "good" : r.vratio >= 0.8 ? "warn" : "bad") },
-    { t: `${hudPad(r.mips.toFixed(1), 4)} MIPS`, drop: 5 },
+    r.mips == null ? null : { t: `${hudPad(r.mips.toFixed(1), 4)} MIPS`, drop: 5 },
     { t: `${hudPad(Math.round(r.fps), 2)} fps`, drop: 4 },
     { t: `${hudPad(Math.round(r.paint), 3)} ms`, drop: 1 },
     { t: `lag ${hudPad(lag.toFixed(1), 3)}s`, drop: 3,
       cls: lag >= 3 ? "hud-lag bad" : lag >= 1 ? "hud-lag warn" : "" },
-    { t: `${hudPad(Math.round(r.halts), 3)} halt/s`, drop: 2 },
-  ];
+    r.halts == null ? null : { t: `${hudPad(Math.round(r.halts), 3)} halt/s`, drop: 2 },
+  ].filter(Boolean);
 }
 
 let hudEnvCache = null;
@@ -3010,9 +3061,9 @@ function drawHud() {
 
 function hudTick() {
   const m = liveModule();
-  if (!m?._wasm_insns) return;
-  const s = { t: performance.now(), v: Number(m._wasm_vclock()), insns: Number(m._wasm_insns()),
-    fb: Number(m._wasm_fb_updates()), halts: m._wasm_halts ? Number(m._wasm_halts()) : 0, paint: paintMs };
+  if (!(m?._wasm_insns || m?.native)) return;
+  const s = { t: performance.now(), v: Number(m._wasm_vclock()), insns: m._wasm_insns ? Number(m._wasm_insns()) : null,
+    fb: Number(m._wasm_fb_updates()), halts: m._wasm_halts ? Number(m._wasm_halts()) : m.native ? null : 0, paint: paintMs };
   // virtual time already on the clock when this window opened: lag is wall
   // minus virtual *since then*, the only thing this window can measure
   hudV0 ??= s.v;
@@ -3029,17 +3080,17 @@ function hudTick() {
     const dt = (s.t - hudLast.t) / 1000;
     hudNow = {
       wall: (s.t - hudT0) / 1000,
-      mips: (s.insns - hudLast.insns) / 1e6 / dt,
+      mips: s.insns == null ? null : (s.insns - hudLast.insns) / 1e6 / dt,
       vratio: (s.v - hudLast.v) / 1e9 / dt,
       fps: (s.fb - hudLast.fb) / dt,
-      halts: (s.halts - hudLast.halts) / dt,
+      halts: s.halts == null ? null : (s.halts - hudLast.halts) / dt,
       paint: (s.paint - hudLast.paint) / dt,      // ms of page paint per second
       lag: (s.t - lagT0) / 1000 - (s.v - lagV0) / 1e9,
     };
     hudSamples.push({
-      wall: +hudNow.wall.toFixed(1), mips: +hudNow.mips.toFixed(1),
+      wall: +hudNow.wall.toFixed(1), mips: hudNow.mips == null ? null : +hudNow.mips.toFixed(1),
       vratio: +hudNow.vratio.toFixed(3), fps: +hudNow.fps.toFixed(1),
-      halts: Math.round(hudNow.halts), paintMsPerS: +hudNow.paint.toFixed(1),
+      halts: hudNow.halts == null ? null : Math.round(hudNow.halts), paintMsPerS: +hudNow.paint.toFixed(1),
       lag: +hudNow.lag.toFixed(1), insns: s.insns, v: +(s.v / 1e9).toFixed(2),
     });
     if (hudSamples.length > HUD_KEEP) hudSamples.shift();
@@ -3062,9 +3113,11 @@ function hudTick() {
 const STALL_MS = 15000;
 let stallMark = null, stallMs = 0;
 
+// Without an instruction count (a native qemu) the guest clock stands in for
+// it: a live guest's clock runs even asleep, a dead one's does not.
 function trackStall(s) {
   if (!stallMark || s.insns !== stallMark.insns || s.halts !== stallMark.halts
-      || s.fb !== stallMark.fb) {
+      || s.fb !== stallMark.fb || (s.insns == null && s.v !== stallMark.v)) {
     stallMark = s;
     stallMs = 0;
     if (stalled) { stalled = false; setProgress(""); render(); }
@@ -3171,10 +3224,11 @@ function viewportReport() {
 // averages, the full unmodified user agent and the last 60 s of samples.
 function diagnostics() {
   const win = hudSamples.slice(-HUD_AVG);
-  const avg = (k) => (win.length
+  const avg = (k) => (win.length && win[0][k] != null
     ? +(win.reduce((a, x) => a + x[k], 0) / win.length).toFixed(2) : null);
   return {
     ua: navigator.userAgent, uaShort: shortUserAgent(),
+    engine: NATIVE ? { native: true, ...nativeInfo } : "wasm",
     cores: navigator.hardwareConcurrency ?? null,
     deviceMemory: navigator.deviceMemory ?? null,
     isolated: crossOriginIsolated,
@@ -3665,7 +3719,13 @@ async function diagnoseIsolation() {
 setMode("preset");   // Preset, with the last-used entry selected
 if (selectedPreset) syncKeyboardToDevice(inferDevice(selectedPreset.files[0]));
 
-if (!crossOriginIsolated) diagnoseIsolation();
+if (!crossOriginIsolated && !NATIVE) diagnoseIsolation();
+if (NATIVE) {
+  import("./engine-native.js").then((m) => m.nativeCaps()).then((info) => {
+    nativeInfo = info;
+    render();
+  }).catch((e) => setError("The emulator can't start: " + (e?.message ?? e), { final: true }));
+}
 if (!DIST_OK) {
   setError(`?dist= must name a build directory under the site, such as ${DIST_DEFAULT} — not “${DIST}”`,
     { final: true });
@@ -3693,7 +3753,7 @@ const uiShownP = new Promise((r) => { uiShown = r; });
   const kick = () => {
     // Start is blocked on a page that is not cross-origin isolated; device
     // detection still uses the Siemens module there
-    if (crossOriginIsolated && DIST_OK) {
+    if (crossOriginIsolated && DIST_OK && !NATIVE) {
       startEngine();
       // the prefetch checks the wasm; a ?dist= build without its loader is
       // as broken, and better said now than at Start
@@ -3745,21 +3805,30 @@ const uiBridge = {
       siemensMode: siemensMode(), siemensKeys: siemensKeysApply(), esnCached: cachedEsnCount(),
       cardDir: cardDir?.name ?? null, cardImage: cardImage && { name: cardImage.name, size: cardImage.bytes.length },
       cardRun, cardBusy, cardState, cardRetryAt, cardStep, cardManual,
+      // the card can change under the running phone (card assist)
+      cardLive: !running || !!qemuModule?._wasm_card_eject,
       relayAvail,
       recording: !!recorder, recSupported,
-      soundOn, micOn: mic.on, micPending: !!mic.pending, micSupported: !running || !!qemuModule?._wasm_mic_put,
+      soundOn, micOn: mic.on, micPending: !!mic.pending,
+      micSupported: running ? !!qemuModule?._wasm_mic_put : !NATIVE || nativeCap(NATIVE_CAP_MIC),
+      // a native qemu without the mute hook plays whatever the switch says
+      soundSupported: running ? !qemuModule?.native || !!qemuModule.setMuted : !NATIVE || nativeCap(NATIVE_CAP_MUTE),
       audioState: audioCtx?.state ?? null,
       hudOn,
       kbd: kbdId, variant: variantId, hints: hintsOn,
       typing: typingOn, typingDisabled: !!typingWhy, typingWhy,
       serialLines: serialLineCount(), serWrap: serOpt.wrap, serTail: serOpt.tail,
       gprs: gprsNet, relay: gsmRelay, gprsLit: { ...gprsLit },
+      // the run has the cell but its engine cannot say how the phone stands
+      // with it (upstream's native qemu): the UI drops the network state
+      netUnknown: running && runGsm && !gprsNet && !!qemuModule?.native,
       gprsRetryIn: gprsRetryIn(gprsNet),
       imei: bootSettings.imei, esn: bootSettings.esn,
       // the picked image's own, for Brute-force ESN (null: not read, or unreadable)
       ownImei: ownIdentity?.file === ownBin ? ownIdentity.imei : null,
       ownEsn: ownIdentity?.file === ownBin ? ownIdentity.esn : null,
       suite: !!SUITE, runStartedAt,
+      native: NATIVE,
     };
   },
   // what the next Start boots with (settings.js): the UI writes it

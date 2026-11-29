@@ -964,7 +964,7 @@ function startPressed({ noCard = false } = {}) {
     store.set("ui-recent", JSON.stringify(S.recent));
   }
   beginRun({ name: P.pickedName(), fromTitle: screenTitle() });
-  if (S.set.mic && !s.micOn) micAtStart();
+  if (S.set.mic && !s.micOn && s.micSupported) micAtStart();
   B.start();
 }
 

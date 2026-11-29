@@ -16,6 +16,8 @@ speed. Everything else is reference.
 | [android-emulator.md](android-emulator.md) | An arm64 Android emulator and an arm64 Linux Chromium under qemu-user, both inside the container: what works, and why they were too slow for profiling (2026-11-10). A phone over adb is used instead ([performance.md](performance.md), "On a phone") |
 | [architecture.md](architecture.md) | How the browser emulator works: the wasm engine, the build pipeline from the `qemu/` submodule, what the fork adds, the page, native reference builds, the testing ladder |
 | [ui.md](ui.md) | The page's UI (`site/ui/`): how it is built on app.js's bridge, the modules, layouts, the run's life, navigation and keys, test hooks, what it remembers, decisions and known gaps |
+| [native-ui.md](native-ui.md) | The page as the native build's UI in Electron (`desktop/`): qemu's `-display page` over a socket, the page's native engine (`site/engine-native.js`), capabilities that drop what upstream's qemu lacks, packaging, the roadmap and open questions |
+| [page-protocol.md](page-protocol.md) | The wire protocol between `-display page` and the host: framing, messages, the `STATUS` record, caps, how the host mirrors keys and card commands |
 | [version-pins.md](version-pins.md) | What the qemu and bsp submodules were bumped to and why, by date |
 
 ## Scripts worth knowing

@@ -322,9 +322,14 @@ still points one run at another binary.
   site/                 the served web root — editable static page (index.html /
                         app.js / style.css / keyboards.js; fullflashes.js holds
                         the preset-fullflash inventory + Cache API handling;
-                        ui/ is the UI app.js mounts, see doc/ui.md)
+                        ui/ is the UI app.js mounts, see doc/ui.md;
+                        engine-native.js is the engine in the desktop app)
                         plus dist/ — build artifacts (gitignored);
                         dist-*/ are A/B snapshots
+  desktop/              the page as a desktop app (Electron) over a native
+                        qemu with -display page: main.mjs, preload.cjs,
+                        bridge.mjs (doc/native-ui.md, doc/page-protocol.md);
+                        `cd desktop && npm install && npx electron .`
   tools/                headless-browser test/bench/probe helpers (playwright);
                         the ones that matter are listed in doc/diagnostics.md.
                         Test fullflash path lives in tools/testflash.local.json
@@ -350,7 +355,10 @@ cell's state) are reached through `ui/page-fork.c`. Together they are:
   [doc/diagnostics.md](doc/diagnostics.md)) and the emscripten link
   settings the page needs (`FS`, `ENV`, heap views, `EXIT_RUNTIME`).
 
-Select with `-display wasm` — the same way `-display none` works.
+Select with `-display wasm` — the same way `-display none` works. A native
+build has the same core as `-display page,chardev=<id>` (`ui/page-ipc.c`),
+which the desktop app (`desktop/`) drives over a socket:
+[doc/page-protocol.md](doc/page-protocol.md).
 
 ## Sound
 

@@ -52,10 +52,14 @@ const GSM_POLL_MS = 1000;
 // onChange("state") follows every change of state; onChange("traffic")
 // follows frames counted since the last notice, at most every TRAFFIC_MS;
 // onChange("gsm") follows a change of ms.
+// local: the cell's IP side is the engine's own (a native qemu's slirp), so
+// no frames come here and no link is dialled: only ms is followed, and the
+// state stays "idle", which the UI draws from ms alone.
 export class GprsNet {
-  constructor(module, { url = gatewayUrl(), onChange = () => {} } = {}) {
+  constructor(module, { url = gatewayUrl(), onChange = () => {}, local = false } = {}) {
     this.m = module;
     this.url = url;
+    this.local = local;
     this.onChange = onChange;
     this.ws = null;
     this.attached = false;
@@ -151,6 +155,7 @@ export class GprsNet {
         }
       }
     }
+    if (this.local) return;
     if (!this.attached && !(this.attached = !!m._wasm_net_attach())) return;
     const buf = Number(m._wasm_net_buf());
     let len;
