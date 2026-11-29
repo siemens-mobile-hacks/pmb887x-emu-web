@@ -382,7 +382,7 @@ const runLabel = () => U.S.run?.firstFrame ? `Running, ${spokenRun(U.S.run.secs 
 
 /* ---------------- Stop, Stopping, Phone not responding ---------------- */
 
-export function askStop() {
+function askStop() {
   const { S, s } = U;
   if (!S.run) return;
   if (!S.run.firstFrame) { U.stopPressed(); return; }
@@ -748,17 +748,13 @@ function exportButtons({ captions = true, device = U.s.ranDevice } = {}) {
   const cardSize = B.cardSize();
   return [
     greenBtn({ text: sized("Flash", fmtSize(B.flashSize())), test: "save-flash", line2: captions ? ".bin file with phone writes" : null,
-      onClick: () => saveFlash() }),
+      onClick: () => U.B.saveFlash() }),
     (device ?? "").startsWith("lg-") ? greenBtn({ text: "EFA sidecar", test: "save-efa", line2: captions ? ".cfi-efa, LG's EEPROM" : null,
       onClick: saveEfa }) : null,
     cardSize ? greenBtn({ text: sized("MMCard image", fmtSize(cardSize)), test: "save-card", onClick: () => B.saveCard() }) : null,
   ];
 }
 
-export function saveFlash() {
-  U.B.saveFlash();
-  if (U.S.stopped) U.S.stopped.flashSaved = true;
-}
 function saveEfa() {
   if (!U.B.hasEfa()) {
     U.popup({ kind: "i", title: U.screenTitle(), text: "The firmware has not written an EFA block yet." });

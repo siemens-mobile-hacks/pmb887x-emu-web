@@ -1780,8 +1780,6 @@ let cardPending = null;      // { sync, img }: a run's last changes no pull coul
 let cardFails = 0, cardRetryAt = 0;   // failed syncs in a row, and when the next may run
 let cardStep = null;         // where the last failed sync stopped: "save" (the phone's changes) or "read" (the folder)
 let cardManual = 0;          // Refresh contents' whole-refresh retries left (README 4.4)
-let cardSavedWrites = 0;     // image mode: the phone's writes when the image was last saved
-let cardImageUnsaved = false; // image mode: a finished run wrote what was not saved
 const CARD_STATES = ["in", "out", "going out", "reading", "not seen by the phone"];
 // a push waits at most this long for the phone to read the card (usually
 // about a second; without the model's timer shortcut the firmware's own card
@@ -1883,7 +1881,6 @@ function cardStart(on) {
   cardRetryAt = 0;
   cardStep = null;
   cardManual = 0;
-  cardSavedWrites = 0;
   cardTimer = setInterval(cardTick, 1000);
   if (cardSync) {
     cardLog(`Card in sync with "${cardDir.name}"`);
@@ -1921,7 +1918,6 @@ function cardStop() {
     // run starts from it (Card downloads it)
     try {
       cardImage = { ...cardImage, bytes: m.FS.readFile(CARD_PATH) };
-      if (m._wasm_card_writes && m._wasm_card_writes() !== cardSavedWrites) cardImageUnsaved = true;
     } catch { /* the module is gone: the picked image stays */ }
   }
 }
@@ -1977,33 +1973,6 @@ async function cardRunExclusive(fn, queue = false) {
     settle();
   }
 }
-
-// a page that goes away cannot wait for the last pull: ask first, and start
-// it, so that staying on the page saves the phone's changes
-window.addEventListener("beforeunload", (e) => {
-  const m = liveModule();
-  // an image card: what the phone wrote is in this page only, until saved
-  if (cardImage && (cardImageUnsaved ||
-      (cardRun && !cardSync && m?._wasm_card_writes && m._wasm_card_writes() !== cardSavedWrites))) {
-    e.preventDefault();
-    e.returnValue = "";
-    return;
-  }
-  if (cardPending) {
-    e.preventDefault();
-    e.returnValue = "";
-    return;
-  }
-  if (!cardSync || (!cardBusy && !cardDirty && !cardUnseenWrites(m))) return;
-  if (!cardBusy && m) {
-    cardDirty = false;
-    cardWrites = m._wasm_card_writes();
-    const sync = cardSync;
-    cardRunExclusive(() => cardPull(m, sync));
-  }
-  e.preventDefault();
-  e.returnValue = "";
-});
 
 // the phone's view of the card (0 in, 1 out, 2 going out, 3 reading, 4 not
 // seen; | 0x10 waiting for the firmware's card timer), with a counter while
@@ -3890,7 +3859,6 @@ const uiBridge = {
       }
       cardDir = dir;
       cardImage = null;
-      cardImageUnsaved = false;
       render();
       return "ok";
     } catch (e) {
@@ -3903,11 +3871,10 @@ const uiBridge = {
       throw new Error(`Memory card: ${f.name} is ${f.size ? "over 2 GB (an SD card's limit)" : "empty"}`);
     }
     cardImage = { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) };
-    cardImageUnsaved = false;
     cardDir = null;
     render();
   },
-  cardNone() { cardDir = null; cardImage = null; cardImageUnsaved = false; render(); },
+  cardNone() { cardDir = null; cardImage = null; render(); },
   // Refresh contents: resolves null, or the error that stopped it
   async syncCard() {
     cardManual = CARD_MANUAL_TRIES;   // it replaces a background retry that waits
@@ -3924,11 +3891,7 @@ const uiBridge = {
   saveFlash: () => downloadMemfs(FULLFLASH_PATH, savedFlashName()),
   saveEfa: () => downloadMemfs(FULLFLASH_PATH + ".cfi-efa", savedFlashName() + ".cfi-efa"),
   saveCard() {
-    if (!downloadMemfs(CARD_PATH, cardImageName())) return false;
-    const m = liveModule();
-    if (m?._wasm_card_writes) cardSavedWrites = m._wasm_card_writes();
-    if (!m) cardImageUnsaved = false;
-    return true;
+    return downloadMemfs(CARD_PATH, cardImageName());
   },
   flashSize: () => fileSize(FULLFLASH_PATH),
   cardSize: () => fileSize(CARD_PATH),

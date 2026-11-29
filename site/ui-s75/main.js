@@ -104,7 +104,6 @@ export function mount(B) {
   document.addEventListener("keydown", onKeyBubble);
   root.addEventListener("mousedown", onMouseDown, true);
   addEventListener("popstate", onPopState);
-  addEventListener("beforeunload", onBeforeUnload);
   wireDrop();
   setInterval(tick, 250);
   document.fonts?.ready.then(invalidate);
@@ -739,10 +738,12 @@ function onMouseDown(e) {
 /* ---------------- history: Back of the browser and of Android ---------------- */
 
 let histDepth = 0, histIgnore = 0, histReady = true;
+// an entry per screen, menu and popup over the page, so Back closes them; the
+// page itself has none, so Back at the top always leaves it (owner), also
+// while a phone runs
 function wantedDepth() {
   const S = U.S;
-  const ph = phase();
-  return S.layers.length + S.popups.filter((p) => !p.noHist).length + (S.menu ? 1 : 0) + (ph === "idle" ? 0 : 1);
+  return S.layers.length + S.popups.filter((p) => !p.noHist).length + (S.menu ? 1 : 0);
 }
 function syncHistory() {
   if (!histReady) return;
@@ -782,18 +783,8 @@ function onPopState() {
     stopPressed();
   } else if (S.menu || S.dd || S.layers.length) {
     back();
-  } else if (ph === "running") {
-    R.askStop();
   }
   invalidate();
-}
-
-function onBeforeUnload(e) {
-  const S = U.S;
-  if (U.B.s.running || (S.stopped && !S.stopped.flashSaved)) {
-    e.preventDefault();
-    e.returnValue = "";
-  }
 }
 
 /* ---------------- files dropped on the page ---------------- */
@@ -1155,7 +1146,7 @@ function onExit({ code, forced, lastLog }) {
   S.menu = null;
   S.stopped = {
     reason, exit: s.exitReport, secs: run.firstFrame ? run.secs : null, lastScreen: run.lastScreen,
-    name: run.name, device: s.ranDevice, flashSaved: false,
+    name: run.name, device: s.ranDevice,
   };
   say(`Phone stopped. ${reason.text ?? "Firmware EXIT"}`);
   P.refreshCache();
