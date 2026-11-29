@@ -63,3 +63,10 @@ test("legends: a key's Cyrillic letters are typed by that key", () => {
   }
   assert.deepEqual(bad, []);
 });
+
+test("screenKeys: Siemens keyboards tap their soft-key bar, LG ones have none", () => {
+  for (const id of ["siemens", "s75"]) {
+    assert.deepEqual(KBD_KEYBOARDS[id].screenKeys.keys.map((k) => k.key), ["left_soft", "center", "right_soft"]);
+  }
+  for (const id of ["ke800", "ke970"]) assert.equal(KBD_KEYBOARDS[id].screenKeys, undefined);
+});

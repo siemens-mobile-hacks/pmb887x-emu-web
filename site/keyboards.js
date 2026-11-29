@@ -2,7 +2,8 @@
 // arrangement (any number of rows/columns/keys + optional auxLeft/auxRight
 // columns for the phone's side keys), "keyboards" pair a board with the
 // letter variants (English/Russian/...) engraved on it, and applyKbdLayout()
-// renders both into #keypad/#aux-keys-left/#aux-keys-right. app.js imports
+// renders both into #keypad/#aux-keys-left/#aux-keys-right (and a keyboard's
+// screen tap zones into #lcd-soft). app.js imports
 // this module and hooks up input handling + the two dropdowns.
 
 // small line-art icons matching the engraved S75 key legends
@@ -477,12 +478,26 @@ const LG_UPPER = { before: ["hash"], after: ["hash", "hash", "hash"] };
 // they come: typed through the page, 6 stopped in Abc and 8 in ABC.
 const KE970_UPPER = { before: ["hash"], after: Array(7).fill("hash") };
 
+// A Siemens firmware's soft-key bar, which a tap on the bottom of the screen
+// presses: left label / centre icon / right label, drawn in the bottom
+// ~10-13% of the panel (a little taller here, to be easy to hit).
+const SIEMENS_SCREEN_KEYS = {
+  height: "14%", cols: "3fr 2fr 3fr",
+  keys: [
+    { key: "left_soft", title: "Left soft key" },
+    { key: "center", title: "Joystick press (OK)" },
+    { key: "right_soft", title: "Right soft key" },
+  ],
+};
+
 // a "keyboard" = a board + one variant per letter set engraved on it; a
 // variant carries the sub-labels (keyed by data-key) printed under the
 // digits. What typing presses is the keyboard's (TYPING_TAPS, typingTable()),
 // whatever variant is shown. Add a variant here — or a whole new keyboard, with its own board
 // when the phone's keys/arrangement differ — and the two dropdowns pick it
 // up automatically. The first variant of a keyboard is its default.
+// screenKeys, when a keyboard has them, are the tap zones laid over the
+// bottom of the screen during a run.
 export const KBD_KEYBOARDS = {
   siemens: {
     name: "Siemens Generic",
@@ -491,6 +506,7 @@ export const KBD_KEYBOARDS = {
     picker: SIEMENS_PICKER_X65,
     erase: SIEMENS_ERASE,
     upper: SIEMENS_UPPER,
+    screenKeys: SIEMENS_SCREEN_KEYS,
     variants: SIEMENS_VARIANTS,
   },
 
@@ -502,6 +518,7 @@ export const KBD_KEYBOARDS = {
     picker: SIEMENS_PICKER_X75,
     erase: "right_soft",
     upper: SIEMENS_UPPER,
+    screenKeys: SIEMENS_SCREEN_KEYS,
     variants: SIEMENS_VARIANTS,
   },
 
@@ -651,5 +668,18 @@ export function applyKbdLayout(keyboardId, variantId, onRender) {
     document.getElementById(elId)
       .replaceChildren(...(defs ?? []).map((def) => keyButton(def)));
   }
+  const zones = document.getElementById("lcd-soft");
+  const sk = kbd.screenKeys;
+  zones.style.height = sk?.height ?? "";
+  zones.style.gridTemplateColumns = sk?.cols ?? "";
+  zones.replaceChildren(...(sk?.keys ?? []).map((def) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.tabIndex = -1;
+    // not data-key: tools click the first [data-key=...], the keypad's
+    btn.dataset.soft = def.key;
+    btn.setAttribute("aria-label", def.title);
+    return btn;
+  }));
   onRender?.();
 }

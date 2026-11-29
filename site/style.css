@@ -47,6 +47,17 @@ body { margin: 0; color: var(--text); }
   box-shadow: 0 0 0 1px var(--border), 0 8px 30px rgba(0,0,0,.45);
   image-rendering: pixelated;
 }
+/* tap zones over the bottom of the screen; the keyboard's screenKeys
+   (keyboards.js) give their height and columns */
+.lcd-soft {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: grid;
+  touch-action: none; -webkit-tap-highlight-color: transparent;
+}
+.lcd-soft[hidden] { display: none; }
+.lcd-soft button {
+  all: unset; cursor: pointer; user-select: none; -webkit-user-select: none;
+}
+.lcd-soft button.pressed { background: rgba(255,255,255,.22); }
 /* ---------------- keypad ---------------- */
 /* The block is exactly --pad-h tall whatever board is in it, and the rows
    divide that height by how many key rows each one is worth: three for the

@@ -442,6 +442,7 @@ function firmwareReady() {
 // one place every part of the page that depends on the run state is told
 function render() {
   syncHud();
+  syncLcdSoft();
   window.__ui = {
     // "booting" lasts until the phone first draws on its LCD
     state: emuState === "running" && firstFrameV == null ? "booting" : emuState,
@@ -3229,34 +3230,35 @@ const KEY_SELECTOR =
 // press-and-hold wiring for every on-screen key; re-run after each keyboard
 // render since the buttons are rebuilt per layout
 function bindKeypad() {
-  for (const btn of document.querySelectorAll(KEY_SELECTOR)) {
-    const key = btn.dataset.key;
-    const press = (ev) => {
-      ev.preventDefault();
-      // a touch has no travel and no click to feel — give it one
-      if (ev.pointerType === "touch") navigator.vibrate?.(20);
-      btn.classList.add("pressed");
-      sendKey(key, true);
-    };
-    const release = () => {
-      // pointerleave fires on a button the pointer merely moved over — and
-      // on one that simply rendered under a stationary pointer, which is
-      // what a layout change after Start does.  Only a key we actually
-      // pressed has a release to send; otherwise the phone gets a key-up
-      // for a key that was never down.
-      if (!btn.classList.contains("pressed")) return;
-      btn.classList.remove("pressed");
-      sendKey(key, false);
-    };
-    btn.addEventListener("pointerdown", press);
-    btn.addEventListener("pointerup", release);
-    btn.addEventListener("pointerleave", release);
-    btn.addEventListener("pointercancel", release);
-    // a click no pointer made (detail 0): Enter or Space on a focused key, or
-    // an assistive technology's "activate"; a pointer's own click is ignored,
-    // its press and release went out above
-    btn.addEventListener("click", (ev) => { if (ev.detail === 0) tapKey(key); });
-  }
+  for (const btn of document.querySelectorAll(KEY_SELECTOR)) bindKey(btn, btn.dataset.key);
+}
+
+function bindKey(btn, key) {
+  const press = (ev) => {
+    ev.preventDefault();
+    // a touch has no travel and no click to feel — give it one
+    if (ev.pointerType === "touch") navigator.vibrate?.(20);
+    btn.classList.add("pressed");
+    sendKey(key, true);
+  };
+  const release = () => {
+    // pointerleave fires on a button the pointer merely moved over — and
+    // on one that simply rendered under a stationary pointer, which is
+    // what a layout change after Start does.  Only a key we actually
+    // pressed has a release to send; otherwise the phone gets a key-up
+    // for a key that was never down.
+    if (!btn.classList.contains("pressed")) return;
+    btn.classList.remove("pressed");
+    sendKey(key, false);
+  };
+  btn.addEventListener("pointerdown", press);
+  btn.addEventListener("pointerup", release);
+  btn.addEventListener("pointerleave", release);
+  btn.addEventListener("pointercancel", release);
+  // a click no pointer made (detail 0): Enter or Space on a focused key, or
+  // an assistive technology's "activate"; a pointer's own click is ignored,
+  // its press and release went out above
+  btn.addEventListener("click", (ev) => { if (ev.detail === 0) tapKey(key); });
 }
 
 // one press of a phone key, held as long as the phone takes a tap
@@ -3277,10 +3279,29 @@ function tapKey(key) {
 // Holding a key must not turn into a gesture on the page. These are
 // delegated on the containers, which keyboards.js only ever replaceChildren()
 // on, so a layout switch cannot leave a rebuilt key uncovered.
-for (const id of ["keypad", "aux-keys-left", "aux-keys-right"]) {
+for (const id of ["keypad", "aux-keys-left", "aux-keys-right", "lcd-soft"]) {
   const box = $(id);
   for (const type of ["contextmenu", "selectstart", "dragstart"]) {
     box.addEventListener(type, (e) => { if (e.target.closest("button")) e.preventDefault(); });
+  }
+}
+
+// The screen's tap zones, which the keyboard on screen has or not (a Siemens
+// one's soft-key bar): during a live run only. A zone held when they go lets
+// its key go too.
+function syncLcdSoft() {
+  const box = $("lcd-soft");
+  const show = box.childElementCount > 0 && !exitReport
+    && (emuState === "booting" || emuState === "running" || emuState === "paused");
+  if (box.hidden === !show) return;
+  box.hidden = !show;
+  if (!show) releaseLcdSoft();
+}
+
+function releaseLcdSoft() {
+  for (const btn of $("lcd-soft").querySelectorAll(".pressed")) {
+    btn.classList.remove("pressed");
+    sendKey(btn.dataset.soft, false);
   }
 }
 
@@ -3300,6 +3321,7 @@ function renderKeyHints() {
 // both halves of a keypad re-render (keyboards.js rebuilds the buttons)
 function renderKeypad() {
   bindKeypad();
+  for (const btn of $("lcd-soft").children) bindKey(btn, btn.dataset.soft);
   renderKeyHints();
 }
 
@@ -3348,6 +3370,7 @@ let wantedVariant = "en";
 function selectKeyboard(wanted = wantedVariant) {
   wantedVariant = wanted;
   variantId = pickVariant(kbdId, wanted);
+  releaseLcdSoft();   // the rebuild takes a held zone away before its release
   applyKbdLayout(kbdId, variantId, renderKeypad);
   // Russian as well as English, whatever the keys show
   typing = typingTable(kbdId);
