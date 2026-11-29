@@ -59,8 +59,9 @@ The following are **porting necessities, not fast paths**, and are not itemized:
   the CFI flash writeback (`cfi_flash_writeback_timer` in
   `hw/block/cfi-flash/cfi-flash.c`; timer dispatch is not on the Asyncify
   onlylist).
-- **Browser UI and audio:** `ui/wasm.c`, `audio/wasmaudio.c`, the exported
-  counters (`wasm_vcpu_idle_count`, `wasm_guest_insns`, `w64_acct_*`),
+- **Browser UI and audio:** `ui/page.c`, `ui/page-wasm.c`, `ui/page-fork.c`,
+  `audio/wasmaudio.c`, the exported counters (`wasm_vcpu_idle_count`,
+  `wasm_guest_insns`, `w64_acct_*`),
   `configs/meson/asyncify-only.txt`, and the meson/configure glue.
 - **Verification and timing options:** the lockstep fold (`W64_LOCKSTEP*`),
   `vcpu-timers-bank` and `vcpu-timers-idle-lead`. Both options change timing
@@ -230,7 +231,7 @@ vcpu-timers.
 | T3 | `cpu-timers.c` `cpu_clock_owner_idle` (`cpu_clock_owner_idle_raw`) | Re-reads the host clock in owner idle only when the thread would sleep | Bobby 0.928 → 0.817 cores (afe23d9974) | Delete the cache | all |
 | T4 | `cpu-timers.c` `cpu_clock_owner_shorten_budget_at` | A newly armed timer shortens the budget without a host read | `timer_mod_ns` 1.03 → 0.32 s per 20 s (11699de202) | Return to the host-reading path | all |
 | T5 | `include/qemu/timer.h` `QEMU_TIMER_ATTR_LAZY`; `qemu-timer.c` `timer_first_eager`, `timer_others_expire_time_ns` | Timers that neither cap the clock nor end the budget | Mechanism of D1 (0c3c3c8c9b) | Only with D1 | all |
-| T6 | `ui/wasm.c` `wasm_refresh_vcpu`, `wasm_refresh_timer`, `wasm_vcpu_dcl_ops` (marked) | The display refresh as a timer of the virtual clock, on the vCPU thread, in place of the console's realtime timer on the main loop: the vCPU no longer waits out every refresh behind the BQL, and the refresh follows guest time | Pixel 8 Pro: vCPU BQL wait 3.29 → 0.27 %, towerblox +5 to +24 % in the throttled state; desktop free-run +0.6 to +3.0 % (91ad8b0c21) | Delete the timer and `wasm_vcpu_dcl_ops`; `wasm_dcl_ops` serves alone | wasm (the file is the port's) |
+| T6 | `ui/page-wasm.c` `wasm_refresh_vcpu`, `wasm_refresh_timer`, `wasm_vcpu_dcl_ops` (marked) | The display refresh as a timer of the virtual clock, on the vCPU thread, in place of the console's realtime timer on the main loop: the vCPU no longer waits out every refresh behind the BQL, and the refresh follows guest time | Pixel 8 Pro: vCPU BQL wait 3.29 → 0.27 %, towerblox +5 to +24 % in the throttled state; desktop free-run +0.6 to +3.0 % (91ad8b0c21) | Delete the timer and `wasm_vcpu_dcl_ops`; `wasm_dcl_ops` serves alone | wasm (the file is the port's) |
 | B1 | `meson.build`: upstream's `hardening_flags` list is untouched; on emscripten `-ftrivial-auto-var-init=uninitialized` follows it (the last one wins; objects byte-identical) | Avoids zeroing every uninitialized local | Video 4.19 % ± 2.88, J2ME 1.45 % ± 1.18 (0a3e5f2ce3) | Drop the `if host_os == 'emscripten'` block | wasm (meson condition) |
 
 ## Dependencies between entries

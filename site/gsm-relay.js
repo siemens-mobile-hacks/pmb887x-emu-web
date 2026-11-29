@@ -2,7 +2,7 @@
 // calls and USSD between the phones of every page (and real phones) on one
 // relay server. qemu's cell (hw/gsm/gsm-relay.c)
 // talks the relay's byte protocol over a chardev that is the page
-// (ui/wasm.c: "-chardev wasm-gsm", read with _wasm_gsmrelay_take, written
+// (ui/page-fork.c: "-chardev wasm-gsm", read with _wasm_gsmrelay_take, written
 // with _wasm_gsmrelay_put, the link's state given with _wasm_gsmrelay_open),
 // and this carries the bytes over a WebSocket to serve.mjs's /gsmrelay,
 // which pipes them to the relay's TCP port.
@@ -20,7 +20,7 @@
 const BACKOFF_MIN = 1000;
 const BACKOFF_MAX = 30000;
 const HELD_MS = 60000;
-const RELAY_BUF = 4096;   // RELAY_BUF_SIZE in qemu/ui/wasm.c
+const RELAY_BUF = 4096;   // RELAY_BUF_SIZE in qemu/ui/page-wasm.c
 // relay bytes the cell has not taken: more means the emulator stalled, and the
 // link is closed (and redialled) rather than handing the cell speech that old
 const PENDING_MAX = 256 * 1024;

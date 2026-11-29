@@ -1,6 +1,6 @@
 // The phone's Internet in the browser (doc/gsm-network.md). qemu's built-in
 // GSM cell hands the phone's IP side to the page as Ethernet frames
-// (ui/wasm.c: a port on the cell's hub, read with _wasm_net_take, written
+// (ui/page-wasm.c: a port on the cell's hub, read with _wasm_net_take, written
 // with _wasm_net_put), and this relays them over a WebSocket to the GPRS
 // gateway at /gprs (bts-emulator's gprs-gw), where a slirp of its own is the
 // phone's network: the phone is 10.0.2.15, its gateway 10.0.2.2, its DNS
@@ -34,7 +34,7 @@ const REFUSED_FINAL = new Set([4003, 4004, 4009]);
 // indicator from them, a few times a second at most
 const TRAFFIC_MS = 250;
 
-// the size of qemu's staging buffer (NET_FRAME_MAX in qemu/ui/wasm.c):
+// the size of qemu's staging buffer (NET_FRAME_MAX in qemu/ui/page-wasm.c):
 // _wasm_net_put checks the length only after the copy into it
 const NET_FRAME_MAX = 1600;
 

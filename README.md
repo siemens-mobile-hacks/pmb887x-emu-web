@@ -333,8 +333,10 @@ still points one run at another binary.
 
 ## The wasm UI backend
 
-`ui/wasm.c` (compiled only for `host_os == 'emscripten'`, plus small
-qapi/meson wiring) is:
+`ui/page.c` is the display core the page drives, and `ui/page-wasm.c`
+(compiled only for `host_os == 'emscripten'`, plus small qapi/meson
+wiring) is its wasm transport; this fork's features (card, relay, mic, the
+cell's state) are reached through `ui/page-fork.c`. Together they are:
 
 - a `DisplayChangeListener` that blits the console surface into an
   XRGB8888 staging buffer exported to JS (dirty-flag guarded),

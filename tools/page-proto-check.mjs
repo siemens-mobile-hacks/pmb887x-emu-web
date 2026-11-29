@@ -1,0 +1,557 @@
+#!/usr/bin/env node
+// The qemu side of doc/page-protocol.md, checked on a native build.
+//
+// Boots an S75 on a natively built qemu-system-arm with `-display page`
+// (the fullflash read-only), drives it the way the desktop bridge does, and
+// prints a PASS/FAIL table.  Exit 0 iff every check passed.
+//
+//   node tools/page-proto-check.mjs [--qemu PATH] [--flash PATH]
+//       [--board siemens-s75] [--exit-flash PATH] [--exit-board siemens-s65]
+//       [--caps 0x37f] [--secs 90] [--mute] [--verbose]
+//
+//   --qemu     the binary (default build/qemu-native-build/qemu-system-arm)
+//   --exit-flash, --exit-board
+//              an image that crashes with a Firmware EXIT dump on its serial
+//              port (default the broken S66 of tools/exitcheck.mjs): the S75
+//              prints nothing there on a healthy boot
+//   --caps     the HELLO caps expected (default: everything but HALTS, which
+//              only the wasm build counts)
+//   --secs     the deadline for each wait on the guest
+//   --mute     also boot twice with -audio wav and check MUTE: the power-on
+//              jingle silent when muted, as many frames, and sound otherwise
+//
+// The checks: HELLO comes first with the caps; a `-machine none` probe gets
+// the same HELLO and ends when the socket closes; FB frames arrive, the
+// first covers the console, never more than the credits allow, and the
+// screen leaves black; STATUS records parse and the guest clock advances; a
+// KEY sequence spaced in guest time reaches key_seq_done with the spacing
+// kept; ACCESSORY changes the connector's
+// profile (cmd_seq_done, and the QOM property over QMP); CHAN_OPEN on the
+// relay brings the cell's keepalive on CHAN 1; REC brings REC_AUDIO; QUIT
+// exits 0; closing the socket ends a booted qemu too; the crashing image's
+// EXIT dump arrives on CHAN 0.
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const { values: opt } = parseArgs({
+  options: {
+    qemu: { type: "string", default: path.join(ROOT, "build/qemu-native-build/qemu-system-arm") },
+    flash: { type: "string", default: path.join(ROOT, "fullflashes/s75_working20060710172101.bin") },
+    board: { type: "string", default: "siemens-s75" },
+    "exit-flash": { type: "string", default: path.join(ROOT, "fullflashes/BROKEN)S66_no_recalc.bin") },
+    "exit-board": { type: "string", default: "siemens-s65" },
+    caps: { type: "string", default: "0x37f" },
+    secs: { type: "string", default: "90" },
+    mute: { type: "boolean", default: false },
+    verbose: { type: "boolean", default: false },
+  },
+});
+const DEADLINE_MS = Number(opt.secs) * 1000;
+const WANT_CAPS = Number(opt.caps);
+const BOARDS = process.env.PMB887X_BSP_DIR
+  ? path.join(process.env.PMB887X_BSP_DIR, "lib/data/board")
+  : path.join(ROOT, "bsp/lib/data/board");
+
+const T = { HELLO: 0x01, FB: 0x02, STATUS: 0x03, CHAN: 0x04, REC_AUDIO: 0x05,
+  KEY: 0x81, FB_CREDIT: 0x82, QUIT: 0x83, ACCESSORY: 0x84, CARD: 0x85, MIC: 0x86,
+  MUTE: 0x87, CHAN_IN: 0x88, CHAN_OPEN: 0x89, REC: 0x8a };
+const CAP_NAMES = ["KEYS_TIMED", "ACCESSORY", "CARD", "MIC", "RELAY", "GSM_STATE",
+  "BANKED", "HALTS", "MUTE", "REC_AUDIO"];
+const capsText = (c) => CAP_NAMES.filter((_, i) => c & (1 << i)).join("|") || "-";
+const KEY_DOWN = 108; // linux KEY_DOWN: the S75's NAV_DOWN
+
+const results = [];
+function check(name, ok, detail = "") {
+  results.push({ name, ok: !!ok, detail });
+  if (opt.verbose) console.error(`${ok ? "PASS" : "FAIL"} ${name} ${detail}`);
+  return !!ok;
+}
+const log = (...a) => opt.verbose && console.error(...a);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---- the stream -----------------------------------------------------------
+
+class Link {
+  constructor(sock) {
+    this.sock = sock;
+    this.chunks = [];
+    this.have = 0;
+    this.msgs = 0;
+    this.first = null;
+    this.handlers = new Map();
+    this.closed = false;
+    this.waiters = new Set();
+    sock.on("data", (d) => this.onData(d));
+    sock.on("close", () => { this.closed = true; this.wake(); });
+    sock.on("error", () => {});
+  }
+  onData(d) {
+    this.chunks.push(d);
+    this.have += d.length;
+    let buf = this.chunks.length === 1 ? this.chunks[0] : Buffer.concat(this.chunks);
+    let off = 0;
+    while (buf.length - off >= 4) {
+      const len = buf.readUInt32LE(off);
+      if (buf.length - off - 4 < len) break;
+      const type = buf[off + 4];
+      const payload = Buffer.from(buf.subarray(off + 5, off + 4 + len));
+      off += 4 + len;
+      this.msgs++;
+      if (this.first === null) this.first = type;
+      this.handlers.get(type)?.(payload);
+    }
+    buf = buf.subarray(off);
+    this.chunks = buf.length ? [buf] : [];
+    this.have = buf.length;
+    this.wake();
+  }
+  on(type, fn) { this.handlers.set(type, fn); }
+  send(type, payload = Buffer.alloc(0)) {
+    const b = Buffer.alloc(5 + payload.length);
+    b.writeUInt32LE(payload.length + 1, 0);
+    b[4] = type;
+    payload.copy(b, 5);
+    this.sock.write(b);
+  }
+  wake() { for (const w of this.waiters) w(); }
+  // resolves true once pred() holds, false at the deadline or a close
+  async until(pred, ms = DEADLINE_MS) {
+    const end = Date.now() + ms;
+    while (!pred()) {
+      if (this.closed || Date.now() >= end) return pred();
+      await new Promise((r) => {
+        const t = setTimeout(done, Math.min(200, end - Date.now()));
+        function done() { clearTimeout(t); link.waiters.delete(done); r(); }
+        const link = this;
+        this.waiters.add(done);
+      });
+    }
+    return true;
+  }
+}
+
+const u32 = (v) => { const b = Buffer.alloc(4); b.writeUInt32LE(v >>> 0); return b; };
+function keyMsg(seq, lnx, down, afterUs) {
+  const b = Buffer.alloc(16);
+  b.writeUInt32LE(seq, 0);
+  b.writeUInt32LE(lnx, 4);
+  b[8] = down ? 1 : 0;
+  b.writeInt32LE(afterUs, 12);
+  return b;
+}
+
+function parseStatus(p) {
+  return {
+    vclock: p.readBigInt64LE(0), fbUpdates: p.readBigUInt64LE(8), halts: p.readBigUInt64LE(16),
+    keyLastAt: p.readBigInt64LE(24), keySeqDone: p.readUInt32LE(32), cmdSeqDone: p.readUInt32LE(36),
+    cardState: p.readInt32LE(40), cardWrites: p.readInt32LE(44), cardDone: p.readInt32LE(48),
+    cardUnmount: p.readInt32LE(52), gsmState: p.readInt32LE(56), banked: p[60],
+  };
+}
+
+// ---- running qemu -----------------------------------------------------------
+
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "page-proto-"));
+const children = new Set();
+process.on("exit", () => {
+  for (const c of children) try { c.kill("SIGKILL"); } catch {}
+  fs.rmSync(TMP, { recursive: true, force: true });
+});
+
+// OTP words from IMEI/ESN, as scripts/run-native.sh derives them
+function otpEnv() {
+  const esn = "12345678", imei = "490154203237518", key = [0x32, 0xe5, 0xf7, 0x03];
+  let otp0 = "";
+  for (let i = 0; i < 4; i++) {
+    const byte = parseInt(esn.substr((3 - i) * 2, 2), 16) ^ key[i];
+    otp0 += byte.toString(16).toUpperCase().padStart(2, "0");
+  }
+  otp0 += "00000000";
+  let otp1 = "";
+  for (let i = 0; i < 14; i += 2) otp1 += imei[i + 1] + imei[i];
+  otp1 += "FF";
+  return { PMB887X_FLASH0_OTP0: otp0, PMB887X_FLASH0_OTP1: otp1 };
+}
+
+let sockN = 0;
+// Listens on a fresh Unix socket, starts qemu with `-display page` on it and
+// resolves with the accepted link and the child.
+async function startQemu(args, env = {}) {
+  const sockPath = path.join(TMP, `pg${sockN++}.sock`);
+  const server = net.createServer();
+  await new Promise((r) => server.listen(sockPath, r));
+  const accepted = new Promise((r) => server.once("connection", r));
+  const child = spawn(opt.qemu, [
+    "-display", "page,chardev=pg",
+    "-chardev", `socket,id=pg,path=${sockPath}`,
+    ...args,
+  ], { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  children.add(child);
+  let stderr = "";
+  child.stdout.on("data", (d) => { stderr += d; });
+  child.stderr.on("data", (d) => { stderr += d; log(String(d).trimEnd()); });
+  const exited = new Promise((r) => child.on("exit", (code, sig) => {
+    children.delete(child);
+    r({ code, sig });
+  }));
+  const sock = await Promise.race([accepted, exited.then(() => null),
+    sleep(20000).then(() => null)]);
+  server.close();
+  if (!sock) {
+    child.kill("SIGKILL");
+    throw new Error(`qemu did not connect: ${stderr.slice(-2000)}`);
+  }
+  return { link: new Link(sock), child, exited, stderr: () => stderr };
+}
+
+async function waitExit(q, ms) {
+  return Promise.race([q.exited, sleep(ms).then(() => null)]);
+}
+
+// the boot of scripts/run-native.sh (vcpu-timers clock, SIM, ONLINE), with
+// the serial and the GSM cell's relay on the page's chardevs
+function bootArgs(extra = [], board = opt.board, flash = opt.flash) {
+  const config = path.join(BOARDS, `${board}.toml`);
+  if (!fs.existsSync(config)) throw new Error(`no board config ${config}`);
+  if (!fs.existsSync(flash)) throw new Error(`no fullflash ${flash}`);
+  return {
+    env: { PMB887X_BOARD: config, PMB887X_STARTUP: "ONLINE", ...otpEnv() },
+    args: [
+      "-machine", "pmb887x,gsm-network=gsm0",
+      "-accel", "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
+      // never writable: the firmware would rewrite the shared image's FFS
+      "-drive", `if=pflash,format=raw,file=${flash},readonly=on`,
+      "-chardev", "page-serial,id=ser", "-serial", "chardev:ser",
+      "-chardev", "page-relay,id=gsmrelay", "-object", "gsm-bts,id=gsm0,relay=gsmrelay",
+      "-device", "gsm-sim,operator=00101",
+      "-monitor", "none",
+      ...extra,
+    ],
+  };
+}
+
+// ---- QMP, for the accessory's QOM property ---------------------------------
+
+async function qmpOpen(sockPath) {
+  for (let i = 0; i < 50 && !fs.existsSync(sockPath); i++) await sleep(100);
+  const sock = net.connect(sockPath);
+  let buf = "";
+  const pending = [];
+  sock.on("data", (d) => {
+    buf += d;
+    let nl;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, nl);
+      buf = buf.slice(nl + 1);
+      if (!line.trim()) continue;
+      const msg = JSON.parse(line);
+      if ("return" in msg || "error" in msg) pending.shift()?.(msg);
+    }
+  });
+  await new Promise((r, j) => { sock.once("connect", r); sock.once("error", j); });
+  const cmd = (execute, args) => new Promise((r) => {
+    pending.push(r);
+    sock.write(JSON.stringify(args ? { execute, arguments: args } : { execute }) + "\n");
+  });
+  await sleep(100);
+  await cmd("qmp_capabilities");
+  return { cmd, close: () => sock.destroy() };
+}
+
+async function qomFind(qmp, type, root = "/machine", depth = 4) {
+  const r = await qmp.cmd("qom-list", { path: root });
+  if (!r.return) return null;
+  for (const p of r.return) {
+    if (p.type === `child<${type}>`) return `${root}/${p.name}`;
+  }
+  if (depth > 0) {
+    for (const p of r.return) {
+      if (p.type.startsWith("child<")) {
+        const f = await qomFind(qmp, type, `${root}/${p.name}`, depth - 1);
+        if (f) return f;
+      }
+    }
+  }
+  return null;
+}
+
+// ---- the checks ---------------------------------------------------------------
+
+async function main() {
+  // 1. -machine none: HELLO, then the socket closes and qemu ends
+  {
+    const sockPath = path.join(TMP, "probe.sock");
+    const server = net.createServer();
+    await new Promise((r) => server.listen(sockPath, r));
+    const accepted = new Promise((r) => server.once("connection", r));
+    const t0 = Date.now();
+    const child = spawn(opt.qemu, ["-machine", "none", "-monitor", "none",
+      "-display", "page,chardev=pg", "-chardev", `socket,id=pg,path=${sockPath}`],
+      { stdio: ["ignore", "ignore", "pipe"] });
+    children.add(child);
+    let err = "";
+    child.stderr.on("data", (d) => { err += d; });
+    const exited = new Promise((r) => child.on("exit", (code) => { children.delete(child); r(code); }));
+    const sock = await Promise.race([accepted, sleep(10000).then(() => null)]);
+    server.close();
+    let hello = null;
+    if (sock) {
+      const link = new Link(sock);
+      link.on(T.HELLO, (p) => { hello = p; });
+      await link.until(() => link.first !== null, 10000);
+      check("probe: HELLO first (-machine none)", link.first === T.HELLO && hello && hello.length === 8,
+        `first=${link.first} len=${hello?.length}`);
+      const caps = hello ? hello.readUInt32LE(4) : -1;
+      check("probe: version 1, caps", hello && hello.readUInt16LE(0) === 1 && caps === WANT_CAPS,
+        `caps=0x${caps.toString(16)} ${capsText(caps)}`);
+      sock.destroy();
+    } else {
+      check("probe: HELLO first (-machine none)", false, `no connection: ${err.slice(-300)}`);
+    }
+    const code = await Promise.race([exited, sleep(10000).then(() => "timeout")]);
+    check("probe: closing the socket ends qemu, exit 0", code === 0, `exit=${code} after ${Date.now() - t0} ms`);
+  }
+
+  // 2. the S75
+  const qmpPath = path.join(TMP, "qmp.sock");
+  const { env, args } = bootArgs(["-audio", "none", "-qmp", `unix:${qmpPath},server=on,wait=off`]);
+  const t0 = Date.now();
+  const q = await startQemu(args, env);
+  const L = q.link;
+  const st = { hello: null, fbs: 0, granted: 0, overdraw: 0, firstFb: null, W: 0, H: 0,
+    px: null, nonBlack: false, nonBlackAt: 0, status: [], last: null, serial: 0,
+    relay: 0, rec: [], recBytes: 0, recEnergy: 0, badFb: 0, autoCredit: false };
+  L.on(T.HELLO, (p) => {
+    st.hello = p;
+    // the power-on jingle (guest 4-6 s) is the sound a REC can catch
+    if (p.readUInt32LE(4) & 0x200) L.send(T.REC, Buffer.from([1]));
+  });
+  L.on(T.FB, (p) => {
+    st.fbs++;
+    if (st.fbs > 2 + st.granted) st.overdraw++;
+    const W = p.readUInt16LE(0), H = p.readUInt16LE(2), x = p.readUInt16LE(4), y = p.readUInt16LE(6);
+    const w = p.readUInt16LE(8), h = p.readUInt16LE(10);
+    if (p.length !== 12 + w * h * 4 || x + w > W || y + h > H) { st.badFb++; return; }
+    if (!st.firstFb) st.firstFb = { W, H, x, y, w, h };
+    if (W !== st.W || H !== st.H) { st.W = W; st.H = H; st.px = new Uint32Array(W * H); }
+    for (let r = 0; r < h; r++) {
+      for (let c = 0; c < w; c++) {
+        const v = p.readUInt32LE(12 + (r * w + c) * 4);
+        st.px[(y + r) * W + x + c] = v;
+      }
+    }
+    if (!st.nonBlack && st.px.some((v) => (v & 0xffffff) !== 0)) {
+      st.nonBlack = true;
+      st.nonBlackAt = Date.now() - t0;
+    }
+    if (st.autoCredit) { st.granted++; L.send(T.FB_CREDIT, u32(1)); }
+  });
+  L.on(T.STATUS, (p) => {
+    if (p.length !== 64) { st.badStatus = (st.badStatus || 0) + 1; return; }
+    st.last = parseStatus(p);
+    st.last.at = Date.now();
+    st.status.push(st.last);
+  });
+  L.on(T.CHAN, (p) => {
+    if (p[0] === 0) st.serial += p.length - 1;
+    else if (p[0] === 1) st.relay += p.length - 1;
+  });
+  L.on(T.REC_AUDIO, (p) => {
+    st.rec.push({ freq: p.readUInt32LE(0), ch: p.readUInt16LE(4) });
+    st.recBytes += p.length - 8;
+    for (let o = 8; o + 2 <= p.length; o += 2) {
+      const v = p.readInt16LE(o);
+      st.recEnergy += v * v;
+    }
+  });
+
+  await L.until(() => L.first !== null, 20000);
+  const caps = st.hello ? st.hello.readUInt32LE(4) : -1;
+  check("HELLO first", L.first === T.HELLO && st.hello?.length === 8 && st.hello.readUInt16LE(0) === 1,
+    `first=0x${(L.first ?? 0).toString(16)}`);
+  check("HELLO caps", caps === WANT_CAPS, `0x${caps.toString(16)} ${capsText(caps)} (want 0x${WANT_CAPS.toString(16)})`);
+
+  // credits: two frames, then nothing until one comes back
+  await L.until(() => st.fbs >= 2, DEADLINE_MS);
+  await sleep(1500);
+  const heldFbs = st.fbs;
+  check("FB: first covers the console", st.firstFb && st.firstFb.x === 0 && st.firstFb.y === 0 &&
+    st.firstFb.w === st.firstFb.W && st.firstFb.h === st.firstFb.H,
+    st.firstFb ? `${st.firstFb.W}x${st.firstFb.H} rect ${st.firstFb.x},${st.firstFb.y} ${st.firstFb.w}x${st.firstFb.h}` : "no FB");
+  check("FB: at most 2 without FB_CREDIT", heldFbs >= 1 && heldFbs <= 2, `${heldFbs} frames held at 2 credits`);
+  st.autoCredit = true;
+  st.granted += 2;
+  L.send(T.FB_CREDIT, u32(2));
+
+  await L.until(() => st.nonBlack, DEADLINE_MS);
+  check("FB: screen leaves black", st.nonBlack, st.nonBlack ? `after ${(st.nonBlackAt / 1000).toFixed(1)} s` : "still black");
+
+  // STATUS
+  const s0 = st.last;
+  await sleep(1000);
+  const s1 = st.last;
+  check("STATUS: 64-byte records, vclock advances", s0 && s1 && !st.badStatus && s1.vclock > s0.vclock,
+    s1 ? `${st.status.length} records, vclock ${(Number(s1.vclock) / 1e9).toFixed(2)} s, fb_updates ${s1.fbUpdates}` : "none");
+  check("STATUS: cell and card fields", s1 && s1.gsmState >= 0 && s1.cardState >= 0 && s1.halts === 0n,
+    s1 ? `gsm_state=${s1.gsmState} card_state=${s1.cardState} banked=${s1.banked} halts=${s1.halts}` : "");
+
+  // let the boot settle into the idle screen before typing
+  const settleTo = Number(s1?.vclock ?? 0n) + 8e9;
+  await L.until(() => st.last && Number(st.last.vclock) >= settleTo, DEADLINE_MS);
+
+  // an unknown type is skipped by its length
+  L.send(0x9f, Buffer.from("not a message qemu knows"));
+
+  // timed keys: three taps, every edge 100 ms of guest time after the one before
+  const SPACING_US = 100000, EDGES = 6;
+  const kBefore = st.last;
+  const fbBefore = st.last.fbUpdates;
+  for (let i = 1; i <= EDGES; i++) {
+    L.send(T.KEY, keyMsg(i, KEY_DOWN, i % 2 === 1, i === 1 ? -1 : SPACING_US));
+  }
+  await L.until(() => st.last.keySeqDone === EDGES, DEADLINE_MS);
+  const kEnd = st.last;
+  const firstRec = st.status.find((s) => s.keySeqDone >= 1 && s.keySeqDone < EDGES && s.keyLastAt !== kBefore.keyLastAt);
+  check("KEY: key_seq_done reaches the last seq", kEnd.keySeqDone === EDGES, `key_seq_done=${kEnd.keySeqDone}`);
+  if (firstRec) {
+    // the record with the first hand-over seen: the edges after it keep 100 ms each
+    const span = Number(kEnd.keyLastAt - firstRec.keyLastAt) / 1e6;
+    const want = (EDGES - firstRec.keySeqDone) * SPACING_US / 1000;
+    check("KEY: guest spacing kept", span >= want - 0.001,
+      `last hand-over ${span.toFixed(1)} ms after seq ${firstRec.keySeqDone}'s (>= ${want} ms)`);
+  } else {
+    const span = Number(kEnd.keyLastAt - kBefore.keyLastAt) / 1e6;
+    check("KEY: guest spacing kept", false, `no intermediate STATUS; key_last_at moved ${span.toFixed(1)} ms`);
+  }
+  await sleep(1500);
+  log(`fb_updates ${fbBefore} -> ${st.last.fbUpdates} after the keys`);
+
+  // the accessory: cmd_seq_done, and the connector's property
+  const qmp = await qmpOpen(qmpPath).catch((e) => null);
+  const conn = qmp ? await qomFind(qmp, "accessory-connector") : null;
+  const before = conn ? (await qmp.cmd("qom-get", { path: conn, property: "accessory" })).return : null;
+  const profile = before === "headset-stereo" ? "data-cable" : "headset-stereo";
+  L.send(T.ACCESSORY, Buffer.concat([u32(1), Buffer.from(profile)]));
+  await L.until(() => st.last.cmdSeqDone === 1, 5000);
+  const cmdDone = st.last.cmdSeqDone;
+  await sleep(300);
+  const after = conn ? (await qmp.cmd("qom-get", { path: conn, property: "accessory" })).return : null;
+  check("ACCESSORY: cmd_seq_done, profile plugged", cmdDone === 1 && after === profile,
+    `cmd_seq_done=${cmdDone}, ${conn ?? "no connector"}: ${before} -> ${after}`);
+  qmp?.close();
+
+  // the relay link: open, the cell's keepalive comes as CHAN 1, close
+  L.send(T.CHAN_OPEN, Buffer.from([1, 1]));
+  await L.until(() => st.relay > 0, 10000);
+  check("CHAN 1: relay opened by CHAN_OPEN", st.relay > 0, `${st.relay} bytes`);
+  L.send(T.CHAN_OPEN, Buffer.from([1, 0]));
+
+  // REC: on since HELLO, so the jingle came as REC_AUDIO; nothing once off
+  if (WANT_CAPS & 0x200) {
+    L.send(T.REC, Buffer.from([0]));
+    await sleep(300);
+    const n = st.recBytes;
+    await sleep(1000);
+    const f = st.rec[0];
+    const rms = n ? Math.sqrt(st.recEnergy / (n / 2)) : 0;
+    check("REC_AUDIO: the mixed output between REC on and off",
+      n > 0 && rms > 0 && st.recBytes === n && f && f.freq > 0 && f.ch >= 1,
+      f ? `${n} bytes (${(n / (f.freq * f.ch * 2)).toFixed(2)} s at ${f.freq} Hz x${f.ch}), rms ${rms.toFixed(0)}, ` +
+        `${st.rec.length} messages, ${st.recBytes - n} after off` : "none");
+  }
+
+  check("FB: never more than the credits", st.overdraw === 0 && st.badFb === 0,
+    `${st.fbs} frames, ${st.granted} credits returned, ${st.overdraw} over, ${st.badFb} malformed`);
+
+  // QUIT
+  L.send(T.QUIT);
+  const ex = await waitExit(q, 15000);
+  check("QUIT: exit 0", ex && ex.code === 0, ex ? `exit=${ex.code} sig=${ex.sig}` : "still running");
+  if (!ex) q.child.kill("SIGKILL");
+
+  // 3. a booted qemu whose host goes away
+  {
+    const b = bootArgs(["-audio", "none"]);
+    const q2 = await startQemu(b.args, b.env);
+    let fbs = 0;
+    q2.link.on(T.FB, () => { fbs++; });
+    await q2.link.until(() => fbs >= 1, DEADLINE_MS);
+    q2.link.sock.destroy();
+    const ex2 = await waitExit(q2, 15000);
+    check("closing the socket ends a booted qemu, exit 0", fbs >= 1 && ex2 && ex2.code === 0,
+      ex2 ? `exit=${ex2.code} sig=${ex2.sig}` : "still running");
+    if (!ex2) q2.child.kill("SIGKILL");
+  }
+
+  // 4. a Firmware EXIT: the dump comes out of the serial port as CHAN 0
+  {
+    const b = bootArgs(["-audio", "none"], opt["exit-board"], opt["exit-flash"]);
+    const q3 = await startQemu(b.args, b.env);
+    let serial = Buffer.alloc(0), fbs = 0;
+    q3.link.on(T.CHAN, (p) => { if (p[0] === 0) serial = Buffer.concat([serial, p.subarray(1)]); });
+    q3.link.on(T.FB, () => { fbs++; q3.link.send(T.FB_CREDIT, u32(1)); });
+    await q3.link.until(() => serial.includes("EXIT"), DEADLINE_MS);
+    const text = serial.toString("latin1").replace(/[^\x20-\x7e]+/g, " ").trim();
+    check("CHAN 0: serial (Firmware EXIT dump)", serial.includes("EXIT"),
+      `${serial.length} bytes from ${path.basename(opt["exit-flash"])}: ${text.slice(0, 40)}`);
+    q3.link.send(T.QUIT);
+    if (!(await waitExit(q3, 15000))) q3.child.kill("SIGKILL");
+  }
+
+  if (opt.mute) await muteCheck();
+}
+
+// MUTE: the power-on jingle (guest 4-6 s) through the wav backend, once
+// as it is and once muted from HELLO on.  Muted, the backend must take as
+// many frames (the rate is kept) and all of them silent.
+async function wavBoot(mute) {
+  const wav = path.join(TMP, `out-${mute ? "muted" : "loud"}.wav`);
+  const b = bootArgs(["-audio", `driver=wav,path=${wav}`]);
+  const q = await startQemu(b.args, b.env);
+  const L = q.link;
+  let last = null;
+  L.on(T.HELLO, () => { if (mute) L.send(T.MUTE, Buffer.from([1])); });
+  L.on(T.STATUS, (p) => { last = parseStatus(p); });
+  L.on(T.FB, () => L.send(T.FB_CREDIT, u32(1)));
+  await L.until(() => last && last.vclock > 12e9, DEADLINE_MS);
+  L.send(T.QUIT);
+  if (!(await waitExit(q, 15000))) q.child.kill("SIGKILL");
+  const data = fs.readFileSync(wav);
+  let e = 0, n = 0;
+  for (let o = 44; o + 2 <= data.length; o += 2) {
+    const v = data.readInt16LE(o);
+    e += v * v;
+    n++;
+  }
+  return { bytes: data.length - 44, rms: n ? Math.sqrt(e / n) : 0 };
+}
+
+async function muteCheck() {
+  const loud = await wavBoot(false);
+  const muted = await wavBoot(true);
+  check("MUTE: silence while muted, sound otherwise",
+    loud.rms > 50 && muted.rms === 0 && muted.bytes > 0 &&
+      Math.abs(muted.bytes - loud.bytes) <= loud.bytes / 10,
+    `jingle ${loud.bytes} B rms ${loud.rms.toFixed(0)}; muted ${muted.bytes} B rms ${muted.rms.toFixed(0)}`);
+}
+
+let failed = false;
+try {
+  await main();
+} catch (e) {
+  check("run", false, e.stack.split("\n").slice(0, 3).join(" / "));
+}
+const w = Math.max(...results.map((r) => r.name.length));
+console.log(`page protocol, ${path.relative(ROOT, opt.qemu)}`);
+for (const r of results) {
+  console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.name.padEnd(w)}  ${r.detail}`);
+  if (!r.ok) failed = true;
+}
+console.log(failed ? "FAIL" : `PASS (${results.length} checks)`);
+process.exit(failed ? 1 : 0);

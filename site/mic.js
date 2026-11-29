@@ -3,13 +3,13 @@
 // or localhost), captures it in an AudioContext at the device's own rate
 // (Firefox will not connect a stream to a context of another rate), averages
 // it down to the mic ADC's 8 kHz, and hands 16-bit samples to qemu
-// (ui/wasm.c _wasm_mic_buf / _wasm_mic_put), where the AFE model takes them
+// (ui/page-wasm.c _wasm_mic_buf / _wasm_mic_put), where the AFE model takes them
 // as its mic ADC input (hw/arm/pmb887x/dsp/peripheral/afe.c). No mic, or
 // none allowed: the ADC hears silence, as before.
 
 const RATE = 8000;
 const CHUNK = 2048;         // ~43 ms at 48 kHz; at most MIC_BUF samples once at 8 kHz
-const MIC_BUF = 2048;       // MIC_BUF_SAMPLES in qemu/ui/wasm.c
+const MIC_BUF = 2048;       // MIC_BUF_SAMPLES in qemu/ui/page-wasm.c
 const CANCELLED = Symbol("mic start cancelled");
 
 // onEnd(): the browser ended the capture by itself (the device unplugged,

@@ -10,7 +10,7 @@
 // tools/lib/boards.mjs or a path); its board must have an sd-slot. Without
 // --card the card is a blank 64 MB one: the firmware identifies it and reads
 // its MBR, which is all the states below need. After --boot seconds the card goes through what the page does
-// with it (wasm_card_* in qemu/ui/wasm.c, the card assist behind them):
+// with it (wasm_card_* in qemu/ui/page-wasm.c, the card assist behind them):
 //   out      eject: the firmware must see the removal (state "out")
 //   in       insert: the firmware must read the card again (state "in")
 //   out+in   eject and insert at once: the insert is held until the firmware

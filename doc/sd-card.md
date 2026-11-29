@@ -59,7 +59,7 @@ mcopy -i card.img@@1M new.txt ::Misc/            # any host-side change
   seen the removal ("insert held" in the debug log), so the FS always sees a removal before the insertion.
 - Properties of the object: `slot` (path of the sd-slot, when a board has more than one), `debug`, `inserted`, and
   read-only `state`, `writes` (write commands the card answered so far) and `unmount-state`.
-- The browser page does the same through `wasm_card_eject`/`wasm_card_insert` (ui/wasm.c).
+- The browser page does the same through `wasm_card_eject`/`wasm_card_insert` (ui/page-wasm.c, over ui/page-fork.c's bottom halves).
 
 ## wasm
 

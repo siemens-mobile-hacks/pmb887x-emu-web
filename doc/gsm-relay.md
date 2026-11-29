@@ -63,7 +63,7 @@ The page has no TCP, so the cell's chardev is the page itself and the bytes
 go over a WebSocket to the server, which pipes them to the relay:
 
 ```
-qemu cell (hw/gsm/gsm-relay.c) --chardev wasm-gsm--> ui/wasm.c byte rings
+qemu cell (hw/gsm/gsm-relay.c) --chardev wasm-gsm--> ui/page-fork.c byte rings
    --> site/gsm-relay.js --WebSocket /gsmrelay--> serve.mjs --TCP--> relay
 ```
 
@@ -102,8 +102,11 @@ GSM_RELAY=127.0.0.1:4725 node serve.mjs
   in the Controls screen's Phone number row; its Network row names the
   relay's host ("local" without the relay). Unticked, or a server
   without a relay: the run's arguments are exactly as before.
-- `qemu/ui/wasm.c` (WASM PORT, removable): chardev type `wasm-gsm`, two
-  64 KB byte rings, exports `_wasm_gsmrelay_ready/buf/take/put/open`. The
+- `qemu/ui/page-fork.c` (WASM PORT, removable): chardev type `wasm-gsm`, two
+  64 KB byte rings; `qemu/ui/page-wasm.c` exports
+  `_wasm_gsmrelay_ready/buf/take/put/open`. A native qemu has the same rings
+  as `-chardev page-relay` (`ui/page-ipc.c`, CHAN 1 of
+  [page-protocol.md](page-protocol.md)). The
   cell is told OPENED / CLOSED when the WebSocket opens / closes.
 - The nginx deployment (`deploy/nginx`) has no `serve.mjs`: there the relay
   is the WebSocket server itself (`relay.py --ws-port`, in the
@@ -127,7 +130,7 @@ A mic button next to the sound button, offered before Start too (every board's D
 before Start, it goes to the run once the phone is live, and the end of a run turns it off.
 Pressed, the page asks for the microphone (getUserMedia: https or localhost
 only), captures it at 8 kHz (`site/mic.js`) and hands 16-bit samples to
-`_wasm_mic_put` (`qemu/ui/wasm.c`). The AFE model
+`_wasm_mic_put` (`qemu/ui/page-wasm.c`). The AFE model
 (`hw/arm/pmb887x/dsp/peripheral/afe.c`, `pmb887x_afe_mic_push`) takes them
 as the microphone ADC input: a ring of at most 2000 samples (0.25 s, newer
 ones dropped when full, so a slow guest cannot build up a delay). No mic,

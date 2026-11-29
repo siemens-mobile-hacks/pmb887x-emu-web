@@ -1,5 +1,5 @@
 diff --git a/include/system/cpu-timers.h b/include/system/cpu-timers.h
-index 0d7998d72c..fbdd914bad 100644
+index 33f0ee2481..f1ac3dbfab 100644
 --- a/include/system/cpu-timers.h
 +++ b/include/system/cpu-timers.h
 @@ -70,6 +70,7 @@ void cpu_clock_owner_idle_advance(int64_t deadline);
@@ -39,11 +39,11 @@ index c5415dc3e3..2e55255a49 100644
  }
  
  int64_t cpu_get_clock_locked(void)
-diff --git a/ui/wasm.c b/ui/wasm.c
-index 5dd55239a0..cf572ff9e3 100644
---- a/ui/wasm.c
-+++ b/ui/wasm.c
-@@ -205,6 +205,13 @@ int32_t wasm_clock_banked(void)
+diff --git a/ui/page-wasm.c b/ui/page-wasm.c
+index d5e1d2192e..ebb969624f 100644
+--- a/ui/page-wasm.c
++++ b/ui/page-wasm.c
+@@ -138,6 +138,13 @@ int32_t wasm_clock_banked(void)
      return cpu_clock_banked();
  }
  
@@ -55,5 +55,5 @@ index 5dd55239a0..cf572ff9e3 100644
 +}
 +
  /* ------------------------------------------------------------------ */
- /* Key input: SPSC ring filled from the JS main thread, drained by BH  */
+ /* Key input                                                           */
  /* ------------------------------------------------------------------ */

@@ -68,7 +68,7 @@ gateway, `gprs-gw` (branch `gprs-gw` of
 
 - **qemu.** The page boots the cell on a hub (`-netdev hubport,id=net0,hubid=0
   -object gsm-bts,id=gsm0,netdev=net0`); once the guest runs, the page adds
-  itself as the hub's other port (`ui/wasm.c`, `wasm_net_*`, marked
+  itself as the hub's other port (`ui/page-wasm.c`, `wasm_net_*`, marked
   `WASM PORT (removable)`).
 - **The page.** `site/gprs-net.js` relays the cell's Ethernet frames over a
   WebSocket to the page's own `/gprs`, one frame a message, both ways. It
@@ -213,7 +213,8 @@ and received.
   periodic-update timer and no network-side detach, so nothing else
   clears a bit. It is "the cell answered", not "the phone took it": a
   phone that loses the accept would still read registered.
-- **How the page reads it.** `ui/wasm.c`'s `wasm_gsm_state()` returns the
+- **How the page reads it.** `wasm_gsm_state()` (`ui/page-wasm.c`, over
+  `ui/page-fork.c`'s `page_gsm_state`) returns the
   bits as of the last call and schedules a bottom half that reads the
   property under the BQL for the next, at most one pending. `gprs-net.js`
   calls it at most once a second from its existing 20 ms poll, so a change

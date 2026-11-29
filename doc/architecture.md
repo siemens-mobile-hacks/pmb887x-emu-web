@@ -89,8 +89,9 @@ the authoritative list; in outline:
 - **The wasm64 TCG backend** (`tcg/wasm64/` plus its hooks in `tcg/` and
   `accel/tcg/`): batched modules, the interpreter tier, tail-call
   chaining, eviction. `--enable-tcg-interpreter` is not used.
-- **`ui/wasm.c`** (`-display wasm`, compiled only for
-  `host_os == 'emscripten'`):
+- **The page's display: `ui/page.c`, the core, and `ui/page-wasm.c`, its
+  wasm transport** (`-display wasm`, compiled only for
+  `host_os == 'emscripten'`; the fork's features through `ui/page-fork.c`):
   - a DisplayChangeListener that blits the console surface into an
     XRGB8888 staging buffer exported to JS (`wasm_fb_ptr/width/height/stride`,
     dirty flag `wasm_fb_take_dirty`), with adaptive `dpy_refresh` polling
@@ -115,6 +116,11 @@ the authoritative list; in outline:
     (`site/sdcard.js` and the card code in `site/app.js`);
   - the counters the page reads: `wasm_vclock`, `wasm_fb_updates`,
     `wasm_insns`, `wasm_halts`, `wasm_clock_banked`.
+- **`ui/page-ipc.c`** (`-display page,chardev=<id>`, native builds): the same
+  core over a byte stream, for the desktop app (`desktop/`,
+  [native-ui.md](native-ui.md)); the protocol is
+  [page-protocol.md](page-protocol.md). Its `MUTE` is a global output mute
+  in `audio/audio-mixeng-be.c` (`audio_set_output_muted`).
 - **`audio/wasmaudio.c`** (`-audio wasm`): a mixeng backend that publishes
   frames into a ring in the shared heap (README, Sound).
 - **Emscripten threading:** futex-based `QemuCond`/`QemuEvent`
@@ -142,7 +148,7 @@ the authoritative list; in outline:
 
 #### Fork features (not upstream's, kept on purpose)
 
-Four features the page has and upstream does not. Each is a file of the fork
+Five features the page has and upstream does not. Each is a file of the fork
 where it can be, and every hook in an upstream file carries the comment
 `PMB887X-WEB FEATURE (<name>)` (`git -C qemu grep "PMB887X-WEB FEATURE"` lists
 them all). Each is off unless asked for, so a qemu without the page behaves
@@ -154,6 +160,7 @@ as upstream's:
 | mic: the phone's microphone | `hw/arm/pmb887x/dsp/peripheral/afe-mic.c`, `dsp/afe-mic.h` | `afe.c` (the mic ADC's sample), `meson.build` | `PMB887X_MIC_FILE`, or samples from `wasm_mic_put` |
 | card assist: the firmware sees a card change ([sd-card.md](sd-card.md)) | `hw/arm/pmb887x/card-assist.c`/`.h` | `target/arm` (a one-shot PC hook: `cpu.h`, `helper-defs.h`, `translate.c`, `op_helper.c`), `hw/sd/core.c` + `sd.h` (a command observer), `qapi/qom.json` (the object type), `meson.build` | `-object pmb887x-card-assist,id=card` |
 | deterministic clock: two runs match instruction for instruction, for lockstep ([performance.md](performance.md), Timing model) | none | `system/cpu-timers.c` + `include/system/cpu-timers.h` (a host clock only the vCPU moves, budgets that end on the cycle a timer is due), `accel/tcg/tcg-all.c` (the property), `accel/tcg/memory-timing.c` (the I-cache fetch model off) | `-accel tcg,vcpu-timers=on,vcpu-timers-deterministic=on` |
+| page display: the page drives a native qemu ([native-ui.md](native-ui.md)) | `ui/page.c`/`.h`, `ui/page-ipc.c`, `ui/page-wasm.c`, `ui/page-fork.c`/`.h` (the card, relay, mic and `ms-state` hooks, only where `CONFIG_PMB887X` is) | `meson.build` + `ui/meson.build` (`CONFIG_PAGE_DISPLAY`), `qapi/ui.json` (the `page` display type), `audio/audio-mixeng-be.c` + `include/qemu/audio.h` (the global output mute) | `-display page,chardev=<id>` |
 
 Ports, not features: code that only makes upstream's own devices run in the
 browser is marked `PMB887X-WEB WASM PORT` (the memory card's block I/O and
@@ -161,7 +168,7 @@ inserted state off the vCPU thread in `hw/sd/sd.c`) or `WASM PORT
 (removable)` (the cell's `ms-state` for the page's network state). A bug
 fix upstream does not have yet is marked `PMB887X-WEB UPSTREAM FIX` (the
 char-socket reconnect that aborted on a failed connect). The
-`wasm_*` exports of `ui/wasm.c` drive all of them from the page.
+`wasm_*` exports of `ui/page-wasm.c` drive all of them from the page.
 
 DSP: the Teak DSP is emulated low-level by upstream. The mask ROM and the
 code the ARM downloads run through the DSP's own TCG front end
