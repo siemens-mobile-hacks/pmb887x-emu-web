@@ -12,7 +12,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { pageCall } from "./lib/page.mjs";
+import { bootOwnFlash, clickControl, pageCall, sel } from "./lib/page.mjs";
 import { runStamp } from "./lib/results.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -34,11 +34,9 @@ const p = await browser.newPage({ viewport: { width: 1280, height: 900 }, accept
 let ok = false;
 try {
   await p.goto(`http://127.0.0.1:${port}/?dist=${dist}`, { waitUntil: "domcontentloaded", timeout: 120000 });
-  if (muted !== ((await p.evaluate(() => window.__audio?.().on)) === false)) await p.click("#btn-sound");
-  await p.selectOption("#startup", "ONLINE");
-  await p.click("#ff-mode-own");
-  await p.setInputFiles("#fullflash", [flash]);
-  await p.click("#btn-start");
+  await p.waitForFunction(() => window.__s75?.B, null, { timeout: 30000 });
+  await p.evaluate((on) => window.__s75.B.setSound(on), !muted);
+  await bootOwnFlash(p, [flash], { startup: "ONLINE" });
   // Playwright's own timeout does not hold on a frozen page
   await pageCall(p.waitForFunction(() => !!window.__qemu?._wasm_insns, null, { timeout: 240000 }),
                  "waiting for the engine", 245000);
@@ -57,13 +55,13 @@ try {
   console.log(`[recprobe] audio ${JSON.stringify(await p.evaluate(() => window.__audio()))}`);
 
   const download = p.waitForEvent("download", { timeout: secs * 1000 + 60000 });
-  await p.click("#btn-record");
+  await clickControl(p, "record");
   await sleep(secs * 1000);
-  await p.click("#btn-record");
+  await clickControl(p, "record");
   const d = await download;
   const file = outBase + path.extname(d.suggestedFilename());
   await d.saveAs(file);
-  await p.locator("#lcd").screenshot({ path: outBase + "-lcd.png" });
+  await p.locator(sel("lcd")).screenshot({ path: outBase + "-lcd.png" });
 
   const probe = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_entries",
     "stream=codec_type,codec_name,sample_rate,channels:format=duration", "-of", "json", file], { encoding: "utf8" }));

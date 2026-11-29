@@ -38,7 +38,7 @@ import { chromium } from "playwright-core";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { UI_READ, guestGone, pageCall } from "./lib/page.mjs";
+import { UI_READ, bootOwnFlash, guestGone, pageCall, sel } from "./lib/page.mjs";
 import { resultName, runStamp } from "./lib/results.mjs";
 
 const argv = process.argv.slice(2);
@@ -116,7 +116,7 @@ async function snap(when) {
   return s;
 }
 async function shoot(tag) {
-  try { const lcd = await p.$("#lcd"); if (lcd) await lcd.screenshot({ path: `${outBase}-${tag}.png` }); } catch {}
+  try { const lcd = await p.$(sel("lcd")); if (lcd) await lcd.screenshot({ path: `${outBase}-${tag}.png` }); } catch {}
 }
 const fail = async (why) => {
   console.log(`UIBENCH FAIL ${boardId} ${why}${pageErr ? " pageerror=" + pageErr : ""}${serialExit ? " serial=EXIT" : ""}`);
@@ -127,11 +127,7 @@ const fail = async (why) => {
 
 await p.goto(`http://127.0.0.1:${port}/?dist=${dist}${extraQ ? "&" + extraQ : ""}`,
              { waitUntil: "domcontentloaded", timeout: 120000 });
-await p.selectOption("#startup", "ONLINE");
-await p.click("#ff-mode-own");
-await p.setInputFiles("#fullflash", [FLASH, ...SIDECARS]);
-const t0 = Date.now();
-await p.click("#btn-start");
+const t0 = await bootOwnFlash(p, [FLASH, ...SIDECARS], { startup: "ONLINE" });
 // Playwright's own timeout does not hold on a frozen page
 await pageCall(p.waitForFunction(() => !!window.__qemu, null, { timeout: 240000 }),
                "waiting for the engine", 245000);

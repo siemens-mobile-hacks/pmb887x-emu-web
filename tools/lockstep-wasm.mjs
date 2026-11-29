@@ -31,7 +31,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Side, compareDigestLogs, FLASHES, claimRunStamp, LOCKSTEP_ACCEL, PLUGIN, quitAll, requireLogs } from "./lockstep.mjs";
-import { bounded, loadOwnFlash, pageCall, PageUnresponsive } from "./lib/page.mjs";
+import { bootOwnFlash, bounded, pageCall, PageUnresponsive, sel } from "./lib/page.mjs";
 import { NATIVE_JIT_BIN } from "./lib/build-dirs.mjs";
 import { ppmFileToPng } from "./ppm2png.mjs";
 
@@ -179,16 +179,11 @@ class WasmSide {
     // without it factory-resets its EEPROM
     const efa = flashPath + ".cfi-efa";
     const files = fs.existsSync(efa) ? [flashPath, efa] : [flashPath];
-    await loadOwnFlash(this.page, files, { startup: "ONLINE", gsm: false, device: board })
-      .catch((e) => {
-        throw new Error(`the page did not take ${board}, the native leg's board: ${String(e.message).split("\n")[0]}`);
-      });
     // the image as is: the native leg never recalculates the Siemens keys
-    const asIs = await this.page.$('input[name="siemens-mode"][value="as-is"]');
-    if (asIs) await asIs.check();
-    await this.page.waitForFunction((d) => window.__ui.ready && window.__ui.device === d, board,
-                                    { timeout: 30000 });
-    await this.page.click("#btn-start");
+    await bootOwnFlash(this.page, files, { startup: "ONLINE", gsm: false, device: board, siemensMode: "as-is" })
+      .catch((e) => {
+        throw new Error(`the page did not boot ${board}, the native leg's board: ${String(e.message).split("\n")[0]}`);
+      });
   }
 
   poll() {
@@ -298,11 +293,9 @@ class WasmSide {
 
   async waitExited() {
     for (;;) {
-      const st = await this.call(() => {
-        const el = document.querySelector("#status");
-        return el ? { exitCode: window.__ui?.exitCode ?? null, cls: el.className || "" } : null;
-      }, "the status read");
-      if (!st || st.exitCode != null || /error/i.test(st.cls)) break;
+      const st = await this.call(() => window.__ui
+        ? { exitCode: window.__ui.exitCode ?? null, error: window.__ui.error ?? null } : null, "the status read");
+      if (!st || st.exitCode != null || st.error) break;
       await new Promise((r) => setTimeout(r, 500));
     }
     for (let i = 0; i < 40 && !this.grabbed && !this.unresponsive; i++) {
@@ -320,7 +313,7 @@ class WasmSide {
       // driver copies it to tests/results next to the JSON)
       await bounded((async () => {
         await this.page.screenshot({ path: path.join(this.dir, "final.png") });
-        const lcd = await this.page.$("#lcd");
+        const lcd = await this.page.$(sel("lcd"));
         if (lcd) await lcd.screenshot({ path: path.join(this.dir, "final-lcd.png") });
       })(), null, { ms: 10000 });
     }

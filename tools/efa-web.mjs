@@ -1,6 +1,7 @@
 // E2E browser test: LG KE800 fullflash + .cfi-efa sidecar (LG EEPROM block).
 //   node tools/efa-web.mjs            positive: sidecar picked -> EFA loaded
-//   node tools/efa-web.mjs noefa      negative: flash only     -> warning
+//   node tools/efa-web.mjs noefa      negative: flash only     -> no EFA loaded, the page
+//                                     says so (__ui.noEfa), still boots
 // Requires the wasm build to be served (./serve.mjs) at 127.0.0.1:$PORT (8080).
 // Boots with ?trace=cfi-flash and greps the page console for the flash device's
 // "loaded EFA" line — no need to wait for the slow wasm boot. (Not
@@ -10,7 +11,7 @@ import { chromium } from "playwright-core";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { bounded, pageCall } from "./lib/page.mjs";
+import { bootOwnFlash, bounded, pageCall } from "./lib/page.mjs";
 
 const withSidecar = process.argv[2] !== "noefa";
 const browser = await chromium.launch({ headless: true });
@@ -24,10 +25,8 @@ await page.goto(`http://127.0.0.1:${process.env.PORT || "8080"}/?trace=cfi-flash
 const ff = fileURLToPath(new URL("../fullflashes/", import.meta.url));
 const files = [ff + "KE800-v11b.bin"];
 if (withSidecar) files.push(ff + "KE800-v11b.bin.cfi-efa");
-await page.click("#ff-mode-own");
-await page.setInputFiles("#fullflash", files);
-const dev = await pageCall(page.$eval("#device", (s) => s.value), "the device read");
-await page.click("#btn-start");
+await bootOwnFlash(page, files);
+const dev = await pageCall(page.evaluate(() => window.__ui.device), "the device read");
 
 let s = null;
 const t0 = Date.now();
@@ -36,9 +35,10 @@ while (Date.now() - t0 < 60000) {
   let page_;
   try {
     page_ = await pageCall(page.evaluate(() => ({
-      // the missing-EFA warning is a caption under the status pill now
-      status: document.getElementById("status-caption").textContent,
+      error: window.__ui?.error || "",
       state: window.__ui?.state || "",
+      // the page's "no EFA block" state: an LG run started without its sidecar
+      noEfa: !!window.__ui?.noEfa,
     })), "status read");
   } catch (e) {
     errors.push(String(e.message || e).slice(0, 300));
@@ -50,7 +50,8 @@ while (Date.now() - t0 < 60000) {
     hwError: /hardware error|Invalid EFA file size|EFA file was provided/.test(text),
     ...page_,
   };
-  if (s.hwError || s.efaLoaded || (s.status.includes("EFA block") && s.state === "running")) break;
+  // the flash device has long been set up by the first LCD frame
+  if (s.hwError || s.efaLoaded || s.error || s.state === "running") break;
 }
 const results = fileURLToPath(new URL("../tests/results/", import.meta.url));
 fs.mkdirSync(results, { recursive: true });
@@ -63,7 +64,7 @@ console.log(JSON.stringify(s));
 console.log("page errors:", errors.length ? errors : "none");
 console.log("screenshot:", shot);
 const pass = !!s && (withSidecar
-  ? dev === "lg-ke800" && s.efaLoaded && !s.hwError && !errors.length
-  : dev === "lg-ke800" && !s.efaLoaded && s.status.includes("No EFA block") && !errors.length);
+  ? dev === "lg-ke800" && s.efaLoaded && !s.noEfa && !s.hwError && !errors.length
+  : dev === "lg-ke800" && !s.efaLoaded && s.noEfa && !s.hwError && !s.error && s.state === "running" && !errors.length);
 console.log(pass ? "PASS" : "FAIL");
 process.exit(pass ? 0 : 1);

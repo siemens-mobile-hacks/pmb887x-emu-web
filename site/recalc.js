@@ -86,7 +86,7 @@ export async function recalc(flashBytes, imei, esn) {
     const log = M.UTF8ToString(logPtr);
     if (rc < 0) {
       const e = new Error("Not a recognizable Siemens fullflash layout — "
-        + "pick “Run as is” under Advanced ▸ Siemens keys, or check the device");
+        + "pick “Run as is” under Own fullflash, or check the device.");
       e.recalcLog = log;
       throw e;
     }
@@ -130,6 +130,9 @@ const CACHE_MAX = 20;
 
 const identityKey = (id) => `${id.imei}:${toHex(id.key)}`;
 
+// the count, kept from the last read or write: the UI asks on every draw
+let cachedCount = null;
+
 function readCache() {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
@@ -144,15 +147,20 @@ function writeCache(map) {
     const keys = Object.keys(map);
     // insertion order is the eviction order: JSON.parse preserves it
     for (const k of keys.slice(0, Math.max(0, keys.length - CACHE_MAX))) delete map[k];
+    cachedCount = Object.keys(map).length;
     localStorage.setItem(CACHE_KEY, JSON.stringify(map));
   } catch { /* private window, or the quota is full — the sweep still works */ }
 }
 
-export const cachedEsnCount = () => Object.keys(readCache()).length;
+export const cachedEsnCount = () => (cachedCount ??= Object.keys(readCache()).length);
 
 export function clearEsnCache() {
+  cachedCount = 0;
   try { localStorage.removeItem(CACHE_KEY); } catch { /* nothing to clear */ }
 }
+
+// the ESN an earlier recovery found for this image's keys, as 8 hex, or null
+export const cachedEsn = (id) => { const e = cacheGet(id); return e == null ? null : esnHex(e); };
 
 function cacheGet(id) {
   const hit = readCache()[identityKey(id)];

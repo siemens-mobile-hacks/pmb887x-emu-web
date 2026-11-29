@@ -494,13 +494,13 @@ export class CardSync {
     this.conflicts = new Map();   // phone's copy written -> its hash
   }
 
-  // the first image, from the folder as it is now
+  // the first image, from the folder as it is now. The sync state is replaced
+  // only once the image is made: a read that fails leaves the card as it was,
+  // so the last agreed state still describes it
   async initialImage() {
     const list = await listFolder(this.dir);
     const files = [];
-    this.base.clear();
-    this.skipped.clear();
-    this.conflicts.clear();
+    const base = new Map(), skipped = new Set();
     // FAT names ignore case: of names that differ only in case (a
     // case-sensitive disk), the first listed goes on the card, the others
     // (and what is under them) stay on the disk alone
@@ -509,23 +509,27 @@ export class CardSync {
       const s = f.path.lastIndexOf("/");
       const parent = s < 0 ? "" : f.path.slice(0, s);
       const lower = f.path.toLowerCase();
-      if ((parent && this.skipped.has(parent)) || (claimed.has(lower) && claimed.get(lower) !== f.path)) {
-        if (!this.skipped.has(parent)) this.log(`card: ${f.path} left off the card, ${claimed.get(lower)} has its name`);
-        this.skipped.add(f.path);
+      if ((parent && skipped.has(parent)) || (claimed.has(lower) && claimed.get(lower) !== f.path)) {
+        if (!skipped.has(parent)) this.log(`card: ${f.path} left off the card, ${claimed.get(lower)} has its name`);
+        skipped.add(f.path);
         continue;
       }
       claimed.set(lower, f.path);
       if (f.dir) {
         files.push({ path: f.path, dir: true });
-        this.base.set(f.path, { dir: true });
+        base.set(f.path, { dir: true });
       } else {
         const data = new Uint8Array(await f.file.arrayBuffer());
         files.push({ path: f.path, data, mtime: f.file.lastModified });
-        this.base.set(f.path, { dir: false, hash: hashBytes(data), hostSig: f.file.size + ":" + f.file.lastModified });
+        base.set(f.path, { dir: false, hash: hashBytes(data), hostSig: f.file.size + ":" + f.file.lastModified });
       }
     }
+    const image = buildImage(files);
+    this.base = base;
+    this.skipped = skipped;
+    this.conflicts.clear();
     this.log(`card: ${list.filter((f) => !f.dir).length} files from the folder`);
-    return buildImage(files);
+    return image;
   }
 
   // phone -> folder: what the image holds that the base does not. An image

@@ -174,6 +174,18 @@ export function boardHasSdSlot(device) {
   return boardChain(device + ".toml").some(([, txt]) => SD_SLOT_RE.test(txt));
 }
 
+// The startup modes the board defines ([startup.ONLINE], [startup.PTEST],
+// [startup.OFFLINE]); qemu stops with "'OFFLINE' is required" for one it
+// lacks. Online when the config names none.
+export function boardStartups(device) {
+  const modes = new Set();
+  for (const [, txt] of boardChain(device + ".toml")) {
+    for (const m of txt.matchAll(/^\[startup\.([A-Z]+)\]/gm)) modes.add(m[1]);
+  }
+  if (!modes.size) modes.add("ONLINE");
+  return [...modes];
+}
+
 // Does the board have a SIM slot for a -device gsm-sim to sit in?
 export const SIM_SLOT_RE = /^[ \t]*type[ \t]*=[ \t]*"iso7816-slot"/m;
 export function boardHasSimSlot(device) {

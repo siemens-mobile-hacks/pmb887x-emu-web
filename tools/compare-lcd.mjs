@@ -8,7 +8,7 @@
 import { chromium } from "playwright-core";
 import { files as fullflashFiles } from "./testflash.mjs";
 import fs from "node:fs";
-import { bounded, pageCall, PageUnresponsive } from "./lib/page.mjs";
+import { bootOwnFlash, bounded, pageCall, PageUnresponsive } from "./lib/page.mjs";
 
 const secs = Number(process.argv[2] || 300);
 if (!process.argv[3]) {
@@ -20,10 +20,7 @@ const ref = fs.readFileSync(process.argv[3]).toString("base64");
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8080}/`, { waitUntil: "networkidle", timeout: 120000 });
-await page.selectOption("#startup", "ONLINE");
-await page.click("#ff-mode-own");
-await page.setInputFiles("#fullflash", fullflashFiles);
-await page.click("#btn-start");
+await bootOwnFlash(page, fullflashFiles, { startup: "ONLINE" });
 
 let last = {};
 let res = {}, exitSeen = false;
@@ -41,7 +38,7 @@ try {
   }
 
   res = await pageCall(page.evaluate(async (refB64) => {
-    const c = document.getElementById("lcd");
+    const c = document.querySelector('[data-test="lcd"]');
     const live = c.getContext("2d").getImageData(0, 0, c.width, c.height);
     const img = new Image();
     img.src = "data:image/png;base64," + refB64;

@@ -21,6 +21,7 @@
 //          like the old "OK(35s)" (survived, splash just hadn't arrived)
 import { chromium } from "playwright-core";
 import { files as fullflashFiles } from "./testflash.mjs";
+import { bootOwnFlash } from "./lib/page.mjs";
 
 const PORT = process.env.PORT || "8080";
 const TIMEOUT = Number(process.env.AB_TIMEOUT || 90);
@@ -50,10 +51,7 @@ async function runVariant(browser, tag, q) {
   page.on("pageerror", (e) => console.log(`[${tag}] pageerror:`, String(e).slice(0, 150)));
   try {
     await page.goto(`http://127.0.0.1:${PORT}/?${q}`, { waitUntil: "networkidle", timeout: 120000 });
-    await page.selectOption("#startup", "ONLINE");
-    await page.click("#ff-mode-own");
-    await page.setInputFiles("#fullflash", fullflashFiles);
-    await page.click("#btn-start");
+    await bootOwnFlash(page, fullflashFiles, { startup: "ONLINE" });
   } catch (e) {
     console.log(`[${tag}] FAIL: page setup: ${String(e).slice(0, 200)}`);
     process.exitCode = 1;

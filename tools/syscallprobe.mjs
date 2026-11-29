@@ -5,6 +5,7 @@
 import { chromium } from "playwright-core";
 import { files as fullflashFiles } from "./testflash.mjs";
 import WebSocket from "ws";
+import { bootOwnFlash } from "./lib/page.mjs";
 import net from "node:net";
 
 const secs = Number(process.argv[2] || 10);
@@ -18,9 +19,7 @@ const server = await chromium.launch({ headless: true, args: [`--remote-debuggin
 try {
   const page = await server.newPage();
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8080}/`, { waitUntil: "networkidle" });
-  await page.click("#ff-mode-own");
-  await page.setInputFiles("#fullflash", fullflashFiles);
-  await page.click("#btn-start");
+  await bootOwnFlash(page, fullflashFiles);
 
   const devtools = await (await fetch(`http://127.0.0.1:${dbgPort}/json/version`)).json();
   const ws = new WebSocket(devtools.webSocketDebuggerUrl, { perMessageDeflate: false });

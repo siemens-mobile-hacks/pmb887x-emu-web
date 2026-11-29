@@ -10,6 +10,7 @@ import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUILD } from "./lib/build-dirs.mjs";
+import { bootOwnFlash } from "./lib/page.mjs";
 
 // wasm-function[N] -> C symbol map (emcc --emit-symbol-map sidecar; the
 // wasm binary carries no name section). It has to be the map of the build
@@ -80,9 +81,7 @@ try {
     }, 10000);
   `});
   if (!query.includes("suite=")) {
-    await page.click("#ff-mode-own");
-    await page.setInputFiles("#fullflash", fullflashFiles);
-    await page.click("#btn-start");
+    await bootOwnFlash(page, fullflashFiles);
   }
   }
 

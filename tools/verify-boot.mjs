@@ -10,7 +10,7 @@
 // a broken image such as fullflashes/BROKEN)S66_no_recalc.bin into its EXIT.
 import { chromium } from "playwright-core";
 import { files as fullflashFiles } from "./testflash.mjs";
-import { bounded, guestGone, pageCall, PAGE_CALL_MS } from "./lib/page.mjs";
+import { bootOwnFlash, bounded, guestGone, pageCall, PAGE_CALL_MS } from "./lib/page.mjs";
 
 const tag = process.argv[2] || "run";
 const secs = Number(process.argv[3] || 90);
@@ -25,17 +25,14 @@ page.on("pageerror", (e) => {
 });
 page.on("crash", () => { pageErr ??= "the renderer crashed"; });
 await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle", timeout: 120000 });
-await page.selectOption("#startup", "ONLINE");
-await page.click("#ff-mode-own");
-await page.setInputFiles("#fullflash", fullflashFiles);
 const mode = process.env.SIEMENS_MODE;
+// Advanced > Siemens keys, offered only for a Siemens image
+await bootOwnFlash(page, fullflashFiles, { startup: "ONLINE", siemensMode: mode || undefined });
 if (mode) {
-  await page.waitForFunction(() => window.__ui.ready, null, { timeout: 30000 }).catch(() => {});
-  const radio = await pageCall(page.$(`input[name="siemens-mode"][value="${mode}"]`), "the Siemens mode radio");
-  if (radio) await radio.check();
-  console.log(`[${tag}] Siemens keys: ${radio ? mode : "no such mode for this device"}`);
+  const set = await pageCall(page.evaluate((m) => window.__s75.B.s.siemensKeys && window.__s75.B.s.siemensMode === m, mode),
+                             "the Siemens keys mode");
+  console.log(`[${tag}] Siemens keys: ${set ? mode : "no such mode for this device"}`);
 }
-await page.click("#btn-start");
 
 let lastInsns = 0, lastT = 0, verdict = null, last = null;
 for (let t = 10; t <= secs; t += 10) {

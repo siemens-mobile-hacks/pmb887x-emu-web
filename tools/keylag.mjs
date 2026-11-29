@@ -27,7 +27,7 @@ import { chromium } from "playwright-core";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { median } from "./lib/stats.mjs";
-import { pageCall } from "./lib/page.mjs";
+import { bootOwnFlash, pageCall } from "./lib/page.mjs";
 
 const argv = process.argv.slice(2);
 const opt = (n, d) => { const i = argv.indexOf("--" + n); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
@@ -69,11 +69,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 await p.goto(`http://127.0.0.1:${port}/?dist=${dist}${extraQ ? "&" + extraQ : ""}`,
              { waitUntil: "domcontentloaded", timeout: 120000 });
-await p.selectOption("#startup", "ONLINE");
-await p.click("#ff-mode-own");
-await p.setInputFiles("#fullflash", [FLASH, ...SIDECARS]);
-const t0 = Date.now();
-await p.click("#btn-start");
+const t0 = await bootOwnFlash(p, [FLASH, ...SIDECARS], { startup: "ONLINE" });
 // Playwright's own timeout does not hold on a frozen page
 await pageCall(p.waitForFunction(() => !!window.__qemu, null, { timeout: 240000 }),
                "waiting for the engine", 245000);

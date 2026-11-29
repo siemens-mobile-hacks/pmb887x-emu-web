@@ -29,6 +29,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { files as fullflashFiles } from "./testflash.mjs";
+import { bootOwnFlash } from "./lib/page.mjs";
 
 const secs = Number(process.argv[2] || process.env.SECS || 60);
 const port = process.env.PORT || "8080";
@@ -76,9 +77,7 @@ let tPage = null, tModule = null, tV05 = null, tV2 = null, lastV = null;
 let lastStatus = "";
 await p.goto(`http://127.0.0.1:${port}/`, { waitUntil: "domcontentloaded" });
 tPage = (Date.now() - t0) / 1000;
-await p.click("#ff-mode-own");
-await p.setInputFiles("#fullflash", fullflashFiles);
-await p.click("#btn-start");
+await bootOwnFlash(p, fullflashFiles);
 
 while ((Date.now() - t0) / 1000 < secs) {
   const v = await p
@@ -90,7 +89,10 @@ while ((Date.now() - t0) / 1000 < secs) {
     .catch(() => null);
   if (v !== null) lastV = v;
   lastStatus = await p
-    .evaluate(() => document.querySelector("#status-text")?.textContent || "")
+    .evaluate(() => {
+      const u = window.__ui;
+      return u ? [u.state, u.progress?.msg, u.error].filter(Boolean).join(" · ") : "";
+    })
     .catch(() => lastStatus);
   const t = (Date.now() - t0) / 1000;
   if (v !== null && tModule === null) tModule = t;

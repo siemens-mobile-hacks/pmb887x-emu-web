@@ -30,7 +30,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "./lib/argv.mjs";
 import { FULLFLASHES, flashFiles, withSidecar } from "./lib/boards.mjs";
-import { bootOwnFlash, pageCall } from "./lib/page.mjs";
+import { bootOwnFlash, pageCall, sel } from "./lib/page.mjs";
 
 const { opt } = parseArgs(process.argv.slice(2), {
   values: ["dist", "flash", "card", "boot", "wait", "costack", "query", "port"],
@@ -73,7 +73,9 @@ page.on("console", (m) => {
 
 await page.goto(`http://127.0.0.1:${PORT}/?dist=${DIST}${QUERY ? "&" + QUERY : ""}`,
                 { waitUntil: "domcontentloaded" });
-await page.setInputFiles("#card-image-file", CARD);
+await page.waitForSelector(sel("card-image-input"), { state: "attached", timeout: 30000 });
+await page.setInputFiles(sel("card-image-input"), CARD);
+await page.waitForFunction(() => window.__s75.B.s.cardImage, null, { timeout: 30000 });
 await bootOwnFlash(page, flash);
 
 const call = (fn, arg, what) => pageCall(page.evaluate(fn, arg), what);

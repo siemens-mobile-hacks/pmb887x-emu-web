@@ -31,7 +31,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
 import { parseArgs } from "./lib/argv.mjs";
-import { bootOwnFlash, bounded, pageCall } from "./lib/page.mjs";
+import { bootOwnFlash, bounded, pageCall, sel, setSettings } from "./lib/page.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const { opt } = parseArgs(process.argv.slice(2), {
@@ -106,11 +106,7 @@ cdp.on("Network.webSocketCreated", (e) => {
 
 const q = `dist=${DIST}${QUERY ? "&" + QUERY : ""}`;
 await page.goto(`http://127.0.0.1:${PORT}/?${q}`, { waitUntil: "domcontentloaded" });
-if (GSM === "0") await page.evaluate(() => {
-  const gsm = document.querySelector("#gsm");
-  gsm.checked = false;
-  for (const type of ["input", "change"]) gsm.dispatchEvent(new Event(type, { bubbles: true }));
-});
+if (GSM === "0") await setSettings(page, { gsm: false });
 // an LG image goes in with the EFA block that sits next to it
 await bootOwnFlash(page, [file, file + ".cfi-efa"].filter((f) => fs.existsSync(f)), { startup: "ONLINE" });
 
@@ -122,7 +118,7 @@ const press = (key) => pageCall(page.evaluate(async (code) => {
 }, KEYCODE[key]), `key ${key}`);
 
 const lcdPixels = () => pageCall(page.evaluate(() => {
-  const c = document.querySelector("#lcd");
+  const c = document.querySelector('[data-test="lcd"]');
   const d = c.getContext("2d").getImageData(0, 0, c.width, c.height);
   return { width: d.width, height: d.height, data: Array.from(d.data) };
 }), "LCD read");
@@ -163,7 +159,7 @@ try {
 
 const shot = path.join(ROOT, "tests", "results", `gsmcheck-${DIST}-${path.basename(file).replace(/\W+/g, "_")}.png`);
 fs.mkdirSync(path.dirname(shot), { recursive: true });
-const lcd = await bounded(page.$("#lcd"), null);
+const lcd = await bounded(page.$(sel("lcd")), null);
 if (lcd) await bounded(lcd.screenshot({ path: shot }), null);
 if (SAVEREF && lcd && !errors.length) {
   const live = await lcdPixels();

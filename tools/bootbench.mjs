@@ -38,7 +38,7 @@ import { chromium } from "playwright-core";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { UI_READ, guestGone, pageCall } from "./lib/page.mjs";
+import { UI_READ, guestGone, loadOwnFlash, pageCall, pressStart } from "./lib/page.mjs";
 import { resultName, runStamp } from "./lib/results.mjs";
 import { median } from "./lib/stats.mjs";
 
@@ -102,6 +102,31 @@ const SAMPLER = `(() => {
   window.__bootTimer = setInterval(tick, 200);
 })()`;
 
+// The engine prefetch (window.__engine(): null, the in-flight counters, then
+// "ready"), awaited so a Start never waits on the compile. A page that can't
+// run the engine says so (__ui.error: not cross-origin isolated, a ?dist=
+// whose build is missing or broken, no boards.tar): the boot would only time
+// out minutes later, so the tool stops with the page's own message. null
+// past ENGINE_START_MS with no error is reported as such. Still in flight
+// after 120 s, the boot goes ahead and Start waits for it.
+const ENGINE_START_MS = 15000;
+class EngineMissing extends Error {}
+async function engineReady(p, spec) {
+  const t0 = Date.now();
+  for (;;) {
+    const { e, error } = await pageCall(p.evaluate(() => ({ e: window.__engine?.() ?? null, error: window.__ui?.error ?? null })),
+                                        "reading the prefetch");
+    if (error) throw new EngineMissing(`${spec}: the page can't boot: ${error}`);
+    if (e === "ready") return;
+    if (!e && Date.now() - t0 > ENGINE_START_MS) {
+      throw new EngineMissing(`${spec}: no engine to boot: the prefetch was neither in flight nor ready `
+        + `${ENGINE_START_MS / 1000} s on, and the page shows no error`);
+    }
+    if (Date.now() - t0 > 120000) return;
+    await sleep(250);
+  }
+}
+
 // the idle detector's sample; a guest that died keeps answering with the
 // count it stopped at, which reads as quiet, so it checks that it is there
 const IDLE_SNAP = `({ t: performance.now(), i: Number(window.__qemu._wasm_insns()), ui: ${UI_READ} })`;
@@ -119,25 +144,17 @@ async function boot(p, spec, measured) {
   await p.goto(`http://127.0.0.1:${port}/?dist=${distDir(spec)}${q ? "&" + q : ""}`,
     { waitUntil: "domcontentloaded", timeout: 120000 });
   // boots are timed without the GSM network, as scenebench.mjs measures
-  await p.evaluate(() => {
-    const gsm = document.querySelector("#gsm");
-    gsm.checked = false;
-    for (const type of ["input", "change"]) gsm.dispatchEvent(new Event(type, { bubbles: true }));
-  });
-  await p.selectOption("#startup", "ONLINE");
-  await p.click("#ff-mode-own");
   // an LG flash goes in with the EFA block next to it, or the firmware
   // factory-resets its EEPROM and that boot is what gets timed
-  await p.setInputFiles("#fullflash", [flash, flash + ".cfi-efa"].filter((f) => existsSync(f)));
-  // the engine prefetch compiles the module in the background; a Start that
-  // beats it waits for the same compile, so let it finish for every leg alike
-  // Playwright's own timeouts do not hold on a frozen page
-  await pageCall(p.waitForFunction(() => !/Prefetching|Downloading/.test(document.body.innerText), null,
-                                   { timeout: 120000 }), "waiting for the prefetch", 125000)
-    .catch(() => {});
+  await loadOwnFlash(p, [flash, flash + ".cfi-efa"].filter((f) => existsSync(f)),
+                     { startup: "ONLINE", gsm: false });
+  await p.waitForFunction(() => window.__ui.ready, null, { timeout: 30000 }).catch(() => {});
+  // a Start that beats the prefetch waits for the same compile, so let it
+  // finish for every leg alike
+  await engineReady(p, spec);
   await p.evaluate(SAMPLER);
   const t0 = Date.now();
-  await p.click("#btn-start");
+  await pressStart(p);
   await pageCall(p.waitForFunction(() => !!window.__qemu?._wasm_insns, null, { timeout: 240000 }),
                  "waiting for the engine", 245000);
   let quiet = 0, idleAt = null;
@@ -233,6 +250,10 @@ async function runOnce(spec, run) {
     if (process.env.BOOTBENCH_SAMPLES) result.samples = samples;
     result.ok = true;
   } catch (e) {
+    if (e instanceof EngineMissing) {
+      await browser.close();
+      throw e;
+    }
     result.ok = false;
     result.error = String(e.message || e).slice(0, 300);
   }
@@ -243,7 +264,11 @@ async function runOnce(spec, run) {
 const results = [];
 for (let r = 1; r <= runs; r++) {
   for (const d of dists) {
-    const res = await runOnce(d, r);
+    const res = await runOnce(d, r).catch((e) => {
+      if (!(e instanceof EngineMissing)) throw e;
+      console.error(`[bootbench] ${e.message}`);
+      process.exit(1);
+    });
     results.push(res);
     const show = Object.entries(res).filter(([k]) => !["dist", "run", "samples"].includes(k))
       .map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`).join(" ");

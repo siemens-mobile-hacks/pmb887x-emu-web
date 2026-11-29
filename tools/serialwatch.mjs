@@ -1,6 +1,7 @@
 // Watch an untraced wasm boot: the page pushes serial+vclock via console.
 import { chromium } from "playwright-core";
 import { files as fullflashFiles } from "./testflash.mjs";
+import { bootOwnFlash } from "./lib/page.mjs";
 const waitS = Number(process.argv[2] || 300);
 const extra = process.argv[3] || "";
 const browser = await chromium.launch({ headless: true });
@@ -26,9 +27,7 @@ await page.addScriptTag({ content: `
       " tail=" + JSON.stringify(tail.slice(-40)));
   }, 10000);
 `});
-await page.click("#ff-mode-own");
-await page.setInputFiles("#fullflash", fullflashFiles);
-await page.click("#btn-start");
+await bootOwnFlash(page, fullflashFiles);
 console.log("booted (untraced)" + (extra ? " [" + extra + "]" : ""));
 await new Promise((r) => setTimeout(r, waitS * 1000));
 console.log("=== done waiting ===");

@@ -36,7 +36,9 @@ if [ "${BUNDLE_SYMBOLS:-0}" = 1 ]; then note "including .symbols maps"; fi
 # --------------------------------------------------------------- contents --
 
 # The editable page (site/ top level; index.html pulls in the rest).
-page="index.html app.js boards.js exit-report.js otp.js ua.js style.css keyboards.js fullflashes.js siemensfw.js recalc.js recalc-worker.js audio-worklet.js gprs-net.js gsm-badge.js"
+page="index.html app.js boards.js exit-report.js otp.js ua.js style.css keyboards.js fullflashes.js siemensfw.js recalc.js recalc-worker.js audio-worklet.js gprs-net.js gsm-badge.js gsm-relay.js mic.js sdcard.js settings.js"
+# the S75 UI: its modules, CSS, fonts and firmware pictures (STATUS.md is notes)
+ui=$(cd "$SITE" && find ui-s75 -type f ! -name STATUS.md | sort)
 # page images (style.css references them by relative path)
 images="img/ke970-wheel.webp"
 
@@ -46,11 +48,12 @@ engines="dist"
 for f in $page $images; do
   [ -f "$SITE/$f" ] || fail "site/$f missing"
 done
+[ -f "$SITE/ui-s75/main.js" ] || fail "site/ui-s75/main.js missing"
 # a page file added to site/ but not to the lists above would only be
 # missed in production
 if git -C "$WEB_DIR" rev-parse --git-dir >/dev/null 2>&1; then
   while IFS= read -r f; do
-    case " $page $images " in
+    case " $page $images $(echo $ui) ui-s75/STATUS.md " in
       *" $f "*) ;;
       *) fail "site/$f is tracked but not in this script's page or image list" ;;
     esac
@@ -75,7 +78,8 @@ fi
 rm -rf "$OUT"
 mkdir -p "$OUT/dist" "$OUT/img"
 
-for f in $page $images; do
+for f in $page $images $ui; do
+  mkdir -p "$OUT/$(dirname "$f")"
   cp "$SITE/$f" "$OUT/$f"
 done
 

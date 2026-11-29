@@ -66,7 +66,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
-import { UI_READ, guestGone, pageCall } from "./lib/page.mjs";
+import { UI_READ, guestGone, loadOwnFlash, pageCall, pressStart, sel, setSettings } from "./lib/page.mjs";
 import { median } from "./lib/stats.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -296,7 +296,7 @@ async function runOnce(spec, run) {
   const tag = `${distDir(spec)}-r${run}`;
   const shoot = async (what) => {
     try {
-      await pageCall((async () => (await p.$("#lcd")).screenshot({ path: `${outBase}-${tag}-${what}.png` }))(),
+      await pageCall((async () => (await p.$(sel("lcd"))).screenshot({ path: `${outBase}-${tag}-${what}.png` }))(),
                      "screenshot", 35000);
     } catch {}
   };
@@ -307,19 +307,9 @@ async function runOnce(spec, run) {
       { waitUntil: "domcontentloaded", timeout: 120000 });
     // the scenes are measured without the GSM network the page gives EL71
     // by default, as the numbers before it were
-    await p.evaluate(() => {
-      const gsm = document.querySelector("#gsm");
-      gsm.checked = false;
-      for (const type of ["input", "change"]) gsm.dispatchEvent(new Event(type, { bubbles: true }));
-    });
     if (cdp) {
-      // a phone's layout keeps both in closed sheets, out of a pointer's reach
-      await p.evaluate(() => {
-        const st = document.querySelector("#startup");
-        st.value = "ONLINE";
-        st.dispatchEvent(new Event("change", { bubbles: true }));
-        document.querySelector("#ff-mode-own").click();
-      });
+      await setSettings(p, { startup: "ONLINE", gsm: false });
+      await p.waitForSelector(sel("fullflash-input"), { state: "attached", timeout: 30000 });
       // the browser cannot open a path of this machine
       const bytes = readFileSync(flash), step = 3 << 20;
       await p.evaluate(() => { window.__sbFlash = []; });
@@ -332,23 +322,23 @@ async function runOnce(spec, run) {
         const dt = new DataTransfer();
         dt.items.add(new File(window.__sbFlash, name));
         delete window.__sbFlash;
-        const el = document.querySelector("#fullflash");
+        const el = document.querySelector('[data-test="fullflash-input"]');
         el.files = dt.files;
         el.dispatchEvent(new Event("change", { bubbles: true }));
       }, path.basename(flash));
+      await p.waitForFunction(() => window.__ui?.mode === "own", null, { timeout: 30000 });
     } else {
-      await p.selectOption("#startup", "ONLINE");
-      await p.click("#ff-mode-own");
-      await p.setInputFiles("#fullflash", [flash]);
+      await loadOwnFlash(p, [flash], { startup: "ONLINE", gsm: false });
     }
+    await p.waitForFunction(() => window.__ui.ready, null, { timeout: 30000 }).catch(() => {});
     const t0 = Date.now();
-    await p.click("#btn-start");
+    await pressStart(p);
     // Playwright's own timeout does not hold on a frozen page
     await pageCall(p.waitForFunction(() => !!window.__qemu?._wasm_insns, null, { timeout: 240000 }),
                    "waiting for the engine", 245000);
 
     const grab = () => pageCall(p.evaluate(() => {
-      const c = document.getElementById("lcd");
+      const c = document.querySelector('[data-test="lcd"]');
       const d = c.getContext("2d").getImageData(0, 0, c.width, c.height);
       return { width: d.width, height: d.height, data: Array.from(d.data) };
     }), "LCD grab");

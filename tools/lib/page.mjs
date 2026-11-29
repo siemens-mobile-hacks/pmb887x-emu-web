@@ -1,25 +1,136 @@
-// Driving the page's own-file boot the way a user does: the Startup mode,
-// optionally the GSM option, the image (with its sidecars), then the device
-// and Start. Every option left undefined is left as the page has it.
+// Driving the page (the S75 UI, site/ui-s75/) the way a user does. The UI
+// marks what tools press with data-test attributes ([data-test=start],
+// [data-test=stop], ...) and keeps its file pickers in the document
+// ([data-test=fullflash-input], [data-test=card-image-input]).
+// window.__ui is the run state (idle | downloading | recovering | booting |
+// running), window.__s75 the UI's own state.
+
+export const sel = (name) => `[data-test="${name}"]`;
+
+// The settings the next Start boots with, as the UI's SIM & network and
+// Advanced screens set them: startup (ONLINE | PTEST | OFFLINE), gsm (the GSM
+// network), relay (the virtual network), sim ("virtual" | "none"), operator
+// (MCC + MNC, "00101"), imei, esn. Keys left undefined stay as they are.
+export async function setSettings(page, opts = {}) {
+  const set = Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined));
+  if (!Object.keys(set).length) return;
+  await page.waitForFunction(() => window.__s75?.S, null, { timeout: 30000 });
+  await page.evaluate((o) => {
+    const U = window.__s75;
+    const s = U.S.set;
+    if (o.operator != null) { s.mcc = String(o.operator).slice(0, 3); s.mnc = String(o.operator).slice(3); }
+    for (const k of ["startup", "gsm", "relay", "sim", "imei", "esn"]) if (k in o) s[k] = o[k];
+    U.pushSettings();
+    U.invalidate();
+  }, set);
+}
+
+// Back to the Phone emulator screen: every screen and popup closed
+export async function toBase(page) {
+  await page.evaluate(() => {
+    const U = window.__s75;
+    U.S.popups.length = 0;
+    U.S.menu = null;
+    while (U.S.layers.length) U.back();
+    U.invalidate();
+  });
+  await page.waitForTimeout(100);
+}
+
+// Start from the Phone emulator screen, the way a user does; a "No memory
+// card slot" question is answered Start. The question comes a frame after
+// the click, so it is waited for (up to 1.5 s, as pressStop waits for its
+// own), the wait cut short once the run has left idle without one.
+export async function pressStart(page) {
+  await toBase(page);
+  await page.click(sel("start"));
+  const confirm = page.locator(sel("start-confirm"));
+  await page.waitForFunction(() => document.querySelector('[data-test="start-confirm"]')
+    || window.__ui?.state !== "idle", null, { timeout: 1500 }).catch(() => {});
+  if (await confirm.isVisible().catch(() => false)) await confirm.click();
+}
+
+// Stop as a user does: Stop phone (from the controls on a phone layout) and
+// Stop in the question that follows; Stop or Cancel on Please wait
+export async function pressStop(page) {
+  const stop = page.locator(`${sel("stop")}:visible`).first();
+  if (!(await stop.isVisible().catch(() => false))) {
+    const open = page.locator(sel("open-controls")).first();
+    if (await open.isVisible().catch(() => false)) await open.click();
+  }
+  await page.locator(`${sel("stop")}:visible`).first().click();
+  const confirm = page.locator(sel("stop-confirm"));
+  await confirm.waitFor({ state: "visible", timeout: 1500 }).then(() => confirm.click(), () => {});
+}
+
+// From the Phone stopped screen a run ends on back to the Phone emulator
+// screen (Launch another phone), where pressStart() finds Start; nothing
+// when that screen does not show up within ms
+export async function leaveStopped(page, ms = 3000) {
+  const another = page.locator(`${sel("launch-another")}:visible`).first();
+  await another.waitFor({ state: "visible", timeout: ms }).then(() => another.click(), () => {});
+}
+
+// Click a control of the running phone ([data-test=name]: record, sound,
+// screenshot, ...), opening the controls first where a phone-sized layout
+// keeps it behind them
+export async function clickControl(page, name, clickOpts = {}) {
+  const target = () => page.locator(`${sel(name)}:visible`).first();
+  if (!(await target().isVisible().catch(() => false))) {
+    const open = page.locator(`${sel("open-controls")}:visible`).first();
+    if (await open.isVisible().catch(() => false)) await open.click();
+  }
+  await target().click(clickOpts);
+}
+
+// The page's own-file boot: the settings, then the image (with its
+// sidecars) into the UI's file picker. Every option left undefined is left
+// as the page has it.
 //
 // device: picked once the page's own detection of the image has landed, and
 // the wait ends only when the page reports that device as ready.
-export async function loadOwnFlash(page, files, { startup, gsm, device } = {}) {
-  if (startup !== undefined) await page.selectOption("#startup", startup);
-  if (gsm !== undefined) await page.setChecked("#gsm", gsm);
-  await page.click("#ff-mode-own");
-  await page.setInputFiles("#fullflash", files);
-  if (device === undefined) return;
+// siemensMode (Siemens keys: "recalc" | "recover-esn" | "as-is"): set once
+// the device is known, and only where the page offers it (an own Siemens
+// image); B.s.siemensMode says afterwards whether it took.
+export async function loadOwnFlash(page, files, { startup, gsm, device, siemensMode } = {}) {
+  await page.waitForSelector(sel("fullflash-input"), { state: "attached", timeout: 30000 });
+  await setSettings(page, { startup, gsm });
+  await page.setInputFiles(sel("fullflash-input"), files);
+  await page.waitForFunction(() => window.__ui?.mode === "own", null, { timeout: 30000 });
+  if (device === undefined && siemensMode === undefined) return;
   // a file the page cannot place is never ready on its own
   await page.waitForFunction(() => window.__ui.ready, null, { timeout: 30000 }).catch(() => {});
-  await page.selectOption("#device", device);
-  await page.waitForFunction((d) => window.__ui.ready && window.__ui.device === d, device,
-                             { timeout: 30000 });
+  if (device !== undefined) {
+    await page.evaluate((d) => window.__s75.B.setDevice(d), device);
+    await page.waitForFunction((d) => window.__ui.ready && window.__ui.device === d, device,
+                               { timeout: 30000 });
+  }
+  if (siemensMode !== undefined) {
+    await page.evaluate((m) => {
+      const B = window.__s75.B;
+      if (B.s.siemensKeys) B.setSiemensMode(m);
+    }, siemensMode);
+  }
 }
 
+// loadOwnFlash, then Start once the page is ready. Resolves to Date.now()
+// as Start is pressed, for tools that time the boot from there.
 export async function bootOwnFlash(page, files, opts) {
   await loadOwnFlash(page, files, opts);
-  await page.click("#btn-start");
+  await page.waitForFunction(() => window.__ui.ready, null, { timeout: 30000 }).catch(() => {});
+  const t0 = Date.now();
+  await pressStart(page);
+  return t0;
+}
+
+// What the page says it is doing, in one line: the run state, and what it
+// downloads (from B.s: window.__ui.progress is only as new as the last render)
+export function pill(page) {
+  return page.evaluate(() => {
+    const s = window.__s75.B.s;
+    return [window.__ui.state, s.emuState === "downloading" && `${s.dlWhat} ${s.dlLoaded}/${s.dlTotal || "?"}`]
+      .filter(Boolean).join(" · ");
+  });
 }
 
 // A page whose main thread is frozen never settles an evaluate, a $ or a

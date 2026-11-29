@@ -9,6 +9,7 @@
 // one access do".
 import { chromium } from "playwright-core";
 import { fileURLToPath } from "node:url";
+import { bootOwnFlash } from "./lib/page.mjs";
 
 const argv = process.argv.slice(2);
 const opt = (n, d) => { const i = argv.indexOf("--" + n); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
@@ -34,12 +35,10 @@ const p = await b.newPage();
 // de-duplicates, which loses the rate -- and the rate is the question).
 await p.goto(`http://127.0.0.1:${port}/?trace=${spec}&tracebuf=1&dist=${dist}`,
              { waitUntil: "domcontentloaded", timeout: 120000 });
-await p.selectOption("#startup", "ONLINE");
-await p.click("#ff-mode-own");
-await p.setInputFiles("#fullflash",
+await bootOwnFlash(p,
   [here + "../fullflashes/" + board.flash,
-   ...board.sidecars.map((f) => here + "../fullflashes/" + f)]);
-await p.click("#btn-start");
+   ...board.sidecars.map((f) => here + "../fullflashes/" + f)],
+  { startup: "ONLINE" });
 await new Promise((r) => setTimeout(r, from * 1000));
 
 // Sample a short window: past 30k lines the buffer drops its oldest 10k, so

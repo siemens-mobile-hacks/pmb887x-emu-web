@@ -1,0 +1,92 @@
+// What every part of the S75 UI shares: the bridge into app.js (B), this
+// draw's snapshot of its state (s), the UI's own state (S) and the
+// navigation calls main.js fills in.
+
+export const U = {
+  B: null,
+  s: null,
+  S: null,
+  layout: "phone",      // "phone" or "desktop"
+  land: false,          // a phone layout on a wide, short window
+  invalidate() {},
+  open() {},            // push a screen
+  back() {},            // pop the top screen
+  popup() {},           // open a popup
+  closePopup() {},
+  blurField: null,      // the field whose focusout check is running
+  phase() { return "idle"; },
+};
+
+import { store } from "../settings.js";
+import { MEDIUM_CPS, SMALL_CPS } from "./fontcps.js";
+export { store };
+
+const SETTINGS_KEY = "s75-settings";
+
+export function loadSettings(defaults) {
+  const def = {
+    sim: "virtual", mcc: "001", mnc: "01", gsm: true, relay: true, showNum: true, nick: "",
+    startup: "ONLINE", imei: defaults.imei, esn: defaults.esn, mic: false,
+  };
+  let kept = {};
+  try { kept = JSON.parse(store.get(SETTINGS_KEY) ?? "{}") ?? {}; } catch { kept = {}; }
+  const set = { ...def };
+  for (const k of Object.keys(def)) if (typeof kept[k] === typeof def[k]) set[k] = kept[k];
+  return { set, def };
+}
+
+export function saveSettings(set) {
+  store.set(SETTINGS_KEY, JSON.stringify(set));
+}
+
+export const RX = {
+  mcc: /^\d{3}$/,
+  mnc: /^\d{2,3}$/,
+  imei: /^\d{15}$/,
+  esn: /^[0-9A-Fa-f]{8}$/,
+};
+export const BAD = {
+  mcc: "MCC must be 3 digits.",
+  mnc: "MNC must be 2 or 3 digits.",
+  imei: "IMEI must be 15 digits.",
+  esn: "ESN must be 8 hex characters.",
+};
+
+// The characters S75 Medium and Small draw (fontcps.js), for what the page
+// draws but does not write: '?' stands in for the rest, as on the phone
+const cpSet = (list) => {
+  const set = new Set();
+  for (const x of list) {
+    if (typeof x === "number") set.add(x);
+    else for (let c = x[0]; c <= x[1]; c++) set.add(c);
+  }
+  return set;
+};
+const mediumCps = cpSet(MEDIUM_CPS);
+const smallCps = cpSet(SMALL_CPS);
+
+// characters the fonts lack, drawn as the nearest one they have
+const SWAP = { "—": "–", "“": '"', "”": '"', "‘": "'", "’": "'", "−": "-", "⌫": "Backspace" };
+
+export function fontSafe(text, small = false) {
+  const set = small ? smallCps : mediumCps;
+  const has = (str) => !set || [...str].every((x) => x === "\n" || set.has(x.codePointAt(0)));
+  let out = "";
+  for (const ch of String(text ?? "")) {
+    if (has(ch)) out += ch;
+    else if (SWAP[ch] && has(SWAP[ch])) out += SWAP[ch];
+    else out += "?";
+  }
+  return out;
+}
+
+// the nickname: S75 Medium's characters only, at most 16
+export function nickFilter(text) {
+  let out = "";
+  for (const ch of String(text)) {
+    if (mediumCps && !mediumCps.has(ch.codePointAt(0))) continue;
+    if ([...out].length >= 16) break;
+    out += ch;
+  }
+  return out;
+}

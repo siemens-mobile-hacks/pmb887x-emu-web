@@ -31,7 +31,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { fullflash, files as fullflashFiles } from "./testflash.mjs";
-import { pageCall } from "./lib/page.mjs";
+import { bootOwnFlash, pageCall, pressStop, sel } from "./lib/page.mjs";
 
 const TOOLS = path.dirname(fileURLToPath(import.meta.url));
 const SOCK = path.join(TOOLS, ".session.sock");
@@ -120,10 +120,7 @@ async function boot(params = []) {
   params = params.filter((p) => p !== "rw=1");
   const q = params.length ? "?" + params.join("&") : "";
   await page.goto(URL_() + q, { waitUntil: "networkidle", timeout: 120000 });
-  await page.selectOption("#startup", "ONLINE");
-  await page.click("#ff-mode-own");
-  await page.setInputFiles("#fullflash", fullflashFiles); // + .cfi-efa sidecar if present (LG)
-  await page.click("#btn-start");
+  await bootOwnFlash(page, fullflashFiles, { startup: "ONLINE" }); // + .cfi-efa sidecar if present (LG)
   bootAt = Date.now();
   lastSample = null;
   // wait for the wasm module object to exist
@@ -147,7 +144,7 @@ const PROBE = `(() => {
            // parsed EXIT report covers the x65 dump that has no >>EXIT<<
            state: ui.state || "", exitCode: ui.exitCode ?? null,
            exitReport: ui.exit ? ["EXIT", ui.exit.type, ui.exit.code].filter(Boolean).join(" ") : "",
-           status: document.querySelector("#status-text")?.textContent || "" };
+           status: [ui.state, ui.progress?.msg, ui.error].filter(Boolean).join(" · ") };
 })()`;
 
 // a page whose main thread is stuck never answers an evaluate, and wait
@@ -231,14 +228,14 @@ const commands = {
     if (!page) throw new Error("no page");
     const out = args[0] ? path.resolve(args[0]) : path.join(TOOLS, "session-shot.png");
     await page.screenshot({ path: out });
-    const lcd = await page.$("#lcd");
+    const lcd = await page.$(sel("lcd"));
     if (lcd) await lcd.screenshot({ path: out.replace(/\.png$/, "-lcd.png") });
     return `saved ${out} (+ -lcd.png)`;
   },
   key: async (args) => {
     if (!page) throw new Error("no page");
     const btn = await page.$(`[data-key="${args[0]}"]`);
-    if (!btn) throw new Error(`no key '${args[0]}' (see #keypad button[data-key] in site/index.html)`);
+    if (!btn) throw new Error(`no key '${args[0]}' (see the keypad's button[data-key] in site/keyboards.js)`);
     // hold the button: an instant down/up is dropped by the firmware's
     // keypad scan often enough to derail a scripted navigation
     // key <name> [holdMs]: a hold >~100 ms is a long-press to the firmware
@@ -263,8 +260,8 @@ const commands = {
   },
   stop: async () => {
     if (!page) throw new Error("no page");
-    await page.click("#btn-stop");
-    return "stop clicked";
+    await pressStop(page);
+    return "stop pressed";
   },
   quit: async () => { setTimeout(() => shutdown(), 100); return "bye"; },
 };

@@ -1,15 +1,8 @@
-// The pill's network badge (#gprs in index.html, renderGprs in app.js):
-// what it shows for the relay's state (gprs-net.js). No DOM, so tests/unit
-// can drive it.
+// The GPRS state the UI draws (README 6: the GPRS row and the status bar's
+// GPRS picture), from the cell's IP side (gprs-net.js). No DOM, so
+// tests/unit can drive it.
 
-// the bearer names the tag has glyphs for (#gsm-bearer-* in index.html)
-export const BEARERS = ["GPRS", "EDGE"];
-export const bearerOf = (name) => BEARERS.includes(name) ? name : "GPRS";
-
-// the states in which the badge follows the gateway link
-const LINK = new Set(["connecting", "online", "offline", "refused"]);
-
-// gprs-net.js's close reasons (CLOSED there), short, for the status line;
+// gprs-net.js's close reasons (CLOSED there), short, for the GPRS row;
 // anything else is a link that did not come up or went away
 const SHORT = {
   4001: "two phones online",
@@ -22,49 +15,52 @@ const SHORT = {
 };
 export const shortReason = (code) => SHORT[code] ?? "unreachable";
 
-// badge is what the badge stands for (gprsBadge() in app.js): the cell's
-// "nonet", "registered" or "attached", "idle" on a dist that cannot read the
-// cell, or the link's "connecting", "online", "offline" or "refused" (from
-// the phone's first data on, whatever the cell says). g is the GprsNet,
-// retryIn the redial countdown in seconds (0: none), bearer the tag's word,
-// via what the phone is registered through: the relay's host, else "local"
-// (the emulator's own cell). Gives the antenna (net: the cell), the tag (gprs: the
-// link), the bearer it spells, the desktop status line and its tone ("",
-// "warn" or "off"), and whether the amounts sent and received show: from
-// the phone's first data, which is what dials the link, until Stop.
-export function badgeView(badge, g, { retryIn = 0, bearer = "GPRS", via = "local" } = {}) {
-  const cell = g.ms === null ? "unknown"
-    : g.registered || g.gprsAttached ? "registered" : "nonet";
-  const link = LINK.has(badge);
-  const b = bearerOf(bearer);
-  let status, tone = "";
-  switch (badge) {
-    case "nonet": status = "No network"; break;
-    case "registered": status = `Registered (${via})`; break;
-    case "attached": status = `${b} attached` + (g.pdpActive ? " · context active" : ""); break;
-    case "idle": status = `${b} not used yet`; break;
+// What the link shows (__ui.gprs.state): "off" with no GprsNet, "refused"
+// for a close that will not be dialled again, "active" while an arrow is lit
+// (lit: { tx, rx }), else the link's own state.
+export function gprsShown(g, lit = {}) {
+  if (!g || g.state === "off") return "off";
+  if (g.state === "offline" && g.retryAt === Infinity) return "refused";
+  if (g.state === "online" && (lit.tx || lit.rx)) return "active";
+  return g.state;
+}
+
+// What the state stands for (__ui.gprs.badge): the link when there is one or
+// was one (connecting, online, offline, refused), else what the cell says
+// of the phone (nonet, registered, attached); "idle" on a dist that cannot
+// read the cell (no _wasm_gsm_state).
+export function gprsBadge(g, lit = {}) {
+  const link = gprsShown(g, lit);
+  if (link === "active") return "online";
+  if (link !== "idle") return link;
+  if (g.ms === null) return "idle";
+  return g.gprsAttached ? "attached" : g.registered ? "registered" : "nonet";
+}
+
+// The GPRS row and the bar's picture for g: the row's picture ({ fw } or
+// { crop }, dim) and its alt, the text, the retry after it ("retry in N s",
+// "waiting for the phone", null when the close is final), the spoken label,
+// the bar's picture (icon) and whether the Data row shows. retryIn is the
+// redial countdown in seconds, host the relay's.
+export function gprsView(g, { retryIn = 0, lit = {}, host = "" } = {}) {
+  const notAttached = { crop: "sb_gprs", dim: true, text: "not attached", label: "GPRS not attached", none: true };
+  switch (gprsShown(g, lit)) {
+    case "off": return notAttached;
     case "connecting":
-      // a reason is kept from the close while the link is dialled again
-      status = g.reason ? `${b} reconnecting…` : `${b} connecting…`;
-      tone = "warn";
-      break;
-    case "online": status = `${b} Connected`; break;
+      return { fw: "1728", alt: "Connecting to:", text: host, label: "GPRS connecting", icon: { fw: "0538" } };
     case "offline":
-      status = `${b} offline · ` + (retryIn > 0 ? `${shortReason(g.code)} · retry ${retryIn}s` : "waiting for data");
-      tone = "off";
-      break;
-    case "refused": status = `${b} refused · ${shortReason(g.code)}`; tone = "off"; break;
-    default: status = "";
+    case "refused": {
+      const retry = g.retryAt === Infinity ? null : retryIn > 0 ? `retry in ${retryIn} s` : "waiting for the phone";
+      return { fw: "0538", alt: "GPRS offline:", text: shortReason(g.code), retry, label: "GPRS offline", icon: { fw: "0538" }, data: true };
+    }
+    case "online":
+    case "active": {
+      const pic = lit.tx && lit.rx ? "sb_gprs_540" : lit.rx ? "sb_gprs_541" : lit.tx ? "sb_gprs_542" : "sb_gprs";
+      const label = lit.tx && lit.rx ? "GPRS: data both ways" : lit.rx ? "GPRS: receiving" : lit.tx ? "GPRS: sending" : "GPRS connected";
+      return { crop: "sb_gprs", alt: "Connected to:", text: host, label, icon: { crop: pic }, data: true };
+    }
+    default:
+      if (g.gprsAttached) return { crop: "sb_gprs", alt: "Connected to:", text: host, label: "GPRS connected", icon: { crop: "sb_gprs" }, data: true };
+      return notAttached;
   }
-  // the antenna follows the cell after the phone's first data too: a link
-  // that outlives the registration says so
-  if (link && cell === "nonet") {
-    status += " · no network";
-    if (!tone) tone = "warn";
-  }
-  return {
-    net: cell,
-    gprs: badge === "attached" || link ? badge : "none",
-    bearer: b, status, tone, amounts: link,
-  };
 }

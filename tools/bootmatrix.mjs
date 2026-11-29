@@ -25,7 +25,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { files as defaultFiles } from "./testflash.mjs";
-import { bounded } from "./lib/page.mjs";
+import { bootOwnFlash, bounded, sel } from "./lib/page.mjs";
 
 const TOOLS = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(TOOLS, "..");
@@ -81,9 +81,7 @@ const WATCH = `
 
 const pages = [];
 for (const r of runs) {
-  // wide enough for the three-column layout: below 900px the Firmware and
-  // Run panels are bottom sheets, and a driver would have to open one to
-  // reach the controls it sets here
+  // the desktop layout (at least 1268x621): Start and Stop phone in view
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.on("pageerror", (e) => {
     console.log(`[${r.label}] pageerror: ${String(e).slice(0, 200)}`);
@@ -91,10 +89,7 @@ for (const r of runs) {
   });
   await page.goto(`http://127.0.0.1:${PORT}/${r.query ? "?" + r.query : ""}`, { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.addScriptTag({ content: WATCH });
-  await page.selectOption("#startup", "ONLINE");
-  await page.click("#ff-mode-own");
-  await page.setInputFiles("#fullflash", r.files);
-  await page.click("#btn-start");
+  await bootOwnFlash(page, r.files, { startup: "ONLINE" });
   r.page = page;
   pages.push(r);
   await new Promise((res) => setTimeout(res, 1500)); // stagger page starts
@@ -122,7 +117,7 @@ for (const p of pages) {
   if (p.unresponsive) continue;
   const shot = path.join(TOOLS, `matrix-${p.label}.png`);
   await bounded(p.page.screenshot({ path: shot }), null);
-  const lcd = await bounded(p.page.$("#lcd"), null);
+  const lcd = await bounded(p.page.$(sel("lcd")), null);
   if (lcd) await bounded(lcd.screenshot({ path: path.join(TOOLS, `matrix-${p.label}-lcd.png`) }), null);
 }
 const out = {};

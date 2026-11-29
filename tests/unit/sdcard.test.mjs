@@ -190,3 +190,34 @@ test("a conflict copy is written once, and never over a file on the disk", async
   assert.equal(text(root.kids.get("n~phone2.txt").data), "edited on the phone");
   assert.equal(root.kids.has("n~phone3.txt"), false);
 });
+
+test("a folder read that fails keeps the last agreed state: the phone's edit and deletion still apply", async () => {
+  const root = new MemDir();
+  await put(root, "a.txt", "host a");
+  await put(root, "b.txt", "host b");
+  await put(root, "c.txt", "host c");
+  const sync = new CardSync({ dir: root });
+  const agreed = await sync.initialImage();
+  await sync.pull(agreed);
+
+  // the rebuild's folder read fails: the folder lists, but the first file's
+  // contents cannot be read
+  const a = root.kids.get("a.txt");
+  a.getFile = async () => {
+    const f = await MemFileHandle.prototype.getFile.call(a);
+    return { size: f.size, lastModified: f.lastModified, arrayBuffer: async () => { throw err("NotReadableError"); } };
+  };
+  await assert.rejects(sync.rebuild(), /NotReadableError/);
+  delete a.getFile;
+
+  // the phone still holds the agreed card: it edits a.txt and deletes b.txt
+  await sync.pull(buildImage([
+    { path: "a.txt", data: bytes("phone edit"), mtime: clock },
+    { path: "c.txt", data: bytes("host c"), mtime: clock },
+  ]));
+  assert.deepEqual([...root.kids.keys()].sort(), ["a.txt", "c.txt"]);
+  assert.equal(text(root.kids.get("a.txt").data), "phone edit");
+
+  const card = readImage(await sync.rebuild());
+  assert.deepEqual(card.map((e) => [e.path, text(e.data)]).sort(), [["a.txt", "phone edit"], ["c.txt", "host c"]]);
+});

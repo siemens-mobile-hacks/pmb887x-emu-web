@@ -5,10 +5,12 @@
 // (git.siepatch.dev, CORS-enabled), exactly as a user's browser would.
 // Covers: select-only-no-download, lazy download with progress on Start,
 // Cache API persistence across reloads, boot-from-cache (flash + .cfi-efa
-// sidecar into MEMFS), the Preset/Own file modes, and Clear cache.
+// sidecar into MEMFS), the Preset/Own file modes, and Clear cache, through
+// the preset's row on the Phone emulator screen (desktop layout).
 import { chromium } from "playwright-core";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { leaveStopped, loadOwnFlash, pill, pressStart, pressStop, sel, toBase } from "./lib/page.mjs";
 
 const REPO = "https://git.siepatch.dev/api/v1/repos/siepatch/fullflashes/raw/";
 
@@ -33,42 +35,50 @@ await page.goto(`http://127.0.0.1:${process.env.PORT || 8080}/`, { waitUntil: "n
 
 let fail = 0;
 const assert = (name, ok) => { console.log(`${ok ? "ok  " : "FAIL"} ${name}`); if (!ok) fail++; };
-const statusText = () => page.$eval("#ff-preset-status", (s) => s.textContent);
-const pillText = () => page.$eval("#status-text", (s) => s.textContent);
-const hidden = (sel) => page.$eval(sel, (e) => e.hidden);
+const ID = "ke800v11b";
+const rowSel = sel("preset:" + ID);
+// the preset's row on the Phone emulator screen: its text (the cache line
+// under the selected one) and whether it offers Clear cache
+const rowText = () => page.locator(rowSel).first().textContent();
+const clearBtn = () => page.locator(rowSel).first().getByRole("button", { name: "Clear cache" });
+const cacheState = () => page.evaluate((id) => {
+  const B = window.__s75.B;
+  return B.presetCacheState(B.presets.find((p) => p.id === id));
+}, ID);
+const repoReqs = [];
+page.on("request", (r) => { if (r.url().startsWith(REPO)) repoReqs.push(r.url()); });
+// the Phone stopped screen guards an unsaved flash against leaving the page
+page.on("dialog", (d) => d.accept().catch(() => {}));
 
 // 1. selecting a preset must NOT download anything yet
-await page.selectOption("#ff-preset", "ke800v11b");
-await page.waitForFunction(
-  () => document.getElementById("ff-preset-status").textContent.includes("128"));
-assert("no auto-download: " + await statusText(),
-  (await statusText()) === "Not downloaded · fetches 128 MiB on Start");
-assert("Clear cache hidden (nothing cached)", await hidden("#ff-preset-delete"));
-assert("device line", (await page.$eval("#ff-preset-device", (e) => e.textContent))
-  === "Device: lg-ke800 (from preset)");
-assert("keyboard inferred", (await page.$eval("#kbd-keyboard", (s) => s.value)) === "ke800");
-assert("no file input in preset mode", !(await page.$("#fullflash")));
+await page.waitForSelector(rowSel, { timeout: 30000 });
+await page.click(rowSel);
+await page.waitForFunction((id) => window.__ui.preset === id && window.__ui.mode === "preset", ID);
+await page.waitForTimeout(1000);
+assert("no auto-download: " + (await rowText()).trim(),
+  repoReqs.length === 0 && !(await cacheState())?.count && / · download/.test(await rowText()));
+assert("Clear cache hidden (nothing cached)", !(await clearBtn().count()));
+assert("device from the preset", (await page.evaluate(() => window.__ui.device)) === "lg-ke800");
+assert("keyboard inferred", (await page.evaluate(() => window.__s75.B.s.kbd)) === "ke800");
 
-// 2. Start triggers the download (progress in the pill and on the status
-//    line), then boots from it
-await page.click("#btn-start");
-await page.waitForFunction(
-  () => /^Downloading · /.test(document.getElementById("status-text").textContent),
-  null, { timeout: 300000 });
-assert("pill shows download progress: " + await pillText(), true);
-assert("Cancel replaced Start", !(await page.$("#btn-start")) && !!(await page.$("#btn-stop")));
-assert("preset line shows progress: " + await statusText(),
-  /^Downloading · /.test(await statusText()));
+// 2. Start triggers the download (progress on Please wait), then boots
+//    from it
+await pressStart(page);
+await page.waitForFunction(() => window.__ui.state === "downloading", null, { timeout: 300000 });
+await page.waitForFunction(() => window.__s75.B.s.dlLoaded > 0, null, { timeout: 60000 }).catch(() => {});
+assert("Please wait shows download progress: " + await pill(page),
+  await page.evaluate(() => window.__s75.B.s.dlWhat === "fullflash" && window.__s75.B.s.dlLoaded > 0));
+// Please wait is a dialog over the Phone emulator screen, whose Start stays
+// in the document under it
+const wait = page.getByRole("dialog").filter({ hasText: "Please wait" });
+assert("Please wait offers Cancel",
+  (await wait.locator(sel("stop")).first().textContent().catch(() => "")).trim() === "Cancel");
 await page.screenshot({ path: "preset-web-dl.png" }).catch(() => {});
-await page.waitForFunction(
-  () => window.__ui.state === "running", null, { timeout: 300000 });
-// "· slow" is appended whenever the guest has been under 0.80x for 3 s
-assert("boot status: " + await pillText(), /^Running · \d+:\d\d( · slow)?$/.test(await pillText()));
+await page.waitForFunction(() => window.__ui.state === "running", null, { timeout: 300000 });
+assert("boot status: " + await pill(page), await page.evaluate(() => window.__ui.state === "running" && !window.__ui.error));
 assert("booted device", (await page.evaluate(() => window.__ui.device)) === "lg-ke800");
-assert("preset now cached: " + await statusText(),
-  /^✓ Cached · 128(\.\d+)? MiB$/.test(await statusText()));
-assert("option label carries no cache suffix",
-  await page.$eval("#ff-preset option[value=ke800v11b]", (o) => !o.textContent.includes("cached")));
+const cached = await cacheState();
+assert("preset now cached: " + JSON.stringify(cached), !!cached?.complete);
 assert("fullflash in MEMFS",
   await page.evaluate(() => window.__qemu.FS.analyzePath("/data/fullflash.bin").exists));
 assert("EFA sidecar in MEMFS",
@@ -80,50 +90,50 @@ assert("cached bytes == repo bytes", await page.evaluate((fp) => {
   h = (h * 31 + a[a.length - 1]) >>> 0;
   return a.length === fp.len && h === fp.h;
 }, refFp));
-assert("Firmware panel locked while running",
-  await page.$eval("#firmware-panel", (f) => f.disabled) && !(await hidden("#ff-lock-note")));
-await page.click("#btn-stop").catch(() => {});
+assert("phone picker not offered while running",
+  !(await page.locator(`${rowSel}:visible`).count()) && !(await page.locator(`${sel("start")}:visible`).count()));
+await pressStop(page).catch(() => {});
 await page.waitForFunction(() => window.__ui.state === "idle", null, { timeout: 60000 });
-assert("panel unlocked after Stop", await page.$eval("#firmware-panel", (f) => !f.disabled));
 // the stopped run's MEMFS image is still there, and this one is an LG
 assert("exports stay available after Stop",
-  !(await page.$eval("#btn-save-flash", (b) => b.disabled))
-  && (await hidden("#export-caption")));
+  await page.evaluate(() => window.__s75.B.flashSize() > 0)
+  && await page.getByRole("button", { name: /^Flash/ }).first().isEnabled().catch(() => false));
 assert("EFA export offered for the LG run",
-  !(await hidden("#btn-save-efa")) && !(await page.$eval("#btn-save-efa", (b) => b.disabled)));
+  await page.getByRole("button", { name: /EFA sidecar/ }).first().isVisible().catch(() => false));
+await leaveStopped(page);
+assert("picker back after Launch another phone",
+  await page.locator(`${rowSel}:visible`).first().waitFor({ timeout: 5000 }).then(() => true, () => false));
 
 // 3. cache survives a reload; Own file mode keeps its own inference
 await page.reload({ waitUntil: "networkidle" });
-await page.selectOption("#ff-preset", "ke800v11b");
-await page.waitForFunction(
-  () => document.getElementById("ff-preset-status").textContent.startsWith("✓ Cached"),
-  null, { timeout: 60000 });
-assert("cached across reload: " + await statusText(), true);
-assert("Clear cache shown when cached", !(await hidden("#ff-preset-delete")));
+await page.waitForSelector(rowSel, { timeout: 30000 });
+await page.click(rowSel);
+await page.waitForFunction((s) => /Cached in this browser/.test(document.querySelector(s)?.textContent ?? ""),
+  rowSel, { timeout: 60000 });
+assert("cached across reload: " + (await rowText()).trim(), true);
+assert("Clear cache shown when cached", (await clearBtn().count()) > 0);
 
-await page.click("#ff-mode-own");
-assert("no preset dropdown in own-file mode", !(await page.$("#ff-preset")));
-await page.setInputFiles("#fullflash", [ff + "s75_working20060710172101.bin"]);
-assert("own-file inference works",
-  (await page.$eval("#device", (s) => s.value)) === "siemens-s75");
+await loadOwnFlash(page, [ff + "s75_working20060710172101.bin"]);
+await page.waitForFunction(() => window.__ui.device === "siemens-s75", null, { timeout: 15000 }).catch(() => {});
+assert("own-file inference works", (await page.evaluate(() => window.__ui.device)) === "siemens-s75");
 
 // 4. back to the preset (still cached) -> Clear cache empties it
-await page.click("#ff-mode-preset");
-await page.waitForFunction(
-  () => document.getElementById("ff-preset-status").textContent.startsWith("✓ Cached"),
-  null, { timeout: 60000 });
+await toBase(page);
+await page.evaluate(() => window.__s75.B.usePreset());
 assert("preset selection survived the mode round trip",
-  (await page.$eval("#ff-preset", (s) => s.value)) === "ke800v11b");
-await page.click("#ff-preset-delete");
-await page.waitForFunction(
-  () => document.getElementById("ff-preset-status").textContent.startsWith("Not downloaded"),
-  null, { timeout: 60000 });
-assert("Clear cache empties the cache: " + await statusText(),
+  (await page.evaluate(() => window.__ui.preset)) === ID);
+await page.click(rowSel);
+await page.waitForFunction((s) => /Cached in this browser/.test(document.querySelector(s)?.textContent ?? ""),
+  rowSel, { timeout: 60000 });
+await clearBtn().first().click();
+await page.waitForFunction((s) => !/Cached in this browser/.test(document.querySelector(s)?.textContent ?? ""),
+  rowSel, { timeout: 60000 });
+assert("Clear cache empties the cache: " + (await rowText()).trim(),
   await page.evaluate(async (url) => {
     const c = await caches.open("fullflashes-v1");
     return !(await c.match(url));
   }, REPO + "KE800v11b.bin"));
-assert("Clear cache hidden again", await hidden("#ff-preset-delete"));
+assert("Clear cache hidden again", !(await clearBtn().count()));
 
 await page.screenshot({ path: "preset-web.png" }).catch(() => {});
 await browser.close();

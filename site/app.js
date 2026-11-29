@@ -10,26 +10,27 @@
 //     MCP `press_key` tool uses (converted to linux keycodes, which is what
 //     this qemu fork's input layer consumes).
 
-import { KBD_KEYBOARDS, DEFAULT_KEYBOARD, pickVariant, applyKbdLayout, tapTable, forDevice, caseStep } from "./keyboards.js";
+import { KBD_KEYBOARDS, DEFAULT_KEYBOARD, pickVariant, applyKbdLayout, typingTable, forDevice, caseStep } from "./keyboards.js";
 import {
   PRESET_FULLFLASHES, SIDE_CAR_RE, inferDevice, detectDevice,
   cacheAvailable, cacheChecked, entryCacheState, downloadEntry, deleteEntry, readCachedEntry,
 } from "./fullflashes.js";
 import {
-  readIdentity, recalc, recoverEsn, cachedEsnCount, clearEsnCache, workerCount,
+  readIdentity, recalc, recoverEsn, cachedEsnCount, clearEsnCache, workerCount, cachedEsn,
 } from "./recalc.js";
 import { loadSiemensFW } from "./siemensfw.js";
 import { GprsNet } from "./gprs-net.js";
-import { badgeView } from "./gsm-badge.js";
 import { GsmRelay, relayOffered, simImsi } from "./gsm-relay.js";
 import { Mic } from "./mic.js";
 import { CardSync, cardImageName } from "./sdcard.js";
 import { buildShortUA } from "./ua.js";
+import { bootSettings, BOOT_DEFAULTS, store } from "./settings.js";
+import { gprsShown as gprsShownOf, gprsBadge as gprsBadgeOf } from "./gsm-badge.js";
 import { esnToOtp0, imeiToOtp1 } from "./otp.js";
 import { serialMessages, parseExit, EXIT_MARK, EXIT_HEAD } from "./exit-report.js";
 import {
   untar, boardText, readPanel, readBoardName, readAccessories,
-  boardCpu, gsmBoardHasRadio, boardHasDisplay, boardHasSimSlot, boardHasSdSlot,
+  boardCpu, gsmBoardHasRadio, boardHasDisplay, boardHasSimSlot, boardHasSdSlot, boardStartups,
 } from "./boards.js";
 
 /* ------------------------------------------------------------------ */
@@ -94,12 +95,17 @@ for (const [code, key] of Object.entries(CODE_TO_KEY)) {
 const $ = (id) => document.getElementById(id);
 // the page's query; it never changes while the page lives
 const QS = new URLSearchParams(location.search);
-// Remembered settings. With site data blocked the localStorage getter itself
-// throws; the page then runs on its defaults and remembers nothing.
-const store = {
-  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch { /* not remembered */ } },
-};
+// The UI (site/ui-s75/) hears about changes on uiBus and acts through
+// `uiBridge` at the bottom.
+const uiBus = new EventTarget();
+const uiEmit = (type, detail) => uiBus.dispatchEvent(new CustomEvent(type, { detail }));
+// the guest clock (ns) at this run's first LCD frame, which ends Booting and
+// starts the run time; null until then
+let firstFrameV = null;
+// the last run was ended by forceStop()
+let lastForced = false;
+// what reading the picked fullflash said (applyFullflashFile)
+let detectInfo = null;
 let qemuModule = null;   // current emscripten module instance
 let running = false;     // a guest is live (the module object outlives it)
 let gprsNet = null;      // the GSM cell's IP side (gprs-net.js) while it runs
@@ -120,6 +126,7 @@ let boardsBuf = null;
 let bootCancelled = false; // Stop pressed before boot()/bootSuite() had a live guest
 let startWaiting = false;  // a Start waiting for boards.tar
 const BOOT_CANCELLED = Symbol("boot cancelled");
+const ENGINE_BROKEN = Symbol("engine broken");   // distBroken() has said why
 // boot() and bootSuite() call this before every step that can take a while
 const checkCancel = () => { if (bootCancelled) throw BOOT_CANCELLED; };
 let boardsReady = null;   // loadBoards() promise — boot() awaits it
@@ -127,31 +134,29 @@ let boardsLoaded = false; // ...and it has filled the device list
 let pendingDevice = null; // device inferred from a fullflash picked before
                           // boards.tar finished loading (slow links)
 
-// The one place the whole UI reads its run state from:
-//   idle | downloading | recovering | booting | running | paused
+// The run's state, which the UI reads through the bridge (B.s.emuState):
+//   idle | downloading | recovering | booting | running
 // (recovering: the Siemens ESN sweep before a boot)
-// ("paused" has no trigger yet — qemu's wasm display backend exposes no
-// vm_stop; the pill, the export buttons and the lock all handle it, so
-// wiring one up is a one-liner here.)
 let emuState = "idle";
 let runStartedAt = 0;     // uptime origin, reset on every Start
-let uptimeTimer = 0;
-let dlLoaded = 0, dlTotal = 0; // the download in progress, for the pill
+let dlLoaded = 0, dlTotal = 0; // the download in progress
 let dlWhat = "fullflash";      // ...and whether it is the preset's or the engine's
 let esnPct = 0;                // ESN sweep progress, likewise
-let errorMsg = null;      // shown in place of the pill's state text
+let errorMsg = null;      // the last error, until the next Start
 let noEfaWarning = false; // this LG run booted without its EFA block
 let startBlocked = false; // a failure Start cannot recover from (isolation)
 // The exports read this run's MEMFS, which outlives the guest: once a boot
 // has got that far they stay available after Stop, until the next Start
 // replaces the image. ranDevice is the phone they belong to — only an LG
 // one has an EFA block to hand back.
-let exportsReady = false;
 let ranDevice = null;
 // the Accessory control's board, its profiles and the one plugged in; null
 // makes renderAccessory() read them again from the board config (a run boots
 // with the board's default plugged in)
 let acc = null;
+// the accessory chosen per board, before Start or during a run: a Restart,
+// Launch another phone and the next Start of that board keep it (4.13)
+const accChoice = new Map();
 // The filename the image came in under, so a saved dump is named after it.
 let ranFlashName = null;
 // What Advanced ▸ Siemens keys did to this run's image, for Copy diagnostics.
@@ -159,7 +164,7 @@ let keyReport = null;
 // The ESN sweep's AbortController while it runs — Cancel uses it, the way
 // downloadAbort works for a preset download.
 let esnAbort = null;
-// The guest has been slower than 0.80x for three seconds. Drawn on the pill
+// The guest has been slower than 0.80x for three seconds. Told to the UI
 // whether or not the HUD itself is shown.
 let slow = false;
 // The clock is banked for the guest's first ?bank= seconds of its own clock —
@@ -174,9 +179,6 @@ let banked = false;
 // Only the counters can tell: insns, halts and display updates frozen
 // *together* is a thread that is gone, not a guest that is idle or slow.
 let stalled = false;
-// A Stop has waited FORCE_STOP_AFTER_MS for the guest to exit: the action
-// is "Force stop" (forceStop) from then on.
-let quitStuck = false, quitTimer = 0;
 // the last thing qemu said before it stopped, and whatever killed a worker
 let fatalMsg = null;
 const logTail = [];
@@ -207,114 +209,38 @@ function describeError(x, depth = 0) {
 addEventListener("error", (e) => noteFatal(describeError(e)));
 addEventListener("unhandledrejection", (e) => noteFatal(describeError(e.reason)));
 
-const statusEl = $("status");
-const statusTextEl = $("status-text");
-const pillActionEl = $("pill-action");
-const captionEl = $("status-caption");
-// declared here, with the rest of the pill, because render() reaches the
-// HUD and render() runs long before the HUD section further down
+// HUD elements up here: render() reaches the HUD, and render() runs long
+// before the HUD section further down
 const hudEl = $("hud");
 const hudMetricsEl = $("hud-metrics");
 const hudEnvEl = $("hud-env");
 const hudRuler = $("hud-ruler");
-const hudChk = $("opt-hud");
+let hudOn = store.get("opt-hud") === "1";
 // render() reaches the HUD, and render() runs while the HUD section further
 // down is still in its temporal dead zone
 let hudReady = false;
-// render() hides this one while a capture runs, and render() likewise runs
-// before the fullscreen section further down — so it is declared up here.
-// iOS Safari has no Fullscreen API on anything but a <video>.
-const fsBtn = $("btn-fullscreen");
-const fsSupported = !!document.documentElement.requestFullscreen;
-
-function fmtMiB(bytes) {
-  const m = bytes / (1024 * 1024);
-  return (m >= 10 ? Math.round(m) : m.toFixed(1)) + " MiB";
-}
-
-// "23 / 64 MiB" — only the total carries the unit
-function fmtProgress(loaded, total) {
-  const m = loaded / (1024 * 1024);
-  return `${m >= 10 ? Math.round(m) : m.toFixed(1)} / ${fmtMiB(total)}`;
-}
-
-function mmss(ms) {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
 
 /* ------------------------------------------------------------------ */
-/* LCD overlay: the progress surface until the guest owns the screen    */
+/* progress: what the run is doing until the guest owns the screen      */
 /* ------------------------------------------------------------------ */
 
-const overlayEl = $("lcd-overlay");
-const overlayBar = $("ov-bar");
-
-// pct === null keeps the bar hidden (an indeterminate or instant step)
-function showOverlay(msg, sub = "", pct = null) {
-  overlayEl.classList.remove("hidden");
-  $("ov-msg").textContent = msg;
-  $("ov-sub").textContent = sub;
-  overlayBar.hidden = pct == null;
-  if (pct != null) overlayBar.firstElementChild.style.width = pct + "%";
-}
-
-function hideOverlay() {
-  overlayEl.classList.add("hidden");
+// The step under way ("downloading", "booting", "stopping", …; "" once the
+// guest owns the screen), for tools (__ui.progress). The UI words Please
+// wait from the run's state and the download and ESN counters.
+let progStep = "";
+function setProgress(step) {
+  progStep = step;
+  uiEmit("progress");
 }
 
 /* ------------------------------------------------------------------ */
 /* Firmware panel: Preset | Own file                                    */
 /* ------------------------------------------------------------------ */
 
-const fwFieldset = $("firmware-panel");
-// the one focusable thing in the panel a `disabled` fieldset cannot reach
-const advSummary = $("advanced").querySelector("summary");
-const modeBody = $("ff-mode-body");
-const segButtons = [$("ff-mode-preset"), $("ff-mode-own")];
-// Both mode bodies are built once and swapped in and out, so the one that
-// is not showing keeps its values (and its file chips) in the detached
-// subtree — and the one that is showing is the only one in the DOM.
-const presetBody = $("tpl-ff-preset").content.firstElementChild;
-const ownBody = $("tpl-ff-own").content.firstElementChild;
-
-const P = {
-  sel: presetBody.querySelector("#ff-preset"),
-  status: presetBody.querySelector("#ff-preset-status"),
-  clear: presetBody.querySelector("#ff-preset-delete"),
-  bar: presetBody.querySelector("#ff-preset-bar"),
-  device: presetBody.querySelector("#ff-preset-device"),
-};
-const O = {
-  body: ownBody,
-  input: ownBody.querySelector("#fullflash"),
-  slot: ownBody.querySelector("#ff-bin-slot"),
-  zone: ownBody.querySelector("#ff-bin-zone"),
-  chip: ownBody.querySelector("#ff-bin-chip"),
-  name: ownBody.querySelector("#ff-bin-name"),
-  size: ownBody.querySelector("#ff-bin-size"),
-  clear: ownBody.querySelector("#ff-bin-clear"),
-  pick: ownBody.querySelector("#ff-bin-pick"),
-  note: ownBody.querySelector("#ff-bin-note"),
-  device: ownBody.querySelector("#device"),
-  devNote: ownBody.querySelector("#ff-device-note"),
-  efaBlock: ownBody.querySelector("#ff-efa-block"),
-  efaInput: ownBody.querySelector("#ff-efa"),
-  efaSlot: ownBody.querySelector("#ff-efa-slot"),
-  efaZone: ownBody.querySelector("#ff-efa-zone"),
-  efaChip: ownBody.querySelector("#ff-efa-chip"),
-  efaName: ownBody.querySelector("#ff-efa-name"),
-  efaSize: ownBody.querySelector("#ff-efa-size"),
-  efaClear: ownBody.querySelector("#ff-efa-clear"),
-  efaPick: ownBody.querySelector("#ff-efa-pick"),
-  efaNote: ownBody.querySelector("#ff-efa-note"),
-};
-O.efaBlock.remove(); // non-LG by default: the block is not in the DOM at all
-
 let ffMode = "preset";
 let selectedPreset = null;  // PRESET_FULLFLASHES entry
-let presetState = { complete: false, count: 0, totalSize: 0 };
 let ownBin = null, ownEfa = null; // the picked File objects
+let ownDevice = "";         // the board an own file runs as ("" until known)
 let presetBusy = false;     // preset download in flight (during boot)
 let downloadAbort = null;   // its AbortController while it runs — Cancel uses it
 // The engine wasm prefetch (see the engine section by the ?dist block):
@@ -332,10 +258,11 @@ function presetById(id) {
   return PRESET_FULLFLASHES.find((p) => p.id === id) ?? null;
 }
 
-function setNote(el, kind, text) {
-  el.className = "inline-note" + (kind ? " " + kind : "");
-  el.textContent = text;
-  el.hidden = !text;
+// A note about the picked files, for the UI: id says which slot it is about
+// (bin, device, efa). An empty text clears nothing:
+// the UI shows each note once.
+function setNote(id, kind, text) {
+  if (text) uiEmit("note", { id, kind, text });
 }
 
 /* ------------------------------------------------------------------ */
@@ -347,29 +274,33 @@ function setNote(el, kind, text) {
 // modes are pmb887x-emu's: recalculate the keys for our identity (its
 // default), recover the ESN the stored keys answer to (--siemens-recover-esn),
 // or hand the image over untouched (--siemens-no-recalc).
-const SK = {
-  block: $("siemens-keys-block"),
-  grid: $("siemens-keys-block").parentElement,
-  // the block goes back in front of the IMEI/ESN pair it refers to, not at
-  // the end of the grid where a plain appendChild would put it
-  anchor: $("imei").closest("label"),
-  note: $("siemens-keys-note"),
-  clear: $("esn-cache-clear"),
-  radios: [...document.querySelectorAll('input[name="siemens-mode"]')],
-};
-SK.block.remove();  // not in the DOM until siemensKeysApply() says so
 const SIEMENS_MODE_KEY = "siemens-mode";
+const SIEMENS_MODES = ["recalc", "recover-esn", "as-is"];
+// Unlike the identity it is remembered: it is a choice about how the page
+// should behave, not a value to boot with.
+let siemensModeVal = SIEMENS_MODES.includes(store.get(SIEMENS_MODE_KEY))
+  ? store.get(SIEMENS_MODE_KEY) : "recalc";
 
 function siemensMode() {
-  return SK.radios.find((r) => r.checked)?.value ?? "recalc";
+  return siemensModeVal;
 }
 
-// Unlike the identity fields next to it this one is remembered: it is a
-// choice about how the page should behave, not a value to boot with.
-{
-  const stored = store.get(SIEMENS_MODE_KEY);
-  const match = SK.radios.find((r) => r.value === stored);
-  if (match) match.checked = true;
+// Brute-force ESN boots with the image's own IMEI and the ESN its keys
+// answer to, so that is what Advanced shows (022): read from the picked file
+// (readIdentity) once it is a Siemens one in that mode, the ESN from an
+// earlier recovery when there was one. null for what can't be read (or not
+// yet), which the UI shows as "–".
+let ownIdentity = null;   // { file, imei, esn }
+async function refreshOwnIdentity() {
+  const file = ownBin;
+  if (!file || siemensModeVal !== "recover-esn" || !siemensKeysApply()) return;
+  if (ownIdentity?.file === file) return;
+  ownIdentity = { file, imei: null, esn: null };
+  let id = null;
+  try { id = await readIdentity(new Uint8Array(await file.arrayBuffer())); } catch { id = null; }
+  if (ownIdentity?.file !== file) return;   // another file came meanwhile
+  ownIdentity = { file, imei: id?.ok && /^\d{15}$/.test(id.imei) ? id.imei : null, esn: id?.ok ? cachedEsn(id) : null };
+  render();
 }
 
 // The block is Siemens-only, the way the EFA picker is LG-only: out of the
@@ -380,186 +311,42 @@ function siemensKeysApply() {
   return ffMode === "own" && !!currentDevice()?.startsWith("siemens-");
 }
 
-function refreshSiemensKeys() {
-  const show = siemensKeysApply();
-  if (show && !SK.block.isConnected) SK.grid.insertBefore(SK.block, SK.anchor);
-  else if (!show && SK.block.isConnected) SK.block.remove();
+// the identity differs from the defaults: a preset's keys no longer match it
+const identityChanged = () => bootSettings.imei.trim() !== BOOT_DEFAULTS.imei
+  || bootSettings.esn.trim().toLowerCase() !== BOOT_DEFAULTS.esn.toLowerCase();
+let bootKeyMode = null;   // what the last Start did to the keys
 
-  // --siemens-recover-esn reads both from the image, and pmb887x-emu refuses
-  // to take them from the user at the same time. The block going away takes
-  // the lock with it, or a mode picked for one flash would leave the fields
-  // dead for the next.
-  const recovering = show && siemensMode() === "recover-esn";
-  for (const id of ["imei", "esn"]) $(id).disabled = recovering;
-  SK.note.textContent = recovering
-    ? "IMEI and ESN come from the fullflash in this mode."
-    : "";
-  if (show) {
-    const cached = cachedEsnCount();
-    SK.clear.hidden = cached === 0;
-    SK.clear.textContent = `Clear ESN cache (${cached})`;
-  }
-  refreshAdvancedSummary();
-}
-
-for (const r of SK.radios) {
-  r.addEventListener("change", () => {
-    store.set(SIEMENS_MODE_KEY, r.value);
-    refreshSiemensKeys();
-  });
-}
-
-SK.clear.addEventListener("click", () => {
-  clearEsnCache();
-  refreshSiemensKeys();
-  say("Cached ESNs cleared");
-});
-
-/* ---- what the folded Advanced summary says was changed inside ---- */
-
-// Defaults come from the markup, so the two cannot drift. The Siemens key
-// mode is deliberately not listed: it is only offered for the flash in hand,
-// so naming it here would put a change on the summary that the next flash
-// does not have.
-const ADV_FIELDS = [["imei", "IMEI"], ["esn", "ESN"], ["sim", "SIM"],
-  ["operator", "operator"], ["startup", "startup"], ["gsm", "GSM"]];
-const advDefaults = new Map(
-  ADV_FIELDS.map(([id]) => [id, $(id).type === "checkbox" ? $(id).checked : $(id).value]));
-
-function refreshAdvancedSummary() {
-  const changed = ADV_FIELDS
-    .filter(([id]) => (($(id).type === "checkbox" ? $(id).checked : $(id).value)) !== advDefaults.get(id))
-    .map(([, name]) => name);
-  $("adv-summary").textContent = changed.length ? `— ${changed.join(", ")}` : "";
-}
-
-for (const [id] of ADV_FIELDS) $(id).addEventListener("input", refreshAdvancedSummary);
-refreshAdvancedSummary();
-
-function mountMode() {
-  modeBody.replaceChildren(ffMode === "preset" ? presetBody : ownBody);
-}
-
-function setMode(mode, moveFocus = false) {
+function setMode(mode) {
   ffMode = mode;
-  for (const b of segButtons) {
-    const on = b.dataset.mode === mode;
-    b.setAttribute("aria-checked", on ? "true" : "false");
-    b.tabIndex = on ? 0 : -1;
-    if (on && moveFocus) b.focus();
-  }
-  mountMode();
-  if (mode === "preset") refreshPresetUi(); else renderOwn();
+  if (mode === "preset") refreshPresetUi();
+  // the first file picked arrives before the switch to own mode
+  else refreshOwnIdentity();
   render();
-}
-
-for (const b of segButtons) {
-  b.addEventListener("click", () => setMode(b.dataset.mode, true));
-  // a radiogroup moves with the arrow keys, and selection follows focus
-  b.addEventListener("keydown", (e) => {
-    const i = segButtons.indexOf(b);
-    let j = null;
-    if (e.key === "ArrowRight" || e.key === "ArrowDown") j = (i + 1) % segButtons.length;
-    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") j = (i + segButtons.length - 1) % segButtons.length;
-    else if (e.key === "Home") j = 0;
-    else if (e.key === "End") j = segButtons.length - 1;
-    if (j == null) return;
-    e.preventDefault();
-    setMode(segButtons[j].dataset.mode, true);
-  });
 }
 
 /* ---- preset mode ---- */
 
-for (const entry of PRESET_FULLFLASHES) {
-  const opt = document.createElement("option");
-  opt.value = entry.id;
-  opt.textContent = entry.label;
-  P.sel.appendChild(opt);
-}
 // "was last used", else the first entry
 const lastPreset = presetById(store.get("ff-preset") ?? "");
 selectedPreset = lastPreset ?? PRESET_FULLFLASHES[0] ?? null;
-if (selectedPreset) P.sel.value = selectedPreset.id;
 
-// The cache state of the selected preset, the one line that replaced the
-// two helper paragraphs and the "— cached" option suffix.
-async function refreshPresetUi() {
-  const entry = selectedPreset;
-  const state = entry ? await entryCacheState(entry)
-    : { complete: false, count: 0, totalSize: 0 };
-  // a newer selection has its own refresh under way
-  if (selectedPreset !== entry) return;
-  presetState = state;
-  P.clear.hidden = !entry || presetState.count === 0;
-  P.device.textContent = entry
-    ? `Device: ${inferDevice(entry.files[0]) ?? "unknown"} (from preset)` : "";
-  refreshSiemensKeys();
-  const downloading = presetBusy && emuState === "downloading";
-  P.bar.hidden = !downloading;
-  P.status.className = "ff-status" + (!downloading && presetState.complete ? " ok" : "");
-  if (!entry) P.status.textContent = "";
-  else if (downloading) {
-    P.status.textContent = `Downloading · ${fmtProgress(dlLoaded, dlTotal)}`;
-    P.bar.firstElementChild.style.width =
-      (dlTotal ? Math.min(100, (dlLoaded / dlTotal) * 100) : 0) + "%";
-  } else if (presetState.complete) {
-    P.status.textContent = `✓ Cached · ${fmtMiB(presetState.totalSize || entry.size)}`;
-  } else if (!cacheAvailable()) {
-    P.status.textContent = `Browser cache unavailable · fetches ${fmtMiB(entry.size)} on every Start`;
-  } else if (presetState.count) {
-    P.status.textContent = "Partly downloaded · fetches the rest on Start";
-  } else {
-    P.status.textContent = `Not downloaded · fetches ${fmtMiB(entry.size)} on Start`;
-  }
+// the presets' cache changed (a download began, ended, failed or was
+// cancelled; a deletion): the UI reads it again
+function refreshPresetUi() {
+  uiEmit("cache");
   render();
 }
 
-P.sel.addEventListener("change", async () => {
-  selectedPreset = presetById(P.sel.value);
+async function selectPreset(id) {
+  selectedPreset = presetById(id);
   if (selectedPreset) {
     store.set("ff-preset", selectedPreset.id);
     syncKeyboardToDevice(inferDevice(selectedPreset.files[0]));
   }
-  await refreshPresetUi();
-  setAspect(); // a different phone, a different screen ratio
-});
-
-P.clear.addEventListener("click", async () => {
-  if (!selectedPreset || presetBusy) return;
-  await deleteEntry(selectedPreset);
-  await refreshPresetUi();
-});
+  refreshPresetUi();
+}
 
 /* ---- own-file mode ---- */
-
-// Rendered from ownBin/ownEfa, never from the <input>: the picked File
-// objects outlive the input (a mode switch detaches it) and a FileList
-// cannot be written back into one.
-function renderOwn() {
-  O.zone.hidden = !!ownBin;
-  O.chip.hidden = !ownBin;
-  if (ownBin) {
-    O.name.textContent = ownBin.name;
-    O.name.title = ownBin.name;
-    O.size.textContent = fmtMiB(ownBin.size);
-  }
-  const dev = O.device.value;
-  const lg = dev.startsWith("lg-");
-  // the EFA block exists only for LG devices — a sidecar picked
-  // for one is remembered in ownEfa and comes back with the block
-  if (lg && !O.efaBlock.isConnected) O.body.appendChild(O.efaBlock);
-  else if (!lg && O.efaBlock.isConnected) O.efaBlock.remove();
-  O.efaZone.hidden = !!ownEfa;
-  O.efaChip.hidden = !ownEfa;
-  if (ownEfa) {
-    O.efaName.textContent = ownEfa.name;
-    O.efaName.title = ownEfa.name;
-    O.efaSize.textContent = fmtMiB(ownEfa.size);
-  }
-  if (lg) setNote(O.devNote, null, "");
-  refreshSiemensKeys();
-}
 
 // One selection can carry both slots. The rules are applied in
 // order; a rejected selection leaves both slots exactly as they were.
@@ -571,37 +358,35 @@ function applyPicked(list) {
   const others = files.filter((f) => !BIN_RE.test(f.name) && !EFA_RE.test(f.name));
   const tooMany = "Choose one .bin and, optionally, one .cfi-efa.";
 
-  setNote(O.note, null, "");
-  setNote(O.devNote, null, "");
-  if (bins.length > 1 || efas.length > 1) { setNote(O.note, "err", tooMany); return; }
+  if (bins.length > 1 || efas.length > 1) { setNote("bin", "err", tooMany); return; }
   if (!bins.length) {
     // only sidecars (or nothing usable): fills the sidecar slot, but only
     // on top of a fullflash that is already loaded
     if (efas.length === 1 && ownBin) ownEfa = efas[0];
-    else { setNote(O.note, "err", tooMany); return; }
+    else { setNote("bin", "err", tooMany); return; }
   } else {
     ownBin = bins[0];
     // the device and the sidecar are the new file's own: one the page cannot
     // place stays unset rather than keep the last file's, and a sidecar comes
     // only with the file it was picked with
-    O.device.value = "";
+    ownDevice = "";
     pendingDevice = null;
     ownEfa = efas.length === 1 ? efas[0] : null;
-    if (!ownEfa) O.efaInput.value = "";
     // async: reading the image to name the device settles after this returns
     applyFullflashFile(ownBin).catch(() => {});
-    if (others.length) setNote(O.note, null, `Ignored ${others.length} other file(s).`);
+    if (others.length) setNote("bin", null, `Ignored ${others.length} other file(s).`);
   }
   warnEfaDevice();
-  renderOwn();
   render();
 }
 
 // An EFA sidecar only means something on an LG board. Re-checked after an
 // async detection too, since that is what settles the device.
 function warnEfaDevice() {
-  if (ownEfa && O.device.value && !O.device.value.startsWith("lg-")) {
-    setNote(O.devNote, "warn",
+  if (ownEfa && ownDevice && !ownDevice.startsWith("lg-")) {
+    // not kept: it would only ride along unused
+    ownEfa = null;
+    setNote("device", "warn",
       "An EFA sidecar was provided but this device doesn't use one.");
     return true;
   }
@@ -611,57 +396,13 @@ function warnEfaDevice() {
 function applyEfaPicked(list) {
   const f = [...list][0];
   if (!f) return;
-  if (!EFA_RE.test(f.name)) { setNote(O.efaNote, "err", "Expected a .cfi-efa file."); return; }
+  if (!EFA_RE.test(f.name)) { setNote("efa", "err", "Expected a .cfi-efa file."); return; }
   ownEfa = f;
-  setNote(O.efaNote, null, "");
-  renderOwn();
   render();
 }
 
-O.input.addEventListener("change", (e) => applyPicked(e.target.files));
-O.efaInput.addEventListener("change", (e) => applyEfaPicked(e.target.files));
-
-O.clear.addEventListener("click", () => {
-  ownBin = null;
-  O.input.value = "";
-  setNote(O.note, null, "");
-  setNote(O.devNote, null, "");
-  renderOwn();
-  render();
-});
-O.efaClear.addEventListener("click", () => {
-  ownEfa = null;
-  O.efaInput.value = "";
-  setNote(O.efaNote, null, "");
-  renderOwn();
-  render();
-});
-
-// The chip is the way back to the picker once a file is chosen — the drop zone
-// that carries the <label> is hidden by then. Clearing value first so that
-// re-picking the very same file still fires `change`.
-O.pick.addEventListener("click", () => { O.input.value = ""; O.input.click(); });
-O.efaPick.addEventListener("click", () => { O.efaInput.value = ""; O.efaInput.click(); });
-
-// drag-and-drop onto either slot (the zone or the chip that replaced it)
-function wireDrop(slot, zone, handler) {
-  slot.addEventListener("dragover", (e) => {
-    e.preventDefault();
-    if (!fwFieldset.disabled) zone.classList.add("drag");
-  });
-  for (const t of ["dragleave", "dragend"]) {
-    slot.addEventListener(t, () => zone.classList.remove("drag"));
-  }
-  slot.addEventListener("drop", (e) => {
-    e.preventDefault();
-    zone.classList.remove("drag");
-    if (fwFieldset.disabled) return;
-    handler(e.dataTransfer?.files ?? []);
-  });
-}
-wireDrop(O.slot, O.zone, applyPicked);
-wireDrop(O.efaSlot, O.efaZone, applyEfaPicked);
-// dropping anywhere else must not navigate the page away to the file
+// a file dropped outside the UI's drop targets must not navigate the page
+// away to it
 for (const t of ["dragover", "drop"]) {
   document.addEventListener(t, (e) => e.preventDefault());
 }
@@ -669,24 +410,22 @@ for (const t of ["dragover", "drop"]) {
 // counts the devices picked by hand, so a detection that was reading the
 // image meanwhile can tell (applyFullflashFile)
 let devicePicks = 0;
-O.device.addEventListener("change", () => {
+function pickDevice(dev) {
   devicePicks++;
-  setNote(O.devNote, null, "");
-  syncKeyboardToDevice(O.device.value);
-  renderOwn();
+  ownDevice = dev;
+  syncKeyboardToDevice(dev);
   render();
-  setAspect(); // a different phone, a different screen ratio
-});
+}
 
 /* ------------------------------------------------------------------ */
-/* run state: the pill is the only Start/Stop                          */
+/* run state                                                            */
 /* ------------------------------------------------------------------ */
 
 function currentDevice() {
   if (ffMode === "preset") {
     return selectedPreset ? inferDevice(selectedPreset.files[0]) : null;
   }
-  return O.device.value || null;
+  return ownDevice || null;
 }
 
 // Preset mode needs a preset, own-file mode a .bin and a device.
@@ -697,212 +436,34 @@ function firmwareReady() {
   // pendingDevice counts: boot() awaits boards.tar before reading the
   // dropdown, so a device inferred while the list was still loading is as
   // good as one already in it
-  return !!ownBin && !!(O.device.value || pendingDevice);
+  return !!ownBin && !!(ownDevice || pendingDevice);
 }
 
-// What the phone-width pill says while idle: which firmware is loaded, and
-// whether it is here yet. Doubles as the Firmware sheet's opener.
-function firmwareLine() {
-  if (ffMode === "own") return ownBin?.name ?? "No file chosen";
-  if (!selectedPreset) return "No preset";
-  return `${selectedPreset.short ?? selectedPreset.label}`
-    + ` · ${presetState.complete ? "cached" : "not downloaded"}`;
-}
-
-function pillText() {
-  if (errorMsg) return "Error";
-  if (emuState === "idle" && phoneLayout.matches) return firmwareLine();
-  // the background engine prefetch, so an instant Start has a visible
-  // explanation — desktop widths only: on phones the idle pill is the
-  // firmware line and doubles as the Firmware sheet's opener
-  if (emuState === "idle" && engineSt)
-    return `Prefetching emulator · ${engineSt.total
-      ? Math.round((engineSt.loaded / engineSt.total) * 100) + "%"
-      : fmtMiB(engineSt.loaded)}`;
-  // while the recording pill is up the two have to share one row:
-  // the uptime alone, no "Running · " in front of it
-  const bare = !!recorder && phoneLayout.matches;
-  // "· slow" is the pill's half of the slow warning: the amber colour says
-  // something is wrong, the word says what
-  const tail = stalled ? " · stopped" : slow ? " · slow" : "";
-  switch (emuState) {
-    case "downloading": return dlWhat === "engine"
-      ? `Downloading emulator · ${dlTotal ? fmtProgress(dlLoaded, dlTotal) : fmtMiB(dlLoaded)}`
-      : `Downloading · ${fmtProgress(dlLoaded, dlTotal)}`;
-    case "recovering": return `Recovering ESN · ${esnPct}%`;
-    case "booting": return "Booting" + tail;
-    case "running": return (bare ? "" : "Running · ") + mmss(Date.now() - runStartedAt) + tail;
-    case "paused": return (bare ? "" : "Paused · ") + mmss(Date.now() - runStartedAt) + tail;
-    default: return "Idle";
-  }
-}
-
-// The pill's text, with "Running · " or "Paused · " in a span of its own
-// that the stylesheet drops where the pill is too narrow for it beside the
-// network badge. The text as a whole (what tools read) stays the same.
-const statusVerbEl = document.createElement("span");
-statusVerbEl.className = "status-verb";
-const statusRestEl = document.createTextNode("");
-function showPillText() {
-  const text = pillText();
-  const verb = /^(Running|Paused) · /.exec(text)?.[0] ?? "";
-  if (statusTextEl.firstChild !== statusVerbEl) statusTextEl.replaceChildren(statusVerbEl, statusRestEl);
-  if (statusVerbEl.textContent !== verb) statusVerbEl.textContent = verb;
-  if (statusRestEl.data !== text.slice(verb.length)) statusRestEl.data = text.slice(verb.length);
-}
-
-// exactly one of Start / Stop / Cancel is ever in the DOM
-let actionKind = null;
-function renderAction() {
-  const kind = emuState === "idle" ? "start"
-    : (emuState === "downloading" || emuState === "recovering") ? "cancel"
-    : quitStuck ? "force" : "stop";
-  if (kind !== actionKind) {
-    actionKind = kind;
-    const b = document.createElement("button");
-    b.type = "button";
-    b.dataset.kind = kind;
-    // the drivers in tools/ click #btn-start and #btn-stop; Cancel is the
-    // stop action of the download phase and keeps that id
-    b.id = kind === "start" ? "btn-start" : "btn-stop";
-    b.className = "pill-btn " + (kind === "start" ? "primary" : "outline");
-    if (kind !== "cancel") {
-      b.innerHTML = kind === "start"
-        ? '<svg class="ico" viewBox="0 0 24 24"><path d="M8.5 5.6 18 12l-9.5 6.4Z"/></svg>'
-        : '<svg class="ico" viewBox="0 0 24 24"><rect x="6.8" y="6.8" width="10.4" height="10.4" rx="2"/></svg>';
-    }
-    b.append(kind === "start" ? "Start" : kind === "stop" ? "Stop"
-      : kind === "force" ? "Force stop" : "Cancel");
-    b.addEventListener("click", kind === "start" ? () => startRun() : stop);
-    // the focus goes with the action, or it falls to <body>
-    const focused = pillActionEl.contains(document.activeElement);
-    pillActionEl.replaceChildren(b);
-    if (focused) b.focus();
-  }
-  const btn = pillActionEl.firstElementChild;
-  if (btn && kind === "start") btn.disabled = !firmwareReady();
-}
-
-function captionText() {
-  if (errorMsg) return errorMsg;
-  // the run ended in the firmware's own crash dump. The screen beside this
-  // line carries the whole of it, and the caption's track is one nowrap
-  // line wide, so here it is only the headline.
-  if (exitReport) return "Firmware EXIT";
-  if (noEfaWarning && emuState !== "idle") {
-    return "No EFA block — the firmware may factory-reset.";
-  }
-  if (emuState !== "idle" || firmwareReady()) return "";
-  if (ffMode === "own") return "Choose a file and device to start";
-  return "Choose a firmware to start";
-}
-
-// one place every part of the UI that depends on the run state is drawn
+// one place every part of the page that depends on the run state is told
 function render() {
-  const locked = emuState === "booting" || emuState === "running" || emuState === "paused";
-  const live = emuState === "running" || emuState === "paused";
-  // a download or ESN recovery works on the choice made at Start; the
-  // pill's Cancel, outside the panel, stays live
-  const panelLocked = locked || emuState === "downloading" || emuState === "recovering";
-
-  statusEl.dataset.state = emuState;
-  statusEl.className = "status"
-    + (errorMsg || (stalled && locked) ? " error" : slow && locked ? " warn" : "");
-  showPillText();
-  renderAction();
-  const cap = captionText();
-  captionEl.textContent = cap;
-  captionEl.hidden = !cap;
-
-  // Nothing in the Firmware panel can be touched while it is live.
-  // The fieldset alone would do it, but only as a computed state: the
-  // attribute goes on every control too, and the two things a `disabled`
-  // fieldset cannot reach (the disclosure, the roving segmented tabindex)
-  // lose their tab stop by hand.
-  fwFieldset.disabled = panelLocked;
-  for (const el of fwFieldset.querySelectorAll("input, select, button")) el.disabled = panelLocked;
-  // the blanket re-enable above would undo the IMEI/ESN lock that
-  // "Brute-force ESN" needs (their values come from the image there),
-  // and the online network's need for the GSM network and a SIM
-  if (!panelLocked) {
-    refreshSiemensKeys();
-    renderRelayOption();
-  }
-  for (const b of segButtons) {
-    b.tabIndex = panelLocked ? -1 : (b.getAttribute("aria-checked") === "true" ? 0 : -1);
-  }
-  $("ff-lock-note").hidden = !panelLocked;
-  advSummary.tabIndex = panelLocked ? -1 : 0;
-
-  // The exports need a guest image to read: live, or the one the last run
-  // left behind. The EFA block only exists on LG phones, so the button for
-  // it is only there for one.
-  const canExport = live || exportsReady;
-  const exportDev = ranDevice ?? currentDevice();
-  $("btn-save-flash").disabled = !canExport;
-  $("btn-save-efa").disabled = !canExport;
-  $("btn-save-efa").hidden = !exportDev?.startsWith("lg-");
-  $("export-caption").textContent = "Available once running";
-  $("export-caption").hidden = canExport;
-  renderCard(canExport);
-  renderAccessory();
-
-  $("btn-shot").disabled = !live;
-  // A capture can start as soon as there is
-  // something on the screen to capture. Off the phone layout the button
-  // keeps the rule it always had.
-  const canRecord = (phoneLayout.matches ? emuState === "booting" || live : live)
-    && !recBtn.dataset.unsupported;
-  recBtn.disabled = !canRecord && !recorder;
-  // Phone widths: the row has no room for the recorder (the mic needs it),
-  // so a capture starts from the Settings sheet and the pill in the row
-  // shows and finishes it
-  const pillRec = !!recorder && phoneLayout.matches;
-  $("rec-pill").hidden = !pillRec;
-  recBtn.hidden = phoneLayout.matches;
-  $("rec-group").hidden = !phoneLayout.matches;
-  // The recording pill needs the record button's width and a little more: at
-  // 320px the two pills plus four icons no longer fit the one row. So
-  // fullscreen stands down while a capture runs — it is not something to
-  // toggle mid-capture anyway, since it resizes the canvas under the recorder.
-  if (fsSupported) fsBtn.hidden = pillRec;
-  // Every board's DSP firmware renders sound now (the DSP LLE), so the
-  // speaker is always offered — except during a capture, where it stands
-  // down like fullscreen (the recording takes the sound whether or not the
-  // speaker plays it, and the pill needs the room at 320px).
-  soundBtn.hidden = pillRec;
-  // every board's DSP takes the mic; offered before Start too (a dist built
-  // before wasm_mic_put existed shows it is not there once it runs)
-  micBtn.hidden = pillRec || (running && !qemuModule?._wasm_mic_put);
-  const finishing = !!recorder && !pillRec;
-  const recFmt = recExt(recType()).slice(1);
-  recBtn.title = finishing ? `Finish recording and save the .${recFmt}`
-    : recBtn.dataset.unsupported ? "this browser has no MediaRecorder"
-    : `Record the LCD to a .${recFmt} video`;
-  recBtn.setAttribute("aria-label", finishing ? "Finish recording"
-    : canRecord ? "Start recording" : "Start recording (emulator not running)");
-  const sheetRec = $("btn-record-sheet");
-  sheetRec.disabled = !canRecord && !recorder;
-  sheetRec.textContent = recorder ? "Finish recording" : "Record video";
-  $("rec-caption").textContent = recBtn.dataset.unsupported ? "This browser cannot record video."
-    : `The screen and the phone's sound, as a .${recFmt} download. While it records, a pill above the phone shows the time and finishes it.`;
-
-  // the pill text opens the Firmware sheet, but only where there is one and
-  // only while the panel is not locked
-  $("status-open").disabled = !phoneLayout.matches || emuState !== "idle";
   syncHud();
   window.__ui = {
-    state: emuState, mode: ffMode, device: currentDevice(),
-    ready: firmwareReady(), error: errorMsg, exitCode, slow,
+    // "booting" lasts until the phone first draws on its LCD
+    state: emuState === "running" && firstFrameV == null ? "booting" : emuState,
+    mode: ffMode, device: currentDevice(), preset: selectedPreset?.id ?? null,
+    file: ownBin?.name ?? null,
+    get detect() { return detectInfo && { ...detectInfo }; },
+    ready: firmwareReady(), error: errorMsg, exitCode, slow, stalled,
+    // live: the progress moves between renders
+    get progress() { return { msg: progStep }; },
+    // an LG run booted without its EFA block (the firmware may factory-reset)
+    noEfa: noEfaWarning && emuState !== "idle",
     bank: banked ? "banked" : "off",
     serialTap: serialTapped,
     get gprs() { return gprsInfo(); },
     get gsm() { return gsmInfo(); },
+    relay: gsmRelay && { state: gsmRelay.state, number: gsmRelay.number ?? null },
     exit: exitReport && {
       type: exitReport.type, code: exitReport.code,
       fields: Object.fromEntries(exitReport.rows),
     },
   };
+  uiEmit("render");
 }
 
 const STATE_SAY = {
@@ -917,154 +478,41 @@ function setEmuState(next) {
   // an EXIT report has just said that the emulator stopped
   if (next !== emuState && !(next === "idle" && exitReport)) say(STATE_SAY[next]);
   emuState = next;
-  if (next === "running" || next === "paused") startUptime();
-  else stopUptime();
   render();
 }
 
-function startUptime() {
-  if (uptimeTimer) return;
-  uptimeTimer = setInterval(() => {
-    if (emuState === "running" || emuState === "paused") showPillText();
-  }, 1000);
-}
-function stopUptime() { clearInterval(uptimeTimer); uptimeTimer = 0; }
-
-// The pill has room for "Error" and no more; the screen is where the page
-// has always said what went wrong, and it is the one surface both layouts
-// give the whole width to.
-function setError(msg, { block = false } = {}) {
+// block: Start can't run again on this page. final: nor would a reload
+// help (the page's own setup: isolation, a bad ?dist= or ?suite=)
+let errorFinal = false;
+function setError(msg, { block = false, final = false } = {}) {
   errorMsg = msg;
-  if (block) startBlocked = true;
-  showOverlay("Failed", msg);
+  errorFinal = final;
+  if (block || final) startBlocked = true;
+  setProgress("failed");
   render();
   say(`Error: ${msg}`);
+  uiEmit("error", { msg, block: block || final, final });
 }
 
-/* ------------------------------------------------------------------ */
-/* bottom sheets                                                      */
-/* ------------------------------------------------------------------ */
-
-const scrim = $("sheet-scrim");
-let openSheetEl = null, sheetOpener = null;
-// the sheet whose close animation is still running, and its timer
-let closingSheet = null, closeTimer = 0;
-
-// tab stops only: the unchecked segment and a locked summary are tabindex -1
-const FOCUSABLE = 'a[href], button:not(:disabled):not([tabindex="-1"]), input:not(:disabled), ' +
-  'select:not(:disabled), textarea:not(:disabled), summary:not([tabindex="-1"]), ' +
-  '[tabindex]:not([tabindex="-1"])';
-
-function openSheet(el, opener) {
-  if (openSheetEl) closeSheet(true);
-  // a close still animating must not hide what opens now
-  clearTimeout(closeTimer);
-  if (closingSheet && closingSheet !== el) closingSheet.hidden = true;
-  closingSheet = null;
-  openSheetEl = el;
-  sheetOpener = opener ?? null;
-  // aria-modal in fact: the panels are in the sheet, the page behind is out
-  // of reach (the phone's physical keys are handled on window and still work)
-  mainEl.inert = true;
-  el.hidden = false;
-  scrim.hidden = false;
-  requestAnimationFrame(() => {
-    el.classList.add("open");
-    scrim.classList.add("open");
-  });
-  (el.querySelector(FOCUSABLE) ?? el).focus?.();
+// a ?dist= whose build is missing or broken (its loader, its wasm): a
+// reload can't fix that, and Start can't run it. Once, whichever finds it
+// first (the prefetch, a Start).
+function distBroken(e) {
+  if (!DIST || startBlocked) return;
+  setError(`?dist=${DIST} can't be loaded: ${e?.message ?? e}`, { final: true });
 }
 
-function closeSheet(immediate = false) {
-  const el = openSheetEl;
-  if (!el) return;
-  openSheetEl = null;
-  mainEl.inert = false;
-  el.classList.remove("open");
-  scrim.classList.remove("open");
-  el.style.transform = "";
-  const done = () => { el.hidden = true; scrim.hidden = true; closingSheet = null; };
-  clearTimeout(closeTimer);
-  if (immediate) done();
-  else { closingSheet = el; closeTimer = setTimeout(done, 240); }
-  sheetOpener?.focus?.();
-  sheetOpener = null;
-}
-
-scrim.addEventListener("click", () => closeSheet());
-for (const el of document.querySelectorAll(".sheet [data-close]")) {
-  el.addEventListener("click", () => closeSheet());
-}
-
-document.addEventListener("keydown", (e) => {
-  if (!openSheetEl) return;
-  if (e.key === "Escape") { e.preventDefault(); closeSheet(); return; }
-  if (e.key !== "Tab") return;
-  const items = [...openSheetEl.querySelectorAll(FOCUSABLE)].filter((n) => n.offsetParent !== null);
-  if (!items.length) return;
-  const first = items[0], last = items[items.length - 1];
-  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-});
-
-// swipe the sheet down to close it (the handle and the title are the grip;
-// the body scrolls instead)
-for (const sheet of document.querySelectorAll(".sheet")) {
-  // dy is the last move's: a pointercancel carries no position of its own
-  let y0 = null, dy = 0;
-  const grip = (e) => e.target.closest(".sheet-handle, .sheet-title") || e.target === sheet;
-  sheet.addEventListener("pointerdown", (e) => {
-    if (!grip(e)) return;
-    y0 = e.clientY;
-    dy = 0;
-    sheet.style.transition = "none";
-  });
-  sheet.addEventListener("pointermove", (e) => {
-    if (y0 == null) return;
-    dy = Math.max(0, e.clientY - y0);
-    sheet.style.transform = `translateY(${dy}px)`;
-  });
-  for (const t of ["pointerup", "pointercancel", "pointerleave"]) {
-    sheet.addEventListener(t, () => {
-      if (y0 == null) return;
-      y0 = null;
-      sheet.style.transition = "";
-      sheet.style.transform = "";
-      if (dy > 80) closeSheet();
-    });
+// The loader module is imported once and cached; what is new per boot is
+// the instance the factory call returns (one per run: it is single-use once
+// main() has run through exit()).
+async function loadFactory() {
+  try {
+    return (await import(engineUrl("qemu-system-arm.js"))).default;
+  } catch (e) {
+    distBroken(e);
+    throw e;
   }
 }
-
-$("status-open").addEventListener("click", (e) => openSheet($("sheet-firmware"), e.currentTarget));
-$("btn-settings").addEventListener("click", (e) => openSheet($("sheet-settings"), e.currentTarget));
-
-/* ------------------------------------------------------------------ */
-/* layout: the two panels flank the phone, or live in the sheets        */
-/* ------------------------------------------------------------------ */
-
-// The phone column is the same view at every size (style.css); what changes
-// is only where the two control panels live. Below the three-column
-// breakpoint — and on any window too short to put them beside the phone —
-// they are bottom sheets, which is a different place in the DOM and so the
-// one layout decision that cannot be a stylesheet rule. It must agree with
-// the `width >= 900px` block in style.css; range syntax, so that a fractional
-// viewport (browser zoom) falls on one side of each breakpoint.
-const phoneLayout = matchMedia("(width < 900px), (height < 621px)");
-const mainEl = document.querySelector("main");
-const phonePanel = document.querySelector(".phone-panel");
-
-function applyLayout() {
-  if (phoneLayout.matches) {
-    $("sheet-firmware-body").appendChild($("pre-panel"));
-    $("sheet-settings-body").appendChild($("post-panel"));
-  } else {
-    closeSheet(true);
-    mainEl.insertBefore($("pre-panel"), phonePanel);
-    mainEl.appendChild($("post-panel"));
-  }
-  render(); // the pill says different things in the two layouts
-}
-phoneLayout.addEventListener("change", applyLayout);
 
 /* ------------------------------------------------------------------ */
 /* device list                                                          */
@@ -1098,7 +546,7 @@ window.__boardCpu = boardCpu;   // tools/ui-acceptance.mjs
 // (gsm-bts)? Advanced ▸ GSM network, on unless unticked, and only a board
 // whose config has a transceiver: on the others the option does nothing.
 function gsmFor(device) {
-  return $("gsm").checked && !!device && gsmBoardHasRadio(device);
+  return bootSettings.gsm && !!device && gsmBoardHasRadio(device);
 }
 
 // What a run boots with: the board's own default accessory, the data cable.
@@ -1124,21 +572,6 @@ async function loadBoards() {
     .filter((f) => /^[^/]+\.toml$/.test(f.name))
     .map((f) => ({ id: f.name.replace(/\.toml$/, ""), file: f }))
     .filter((b) => boardHasDisplay(b.id));
-  const sel = O.device;
-  // the placeholder stays selected — no device is picked for the user
-  const placeholder = sel.querySelector('option[value=""]');
-  // the value stays the board id (every tool and test keys off it); only what
-  // the user reads changes, and the order follows what they read
-  sel.replaceChildren(placeholder, ...boards
-    .slice()
-    .map((b) => ({ id: b.id, label: boardLabel(b.id) }))
-    .sort((a, z) => a.label.localeCompare(z.label))
-    .map((b) => {
-      const opt = document.createElement("option");
-      opt.value = b.id;
-      opt.textContent = b.label;
-      return opt;
-    }));
   boardsLoaded = true;
   // A fullflash picked before boards.tar arrived (slow link) could not set
   // the device — apply the deferred inference now that the options exist.
@@ -1146,11 +579,9 @@ async function loadBoards() {
     const dev = pendingDevice;
     pendingDevice = null;
     applyDevice(dev);
-    renderOwn();
   }
   acc = null; // drawn before the configs were here
   render();
-  setAspect(); // the panel size (and so the screen box) is known now
 }
 
 // Fullflash sidecars (SIDE_CAR_RE) are documented in fullflashes.js:
@@ -1158,27 +589,23 @@ async function loadBoards() {
 // filename (in MEMFS: /data/fullflash.bin.cfi-*).
 const FULLFLASH_PATH = "/data/fullflash.bin";
 
-// device id -> on-screen keyboard (ids from DEVICE_RULES): phones with a
-// keypad of their own get it, the rest fall back to the family board — the
-// KE800 one for LG (side keys, no joystick block), the generic Siemens one
-// for everything Siemens. Only the keyboard is inferred — the letter variant
-// is the user's own choice and rides along unchanged.
-function inferKeyboard(dev) {
-  if (dev === "siemens-s75") return "s75";
-  if (dev === "lg-ke970") return "ke970";
-  if (dev?.startsWith("lg-")) return "ke800";
-  if (dev?.startsWith("siemens-")) return "siemens";
-  return null;
-}
-
 // follow the device: picking one in the dropdown (or having it inferred from
 // a fullflash) switches the on-screen keypad to that phone's
 function syncKeyboardToDevice(dev) {
-  const kbd = inferKeyboard(dev);
-  if (kbd && kbd in KBD_KEYBOARDS && kbd !== kbdSel.value) {
-    kbdSel.value = kbd;
+  const kbd = boardKeyboard(dev);
+  if (kbd && kbd in KBD_KEYBOARDS && kbd !== kbdId) {
+    kbdId = kbd;
     selectKeyboard();
   }
+}
+
+// The keyboard is remembered per board, and a board never set up
+// gets its own keypad where keyboards.js has one, else the generic Siemens
+const OWN_KEYPAD = { "siemens-s75": "s75", "lg-ke800": "ke800", "lg-ke970": "ke970" };
+function boardKeyboard(dev) {
+  if (!dev) return null;
+  const kept = store.get("kbd-board:" + dev);
+  return kept in KBD_KEYBOARDS ? kept : OWN_KEYPAD[dev] ?? DEFAULT_KEYBOARD;
 }
 
 // Device + on-screen keyboard inference from a fullflash filename (the user
@@ -1192,25 +619,23 @@ function applyFullflashName(name) {
 // false when the device is a board the page cannot run
 function applyDevice(dev) {
   if (dev) {
-    if (boards.some((b) => b.id === dev)) O.device.value = dev;
+    if (boards.some((b) => b.id === dev)) ownDevice = dev;
     else if (boardText.has(dev + ".toml")) {
-      O.device.value = "";
-      setNote(O.devNote, "warn",
+      ownDevice = "";
+      detectInfo = { state: "nodisplay", device: dev };
+      setNote("device", "warn",
         `${boardLabel(dev)} has no display in its board config, so it cannot run here.`);
-      refreshSiemensKeys();
       return false;
     } else if (!boardsLoaded) {
       pendingDevice = dev;   // applied once boards.tar is in
     } else {
-      O.device.value = "";
-      setNote(O.devNote, "warn", `There is no board config for ${dev}, so it cannot run here.`);
-      refreshSiemensKeys();
+      ownDevice = "";
+      detectInfo = { state: "noboard", device: dev };
+      setNote("device", "warn", `There is no board config for ${dev}, so it cannot run here.`);
       return false;
     }
   }
   syncKeyboardToDevice(dev);
-  refreshSiemensKeys();
-  setAspect(); // a different phone, a different screen ratio
   return true;
 }
 
@@ -1220,31 +645,44 @@ function applyDevice(dev) {
 // and when a Start came first: the device and keyboard never change under a
 // boot or a live guest.
 async function applyFullflashFile(file) {
-  if (applyFullflashName(file.name)) return;
-  setNote(O.devNote, null, "Detecting device…");
+  detectInfo = null;
+  if (applyFullflashName(file.name)) {
+    if (ownDevice || pendingDevice) detectInfo = { state: "name", device: ownDevice || pendingDevice };
+    uiEmit("detect");
+    refreshOwnIdentity();
+    return;
+  }
+  detectInfo = { state: "detecting" };
+  uiEmit("detect");
   const picks = devicePicks;
   // the library's board is taken whenever boards.tar has it
   if (boardsReady) await boardsReady;
-  const hit = await detectDevice(file, (dev) => boardText.has(dev + ".toml"));
+  // an image too small or too odd to read is a detection that found nothing
+  const hit = await detectDevice(file, (dev) => boardText.has(dev + ".toml")).catch(() => null);
   if (ownBin !== file) return;   // the user moved on while we were reading
   if (devicePicks !== picks) return; // the pick cleared the note already
-  if (emuState !== "idle") { setNote(O.devNote, null, ""); return; }
+  if (emuState !== "idle") return;
   if (!hit) {
-    setNote(O.devNote, null, "Couldn't detect the device — please choose it below.");
+    detectInfo = { state: "none" };
+    setNote("device", null, "Couldn't detect the device — please choose it under Device.");
+    uiEmit("detect");
     return;
   }
   if (!hit.device) {
-    setNote(O.devNote, "warn",
-      `Detected ${hit.model}, which has no board yet — please choose the closest device below.`);
+    detectInfo = { state: "nomodel", model: hit.model };
+    setNote("device", "warn",
+      `Detected ${hit.model}, which has no board yet — please choose the closest phone under Device.`);
+    uiEmit("detect");
     return;
   }
-  if (!applyDevice(hit.device)) { render(); return; }
+  if (!applyDevice(hit.device)) { render(); uiEmit("detect"); return; }
+  detectInfo = { state: hit.exact ? "exact" : "substitute", model: hit.model, device: hit.device };
+  uiEmit("detect");
   // the sidecar warning outranks a detection note: it is about a mistake
-  if (!warnEfaDevice()) {
-    setNote(O.devNote, hit.exact ? null : "warn",
-      hit.exact ? "" : `Detected ${hit.model} — running it as ${boardLabel(hit.device)}.`);
+  if (!warnEfaDevice() && !hit.exact) {
+    setNote("device", "warn", `Detected ${hit.model} — running it as ${boardLabel(hit.device)}.`);
   }
-  renderOwn();
+  refreshOwnIdentity();
   render();
 }
 
@@ -1311,7 +749,7 @@ function startEngine() {
     // the response itself compiles while the body streams in, so Chrome
     // can cache the compiled code under its URL (a new Response() has none
     // and every load would start in the baseline tier); a clone only
-    // counts bytes for the pill and the overlay
+    // counts bytes for the progress
     const forCount = res.clone().body;
     const count = (async () => {
       const rd = forCount.getReader();
@@ -1333,7 +771,7 @@ function startEngine() {
   })()
     .then((m) => {
       engineMod = m;
-      // clear before render(): the pill must not read a finished
+      // clear before render(): the UI must not read a finished
       // prefetch as a live one (the .finally only runs after this, and
       // nothing re-renders between the two)
       if (engineSt === st) engineSt = null;
@@ -1341,7 +779,8 @@ function startEngine() {
       return m;
     })
     .finally(() => { if (engineSt === st) engineSt = null; });
-  st.promise.catch(() => {}); // the background kick starts this unawaited
+  // the background kick starts this unawaited; an aborted one is a Cancel
+  st.promise.catch((e) => { if (!ctl.signal.aborted && e?.name !== "AbortError") distBroken(e); });
   engineSt = st;
   return st;
 }
@@ -1352,28 +791,19 @@ window.__engine = () => engineSt
   ? { loaded: engineSt.loaded, total: engineSt.total }
   : engineMod ? "ready" : null;
 
-// Progress surfaces: the pill, and while boot() waits the download out,
-// the overlay bar too. Direct text writes, not render() — this fires once
-// per received chunk.
+// once per received chunk: no render(), only the progress event
 function engineTick() {
   const st = engineSt;
   if (!st) return;
   if (dlWhat === "engine") {
     dlLoaded = st.loaded;
     dlTotal = st.total;
-    showPillText();
-    const pct = st.total ? Math.round((st.loaded / st.total) * 100) : null;
-    $("ov-sub").textContent = st.total ? fmtProgress(st.loaded, st.total)
-      : fmtMiB(st.loaded);
-    overlayBar.hidden = pct == null;
-    if (pct != null) overlayBar.firstElementChild.style.width = pct + "%";
-  } else if (emuState === "idle" && !phoneLayout.matches) {
-    showPillText();
   }
+  uiEmit("progress");
 }
 
 // What boot() calls before importing the loader: the prefetched module,
-// or the rest of the in-flight download with pill, overlay and Cancel on
+// or the rest of the in-flight download with its progress and Cancel on
 // it. Returns null after a non-abort failure (boot falls back to the
 // loader's own fetch); rethrows AbortError for boot()'s cancelled path.
 async function ensureEngine() {
@@ -1384,7 +814,7 @@ async function ensureEngine() {
   dlLoaded = st.loaded;
   dlTotal = st.total;
   setEmuState("downloading");
-  showOverlay("Downloading emulator", fmtMiB(st.loaded));
+  setProgress("downloading emulator");
   engineTick();
   try {
     return await st.promise;
@@ -1395,6 +825,7 @@ async function ensureEngine() {
       engineCancelled = true;
       throw e;
     }
+    if (startBlocked) throw ENGINE_BROKEN;   // a ?dist= without its build
     console.warn("[engine] prefetch failed — fetching at boot instead:", e);
     return null;
   } finally {
@@ -1543,13 +974,11 @@ let exitCode = null;
 // before the guest was live, which it reports.
 function startCancelled(e) {
   if (e === BOOT_CANCELLED) {
-    showOverlay("Ready to boot", "Start cancelled");
+    setProgress("cancelled");
   } else if (e?.name === "AbortError" || engineCancelled) {
     // a cancelled preset keeps whatever files finished; the engine's
     // partial fetch leaves nothing behind
-    showOverlay("Ready to boot", engineCancelled
-      ? "Download cancelled"
-      : "Download cancelled — whatever finished stays cached");
+    setProgress("cancelled");
     engineCancelled = false;
   } else {
     return false;
@@ -1566,7 +995,7 @@ async function bootSuite(url) {
   ranFlashName = null;
   bootCancelled = false;
   setEmuState("booting");
-  showOverlay("Loading suite…");
+  setProgress("loading suite");
   try {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
@@ -1574,7 +1003,7 @@ async function bootSuite(url) {
     checkCancel();
     const engineWasmMod = await ensureEngine();
     checkCancel();
-    const factory = (await import(engineUrl("qemu-system-arm.js"))).default;
+    const factory = await loadFactory();
     checkCancel();
     // the last run's module must not hold its heap while the loader allocates
     // this one's
@@ -1603,7 +1032,7 @@ async function bootSuite(url) {
         mod.FS.writeFile("/data/tcgisa.bin", bytes);
       },
     });
-    hideOverlay();
+    setProgress("");
     window.__qemu = qemuModule; // debugging hook (same as the phone boot)
     startSerial();
     running = true;
@@ -1612,9 +1041,10 @@ async function bootSuite(url) {
     refreshTyping();
   } catch (e) {
     setEmuState("idle");
-    if (!startCancelled(e)) {
+    // a suite that can't be fetched or run is a bad ?suite=: no reload fixes it
+    if (!startCancelled(e) && !startBlocked) {
       console.error(e);
-      setError(String(e));
+      setError(`?suite=${SUITE} can't be run: ${e?.message ?? e}`, { final: true });
     }
     return;
   }
@@ -1629,27 +1059,24 @@ async function runEsnRecovery(identity, device) {
   esnAbort = new AbortController();
   setEmuState("recovering");
   esnPct = 0;
-  const cores = workerCount();
-  showOverlay("Recovering ESN…",
-    `${cores} core${cores > 1 ? "s" : ""} · up to 4.3 billion candidates`, 0);
+  setProgress("recovering ESN");
   try {
     const found = await recoverEsn(identity, {
       signal: esnAbort.signal,
       onProgress: (frac) => {
         esnPct = Math.round(frac * 100);
-        showPillText();
-        showOverlay("Recovering ESN…", `${esnPct}% of the ESN space searched`, esnPct);
+        uiEmit("progress");
       },
     });
     if (esnAbort.signal.aborted) {
       setEmuState("idle");
-      showOverlay("Ready to boot", "ESN recovery cancelled");
+      setProgress("cancelled");
       return null;
     }
     if (!found) {
       setEmuState("idle");
       setError("No ESN produces the keys stored in this fullflash — the whole " +
-        "space was searched. Pick “Automatically recalculate keys” instead.");
+        "space was searched. Pick “Recalculate keys” instead.");
       return null;
     }
     setEmuState("booting");
@@ -1659,15 +1086,19 @@ async function runEsnRecovery(identity, device) {
   }
 }
 
-async function boot() {
-  if (!DIST_OK) return;   // the overlay already says why
+// restart ("Restart" on Phone stopped): the last run's phone again, from the flash and
+// EFA that run left in its MEMFS, with no key work: they have the keys
+async function boot({ restart = false } = {}) {
+  if (!DIST_OK) return;   // setError() at load already said why (blocking)
   // guest op-suite mode: no fullflash, no boards.tar needed
   if (SUITE) {
     if (SUITE_URL) await bootSuite(SUITE_URL);
-    return;   // otherwise the overlay already says why
+    return;   // otherwise setError() at load already said why
   }
 
-  if (!firmwareReady()) { render(); return; }
+  const prevModule = restart ? qemuModule : null;
+  if (restart && (!prevModule?.FS || !ranDevice || running)) return;
+  if (!restart && !firmwareReady()) { render(); return; }
 
   // boards.tar populates the device list and feeds preRun's untar — never
   // start a boot that could race it (device inference would be lost and
@@ -1679,27 +1110,34 @@ async function boot() {
     try { await boardsReady; } finally { startWaiting = false; }
   }
   if (!boardsBuf) {
-    setError("boards.tar failed to load — reload the page", { block: true });
+    setError("boards.tar failed to load.", { block: true });
     return;
   }
   // the wait can have changed that: the file cleared, or the device the
   // name gave turned out to be a board without a display
-  if (!firmwareReady()) { render(); return; }
+  if (!restart && !firmwareReady()) { render(); return; }
 
-  const device = currentDevice();
+  const device = restart ? ranDevice : currentDevice();
   if (!device) { render(); return; }
   const preset = selectedPreset;
   // "as-is" wherever the radio is not offered: a non-Siemens board (only
   // Siemens firmware binds itself to the flash ESN) or a preset, which the
-  // inventory publishes already recalculated
-  const keyMode = siemensKeysApply() ? siemensMode() : "as-is";
-  // the identity is the image's own in recover-esn mode, so the two fields
-  // are disabled there and only read in the modes that use them
-  let imei = $("imei").value.trim();
-  let esn = $("esn").value.trim();
-  const sim = $("sim").value;
-  const operator = $("operator").value.trim();
-  const startup = $("startup").value;
+  // inventory publishes already recalculated — for the identity in the
+  // defaults: a Siemens preset's keys are recalculated for any other
+  const keyMode = restart ? "as-is"
+    : siemensKeysApply() ? siemensMode()
+    : ffMode === "preset" && device.startsWith("siemens-") && identityChanged() ? "recalc"
+    : "as-is";
+  bootKeyMode = keyMode;
+  // the identity is the image's own in recover-esn mode, so it is only
+  // checked in the modes that use it
+  let imei = String(bootSettings.imei).trim();
+  let esn = String(bootSettings.esn).trim();
+  const sim = bootSettings.sim;
+  const operator = String(bootSettings.operator).trim();
+  // a remembered mode this board lacks starts it Online; the choice is kept
+  // for the boards that have it (README 4.3)
+  const startup = boardStartups(device).includes(bootSettings.startup) ? bootSettings.startup : "ONLINE";
 
   if (keyMode !== "recover-esn") {
     if (!/^\d{15}$/.test(imei)) { setError("IMEI must be 15 digits"); return; }
@@ -1717,13 +1155,15 @@ async function boot() {
   serialTapped = false;   // until this run's preRun says otherwise
   // The last run's exports stay until this run replaces its image (launch
   // below): a Start that fails or is cancelled before that leaves them be.
-  const flashName = ffMode === "own"
-    ? ownBin?.name ?? null
+  const flashName = restart ? ranFlashName
+    : ffMode === "own" ? ownBin?.name ?? null
     : preset?.files[0] ?? null;
+  firstFrameV = null;
+  lastForced = false;
   let report = null;
   bootCancelled = false;
   setEmuState("booting");
-  showOverlay("Loading…");
+  setProgress("loading");
 
   // [[".cfi-efa", bytes], ...] — filled below, checked again after the boot
   let sidecarBytes = [];
@@ -1734,7 +1174,16 @@ async function boot() {
     // picked local files. Both yield { name, arrayBuffer() } objects (the
     // preset one wraps the cached bytes).
     let file, sidecars;
-    if (ffMode === "preset") {
+    if (restart) {
+      const keep = (path, name) => {
+        if (!prevModule.FS.analyzePath(path).exists) return null;
+        const bytes = prevModule.FS.readFile(path);
+        return { name, arrayBuffer: async () => bytes.buffer };
+      };
+      file = keep(FULLFLASH_PATH, flashName ?? "fullflash.bin");
+      if (!file) throw new Error("the last run's flash is gone");
+      sidecars = [keep(FULLFLASH_PATH + ".cfi-efa", "fullflash.bin.cfi-efa")].filter(Boolean);
+    } else if (ffMode === "preset") {
       // First Start with this preset: download it into the browser cache
       // (live progress; later boots come straight from the cache).
       const st = await entryCacheState(preset);
@@ -1750,7 +1199,7 @@ async function boot() {
         dlTotal = preset.size;
         dlWhat = "fullflash";
         setEmuState("downloading");
-        await refreshPresetUi(); // say so on the preset line before byte one
+        refreshPresetUi();
         // what is already here counts as done: the cached files, then each
         // finished file at what it actually brought
         let doneBytes = st.totalSize, curFile = null, curLoaded = 0;
@@ -1760,30 +1209,22 @@ async function boot() {
             curLoaded = loaded;
             dlLoaded = doneBytes + loaded;
             dlTotal = preset.size || (doneBytes + total);
-            const pct = dlTotal ? Math.round((dlLoaded / dlTotal) * 100) : null;
-            // straight to the three elements that move: this fires once per
-            // stream chunk, far too often for a cache-state refresh
-            showPillText();
-            P.status.className = "ff-status";
-            P.status.textContent = `Downloading · ${fmtProgress(dlLoaded, dlTotal)}`;
-            P.bar.hidden = false;
-            P.bar.firstElementChild.style.width = (pct ?? 0) + "%";
-            showOverlay("Downloading fullflash",
-              `${name}\n${fmtProgress(dlLoaded, dlTotal)}`, pct);
+            // once per stream chunk: the progress event, not a cache-state refresh
+            setProgress("downloading fullflash");
           }, downloadAbort.signal);
         } finally {
           presetBusy = false;
           downloadAbort = null;
         }
         setEmuState("booting");
-        await refreshPresetUi();
+        refreshPresetUi();
         checkCancel();
       }
       if (fetched) {
         say(`${preset.files[0]} is not cached: the browser would not store it`);
         console.warn("[preset] not cached, booting from memory:", preset.id);
       }
-      showOverlay("Reading fullflash…");
+      setProgress("reading fullflash");
       const cached = fetched ?? await readCachedEntry(preset); // main .bin first
       const shim = (f) => ({ name: f.name, arrayBuffer: async () => f.bytes.buffer });
       file = shim(cached[0]);
@@ -1801,13 +1242,11 @@ async function boot() {
     checkCancel();
     const engineWasmMod = await ensureEngine();
     checkCancel();
-    // The loader module is imported once and cached; what is new per boot
-    // is the instance the factory call returns (one per run: it is
-    // single-use once main() has run through exit()).
-    showOverlay("Loading emulator…");
-    const factory = (await import(engineUrl("qemu-system-arm.js"))).default;
+    if (startBlocked) throw ENGINE_BROKEN;
+    setProgress("loading emulator");
+    const factory = await loadFactory();
     checkCancel();
-    showOverlay("Booting…", device);
+    setProgress("booting");
 
     let flashBytes = new Uint8Array(await file.arrayBuffer());
     checkCancel();
@@ -1816,7 +1255,7 @@ async function boot() {
     // MEMFS, so "recalculate" changes this copy and the one Export ▸ Flash
     // hands back — never the preset cache or the file on disk.
     if (keyMode === "recalc") {
-      showOverlay("Recalculating keys…", device);
+      setProgress("recalculating keys");
       const r = await recalc(flashBytes, imei, parseInt(esn, 16));
       report = { mode: keyMode, changed: r.changed, complete: r.complete };
       if (!r.complete) {
@@ -1825,12 +1264,12 @@ async function boot() {
       }
       if (r.changed) say(`Recalculated the keys for ESN ${esn}`);
     } else if (keyMode === "recover-esn") {
-      showOverlay("Reading fullflash keys…", device);
+      setProgress("reading keys");
       const identity = await readIdentity(flashBytes);
       if (!identity.ok) {
         setEmuState("idle");   // no guest was ever started
         setError("This fullflash carries no intact keys to recover an ESN from — " +
-          "pick “Automatically recalculate keys” instead.");
+          "pick “Recalculate keys” instead.");
         return;
       }
       checkCancel();
@@ -1838,12 +1277,12 @@ async function boot() {
       if (!found) return;   // cancelled, or the whole space held no answer
       imei = identity.imei;
       esn = (found.esn >>> 0).toString(16).padStart(8, "0");
-      $("imei").value = imei;   // show what the image actually boots with
-      $("esn").value = esn;
+      if (ownIdentity?.file === ownBin) ownIdentity = { ...ownIdentity, imei, esn };
+      bootSettings.imei = imei;   // what the image actually boots with, for the UI
+      bootSettings.esn = esn;
       report = { mode: keyMode, esn, cached: found.cached, seconds: found.seconds };
       say(`ESN ${esn}${found.cached ? " (remembered)" : ""}`);
-      refreshSiemensKeys();
-      showOverlay("Booting…", device);
+      setProgress("booting");
     }
     checkCancel();
 
@@ -1928,7 +1367,7 @@ async function boot() {
     // Virtual network (doc/gsm-relay.md): the cell's SMS, calls and USSD
     // go to the server's relay, which knows the phone by its IMSI's last
     // digits: each page gets an IMSI of its own (gsm-relay.js simImsi)
-    const relay = relayAvail && $("gsmrelay").checked && gsmFor(device) &&
+    const relay = relayAvail && bootSettings.relay && gsmFor(device) &&
       simSlot && sim === "virtual";
     const imsi = relay ? await simImsi(operator) : null;
     relayRun = relay;
@@ -1947,8 +1386,10 @@ async function boot() {
       : [];
     // what the Accessory control shows, chosen there or not
     const accConf = readAccessories(device + ".toml");
-    const bootAcc = acc?.dev === device && acc.gsm === gsm
-      ? acc.plugged : bootAccessory(accConf);
+    const kept = accChoice.get(device);
+    const bootAcc = acc?.dev === device && acc.gsm === gsm ? acc.plugged
+      : kept != null && (accConf?.names.includes(kept)) ? kept
+      : bootAccessory(accConf);
     const accArgs = accConf && bootAcc && bootAcc !== accConf.default
       ? ["-global", `accessory-connector.accessory=${bootAcc}`]
       : [];
@@ -1976,7 +1417,6 @@ async function boot() {
     ];
 
     // the point of no return: this run's image replaces the last one's
-    exportsReady = false;
     keyReport = report;
     ranDevice = device;
     ranFlashName = flashName;
@@ -2037,7 +1477,7 @@ async function boot() {
     if (exitedModules.has(qemuModule)) return;
   } catch (e) {
     setEmuState("idle");
-    if (!startCancelled(e)) {
+    if (!startCancelled(e) && e !== ENGINE_BROKEN) {
       console.error(e);
       setError(String(e));
     }
@@ -2048,13 +1488,12 @@ async function boot() {
   // LG firmware without the EFA block factory-resets its EEPROM; warn but boot.
   const noEfa = device.startsWith("lg-") && !sidecarBytes.some(([s]) => s === ".cfi-efa");
   sidecarBytes = null;
-  hideOverlay();
+  setProgress("");
   window.__qemu = qemuModule; // debugging hook
   startPainting();
   startSerial();
   running = true;
   if (mic.on) mic.attach(qemuModule);   // turned on before Start
-  exportsReady = true;
   runStartedAt = Date.now();
   noEfaWarning = noEfa;
   setEmuState("running");
@@ -2070,71 +1509,28 @@ async function boot() {
   // a dist built before the wasm-gsm chardev existed has no relay
   if (relayRun && qemuModule._wasm_gsmrelay_ready) {
     const mod = qemuModule;
-    gsmRelay = new GsmRelay(mod, { onChange: showRelayStatus, alive: () => liveModule() === mod });
+    gsmRelay = new GsmRelay(mod, { onChange: () => uiEmit("net"), alive: () => liveModule() === mod });
     window.__gsmRelay = gsmRelay; // debugging
     gsmRelay.start();
   }
-  showRelayStatus();
+  uiEmit("net");
   cardStart(cardRun);
   // Stop came while the factory was starting the guest: stop it the usual way
   if (bootCancelled) stop();
 }
 
-// only trouble is shown: an online phone needs no caption, and a redial
-// keeps it up until the link is back
-function showGprsStatus() {
-  const g = gprsNet;
-  const down = g?.reason && (g.state === "offline" || g.state === "connecting");
-  const cap = $("gsm-caption");
-  cap.textContent = down ? `No GPRS Internet: ${g.reason}` : "";
-  cap.hidden = !cap.textContent;
-}
-
-// The virtual network's line under its option: the phone's number once the
-// relay has given it, else what the link is doing
-function showRelayStatus() {
-  const r = gsmRelay;
-  const cap = $("gsmrelay-caption");
-  cap.textContent = !r ? ""
-    : r.state === "offline" ? "The relay is not reachable; retrying"
-    : r.state === "connecting" ? "Connecting to the relay…" : "";
-  cap.hidden = !cap.textContent;
-  cap.dataset.number = r?.number ?? "";
-  gprsLook();
-}
-
 // offered only where the server has a relay; on by default there
 relayOffered().then((ok) => {
   relayAvail = ok;
-  $("gsmrelay-block").hidden = !ok;
+  render();
 });
 
-// greyed out without the GSM network or without a SIM: the run would not use it
-function renderRelayOption() {
-  const why = !$("gsm").checked ? "Needs the GSM network"
-    : $("sim").value === "none" ? "Needs a SIM" : "";
-  $("gsmrelay").disabled = !!why;
-  $("gsmrelay").closest("label").title = why;
-}
-$("gsm").addEventListener("change", renderRelayOption);
-$("sim").addEventListener("change", renderRelayOption);
-renderRelayOption();
-
 /* ---- network badge ---- */
-// The pill's network badge (#gprs: an antenna over a bearer tag, what each
-// shows is gsm-badge.js's) renders gprs-net.js: the phone's registration
-// and GPRS attach as the cell sees them (read there once a second, from the
-// relay's own poll) and the relay's link to the gateway. It is written on a
-// change of either, from the relay's traffic notices (at most four a
-// second) and by a 1 Hz countdown while a redial waits; nothing here runs
-// per frame, per key or per paint.
-const gprsEl = $("gprs");
-const gprsWaitEl = $("gprs-wait");
-const gprsLettersEl = gprsEl.querySelector(".gsm-tag-letters");
-const gsmStatusEl = $("gsm-status");
-const gsmDataEl = $("gsm-data");
-const gsmSentEl = $("gsm-sent");
-const gsmReceivedEl = $("gsm-received");
+// The network state the UI's status bar draws (gprs-net.js): the phone's
+// registration and GPRS attach as the cell sees them, and the relay's link
+// to the gateway. Told on a change of either, from the relay's traffic
+// notices (at most four a second) and by a 1 Hz countdown while a redial
+// waits; nothing here runs per frame, per key or per paint.
 const GPRS_LIT_MS = 400;      // how long an arrow stays lit after a notice
 const gprsLit = { tx: false, rx: false };
 const gprsSeen = { in: 0, out: 0 };
@@ -2143,53 +1539,19 @@ let gprsSaid = "";            // the last announcement, so a redial loop says it
 
 function onGprsChange(what) {
   if (what === "traffic") gprsTraffic();
-  else { showGprsStatus(); renderGprs(); }
+  else renderGprs();
 }
 
-// what the chip shows: a close that will not be dialled again is "refused"
-function gprsShown() {
-  const g = gprsNet;
-  if (!g || g.state === "off") return "off";
-  if (g.state === "offline" && g.retryAt === Infinity) return "refused";
-  if (g.state === "online" && (gprsLit.tx || gprsLit.rx)) return "active";
-  return g.state;
-}
+const gprsShown = () => gprsShownOf(gprsNet, gprsLit);
+const gprsBadge = () => gprsBadgeOf(gprsNet, gprsLit);
 
 const gprsRetryIn = (g) => g?.state === "offline" && Number.isFinite(g.retryAt)
   ? Math.max(0, Math.ceil((g.retryAt - Date.now()) / 1000)) : 0;
 
-// What the badge stands for (its name, data-state, __ui.gprs.badge): the
-// link when there is one or was one (connecting, online, offline,
-// refused), else what the cell says of the phone (no network, registered,
-// GPRS attached); "idle" on a dist without _wasm_gsm_state, which cannot
-// tell those apart. Its antenna follows the cell throughout (gsm-badge.js).
-function gprsBadge() {
-  const g = gprsNet;
-  const link = gprsShown();
-  if (link === "active") return "online";
-  if (link !== "idle") return link;
-  if (g.ms === null) return "idle";
-  return g.gprsAttached ? "attached" : g.registered ? "registered" : "nonet";
-}
-
-const gsmLine = (g) => g.ms === null ? ""
-  : !g.registered && !g.gprsAttached ? "No network"
-  : `Registered${g.gprsAttached ? ", GPRS attached" : ", GPRS not attached"}`
-    + (g.pdpActive ? ", data context active" : "");
-
 function renderGprs() {
   const g = gprsNet;
   const badge = gprsBadge();
-  const label = {
-    off: "Network off", idle: "GPRS not used yet", nonet: "No network",
-    registered: "Registered on the network, GPRS not attached",
-    attached: g?.pdpActive ? "GPRS attached, data context active" : "GPRS attached",
-    connecting: "GPRS connecting", online: "GPRS connected",
-    offline: `GPRS offline: ${g?.reason}`, refused: `GPRS refused: ${g?.reason}`,
-  }[badge];
-  if (gprsEl.hidden !== (badge === "off")) gprsEl.hidden = badge === "off";
-  if (gprsEl.dataset.state !== badge) gprsEl.dataset.state = badge;
-  if (gprsEl.getAttribute("aria-label") !== label) gprsEl.setAttribute("aria-label", label);
+  uiEmit("net");
   if (badge !== "online") {
     gprsLight(false, false);
     clearTimeout(gprsLitTimer);
@@ -2213,46 +1575,11 @@ function renderGprs() {
   if (news && news !== gprsSaid) say(gprsSaid = news);
 }
 
-// What gsm-badge.js says the badge shows: the antenna and the tag, the
-// bearer's letters (#gprs's data-bearer), the desktop status line and
-// whether the amounts show. Also from the countdown, which the line carries.
-function gprsLook(badge = gprsBadge()) {
-  const off = badge === "off";
-  const v = off ? { status: "", tone: "", amounts: false }
-    : badgeView(badge, gprsNet, { retryIn: gprsRetryIn(gprsNet), bearer: gprsEl.dataset.bearer,
-      via: gsmRelay?.state === "online" ? location.hostname : "local" });
-  if (!off) {
-    if (gprsEl.dataset.net !== v.net) gprsEl.dataset.net = v.net;
-    if (gprsEl.dataset.gprs !== v.gprs) gprsEl.dataset.gprs = v.gprs;
-    const letters = `#gsm-bearer-${v.bearer}`;
-    if (gprsLettersEl.getAttribute("href") !== letters) gprsLettersEl.setAttribute("href", letters);
-  }
-  // the virtual network's number for this phone (gsm-relay.js), next to the state
-  const status = v.status && gsmRelay?.number ? `${v.status} · ${gsmRelay.number}` : v.status;
-  if (gsmStatusEl.textContent !== status) {
-    gsmStatusEl.textContent = status;
-    gsmStatusEl.title = status;   // the line is ellipsised in a narrow pill
-  }
-  if ((gsmStatusEl.dataset.tone ?? "") !== v.tone) gsmStatusEl.dataset.tone = v.tone;
-  if (gsmDataEl.hidden !== !v.amounts) gsmDataEl.hidden = !v.amounts;
-  gprsAmounts();
-}
-
-function gprsAmounts() {
-  if (gsmDataEl.hidden) return;
-  const sent = kb(gprsNet.bytes.out), received = kb(gprsNet.bytes.in);
-  if (gsmSentEl.textContent !== sent) gsmSentEl.textContent = sent;
-  if (gsmReceivedEl.textContent !== received) gsmReceivedEl.textContent = received;
-}
-
-// the redial countdown, and the status line and title that carry it
+// the redial countdown
 function gprsWait() {
   const s = gprsRetryIn(gprsNet);
-  const text = s > 0 ? `${s}s` : "";
-  if (gprsWaitEl.textContent !== text) gprsWaitEl.textContent = text;
   if (!s && gprsWaitTimer) { clearInterval(gprsWaitTimer); gprsWaitTimer = 0; }
-  gprsLook();
-  gprsTitle();
+  uiEmit("net");
 }
 
 // each arrow is lit when frames went that way since the last notice
@@ -2264,47 +1591,17 @@ function gprsTraffic() {
   gprsSeen.in = g.frames.in;
   gprsLight(tx, rx);
   clearTimeout(gprsLitTimer);
-  gprsLitTimer = setTimeout(() => gprsLight(false, false), GPRS_LIT_MS);
-  gprsAmounts();
-  gprsTitle();
+  gprsLitTimer = setTimeout(() => { gprsLight(false, false); uiEmit("net"); }, GPRS_LIT_MS);
+  uiEmit("net");
 }
 
-// on the pill: the arrows are beside the badge, not in it
 function gprsLight(tx, rx) {
-  if (tx !== gprsLit.tx) statusEl.toggleAttribute("data-gsm-tx", gprsLit.tx = tx);
-  if (rx !== gprsLit.rx) statusEl.toggleAttribute("data-gsm-rx", gprsLit.rx = rx);
+  gprsLit.tx = tx;
+  gprsLit.rx = rx;
 }
 
-const kb = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
-
-function gprsTitle() {
-  const g = gprsNet;
-  const shown = gprsShown();
-  if (shown === "off") {
-    for (const e of [gprsEl, gsmStatusEl, gsmDataEl]) if (e.title) e.title = "";
-    return;
-  }
-  const s = gprsRetryIn(g);
-  // a phone that registers and never attaches, or attaches and never sends,
-  // is at rest, not waiting: nothing here says "yet" once the cell is known
-  const head = {
-    idle: g.ms === null ? "GPRS: not used yet. The gateway is dialled when the phone first sends."
-      : "GPRS: no link to the gateway.",
-    connecting: g.reason ? `GPRS: connecting again. ${g.reason}.` : "GPRS: connecting",
-    online: "GPRS: connected", active: "GPRS: connected",
-    offline: `GPRS: offline. ${g.reason}. Dialled again when the phone sends`
-      + (s > 0 ? `, in ${s} s.` : "."),
-    refused: `GPRS: refused. ${g.reason}. Not dialled again in this run.`,
-  }[shown];
-  const net = gsmLine(g);
-  const title = `${net ? `Network: ${net}\n` : ""}${head}\nSent ${kb(g.bytes.out)}, received ${kb(g.bytes.in)}`;
-  // the status line and the amounts are ellipsised or dropped where the
-  // pill is short of room: the same title has them in full
-  for (const e of [gprsEl, gsmStatusEl, gsmDataEl]) if (e.title !== title) e.title = title;
-}
-
-// window.__ui.gprs and window.__ui.gsm, for tools/: badge is what #gprs
-// shows, state the relay's link ("active" while an arrow is lit)
+// window.__ui.gprs and window.__ui.gsm, for tools/: badge is what the status
+// bar stands for, state the relay's link ("active" while an arrow is lit)
 function gprsInfo() {
   const g = gprsNet;
   return {
@@ -2323,7 +1620,11 @@ function gsmInfo() {
 }
 
 function onGuestExit(code) {
+  // the UI keeps the last frame for Phone stopped: taken before anything
+  // below can touch the canvas
+  uiEmit("beforeexit", { code });
   running = false;
+  if (acc?.dev) accChoice.set(acc.dev, acc.plugged);
   acc = null;
   gprsNet?.stop();
   gprsNet = null;
@@ -2333,14 +1634,10 @@ function onGuestExit(code) {
   window.__gsmRelay = null;
   mic.stop();
   mic.attach(null);
-  renderMic();
-  showRelayStatus();
+  uiEmit("net");
   cardStop();
   lastRelease = null;       // names this run's module, which must not outlive it
   caseState = { m: null, state: "lower" };   // likewise
-  clearTimeout(quitTimer);
-  quitStuck = false;
-  showGprsStatus();
   renderGprs();
   exitCode = code;
   refreshTyping();
@@ -2349,10 +1646,8 @@ function onGuestExit(code) {
   endAudio();               // closed once that capture is saved
   finalExitCheck();         // a crash dump it printed on its way out
   setEmuState("idle");
-  // the EXIT panel is the screen's own report; it replaces this one
-  // a failed exit, such as a start-up error, says why as its last line
-  const why = code && logTail.length ? `: ${logTail.at(-1).replace(/^this\.program: /, "")}` : "";
-  if (!exitReport) showOverlay("Ready to boot", `Exited (${code})${why}`);
+  if (!exitReport) setProgress("exited");
+  uiEmit("exit", { code, forced: lastForced, lastLog: logTail.at(-1) ?? "" });
 }
 
 function stop() {
@@ -2379,7 +1674,7 @@ function stop() {
     // into "Start cancelled" before the next step
     if (emuState === "booting" && !running) {
       bootCancelled = true;
-      showOverlay("Stopping…");
+      setProgress("stopping");
       return;
     }
     // flushing the capture takes a moment, in which the guest can exit on its
@@ -2387,14 +1682,11 @@ function stop() {
     // put the page back to idle
     const m = liveModule();
     if (!m?._wasm_quit) return;
-    // a guest whose threads are gone cannot act on a quit request
-    if (stalled || quitStuck) { forceStop(m); return; }
+    // a guest whose threads are gone cannot act on a quit request; one that
+    // does not act on it is the UI's Stopping popup's (Force stop) after 5 s
+    if (stalled) { forceStop(m); return; }
     m._wasm_quit();
-    showOverlay("Stopping…");
-    clearTimeout(quitTimer);
-    quitTimer = setTimeout(() => {
-      if (liveModule() === m) { quitStuck = true; render(); }
-    }, FORCE_STOP_AFTER_MS);
+    setProgress("stopping");
   });
 }
 
@@ -2402,30 +1694,37 @@ function stop() {
 // workers are terminated and the page does the exit handling itself. MEMFS
 // lives on the page's thread, so the exports still work afterwards. Not the
 // first thing Stop does: qemu's own shutdown is what writes back the flash.
-const FORCE_STOP_AFTER_MS = 5000;
 
 function forceStop(m) {
   forcedModules.add(m);
   for (const w of engineWorkers.get(m) ?? []) w.terminate();
+  lastForced = true;
   onGuestExit(-1);
   releaseHeap(m);
-  if (!exitReport) showOverlay("Ready to boot", "Stopped by force — the guest was not answering");
+  if (!exitReport) setProgress("force stopped");
 }
-
-$("boot-form").addEventListener("submit", (e) => { e.preventDefault(); startRun(); });
 
 // Start is the user gesture the browser's autoplay rules ask for, so each
 // run's AudioContext is created here, before boot() awaits anything. A Start
 // that ends without a live guest (an error, a cancel, a second click while
 // the first waits) closes it again once no other Start is under way.
 let startsPending = 0;
-async function startRun() {
+async function startRun(opts) {
   if (QS.get("sound") !== "off" && !QS.get("suite")) audioContext();
   startsPending++;
+  if (startsPending === 1) {
+    cardLines = [];
+    serialFresh = true;
+  }
   try {
-    await boot();
+    await boot(opts);
   } finally {
-    if (--startsPending === 0 && !running) endAudio();
+    // a Start that ended with no guest (an error, a cancel, a file no longer
+    // ready): the UI leaves Please wait (startended)
+    if (--startsPending === 0 && !running) {
+      endAudio();
+      uiEmit("startended", { why: firmwareReady() ? null : "notready" });
+    }
   }
 }
 
@@ -2442,21 +1741,6 @@ function savedFlashName() {
   return modifiedName(ranFlashName ?? "fullflash.bin");
 }
 
-$("btn-save-flash").addEventListener("click", () => {
-  downloadMemfs(FULLFLASH_PATH, savedFlashName());
-});
-
-// EFA blocks are written lazily (only once the firmware actually programs
-// the EFA), so there is nothing to hand out until it appears.
-$("btn-save-efa").addEventListener("click", () => {
-  // derived from the base name, not by running modifiedName() on the sidecar —
-  // that would land the suffix before .cfi-efa instead of after the .bin
-  if (!downloadMemfs(FULLFLASH_PATH + ".cfi-efa", savedFlashName() + ".cfi-efa")) {
-    const cap = $("export-caption");
-    cap.textContent = "The firmware has not written an EFA block yet.";
-    cap.hidden = false;
-  }
-});
 
 /* ------------------------------------------------------------------ */
 /* memory card (doc/sd-card.md, sdcard.js)                              */
@@ -2469,10 +1753,11 @@ $("btn-save-efa").addEventListener("click", () => {
 //  - phone -> folder: when the phone has written to the card and then been
 //    quiet for CARD_QUIET_MS, the image is read (FAT) and new, changed and
 //    deleted files go to the folder;
-//  - folder -> phone: only on "Sync card": the phone unmounts the card first
-//    (wasm_card_unmount: as its "Eject card", so no "Data lost" note), the
-//    card is taken out (wasm_card_eject), the phone's changes are pulled first, a new image is
-//    built from the folder and put in (wasm_card_insert). The phone drops its
+//  - folder -> phone: only on Refresh contents (B.syncCard): the phone
+//    unmounts the card first (wasm_card_unmount: as its "Eject card", so no
+//    "Data lost" note), the card is taken out (wasm_card_eject), the phone's
+//    changes are saved to the folder, then a new image is built from the
+//    folder and put in (wasm_card_insert). The phone drops its
 //    card cache and reads it again (qemu's card assist, hw/arm/pmb887x/
 //    card-assist.c, turns the change into its card detect).
 // A file changed on both sides is kept twice: the phone's copy as "name~phone".
@@ -2488,11 +1773,12 @@ let cardWrites = -1, cardQuietSince = 0, cardDirty = false;
 let cardBusy = false;
 let cardIdle = Promise.resolve();   // settles once no card operation runs
 let cardQueued = null;       // the run's last pull, waiting for the operation under way
-let cardStatus = "";
 let cardState = -1;          // wasm_card_state(): what the phone knows of the card
 let cardStateSince = 0;      // performance.now() of the last state change
 let cardPending = null;      // { sync, img }: a run's last changes no pull could write yet
-let cardFails = 0, cardRetryAt = 0;   // failed pulls in a row, and when the next may run
+let cardFails = 0, cardRetryAt = 0;   // failed syncs in a row, and when the next may run
+let cardStep = null;         // where the last failed sync stopped: "save" (the phone's changes) or "read" (the folder)
+let cardManual = 0;          // Refresh contents' whole-refresh retries left (README 4.4)
 let cardSavedWrites = 0;     // image mode: the phone's writes when the image was last saved
 let cardImageUnsaved = false; // image mode: a finished run wrote what was not saved
 const CARD_STATES = ["in", "out", "going out", "reading", "not seen by the phone"];
@@ -2502,40 +1788,33 @@ const CARD_STATES = ["in", "out", "going out", "reading", "not seen by the phone
 // doc/sd-card.md)
 const CARD_SETTLE_MS = 240000;
 
+// The card sync's log goes to the serial log (README 7): kept apart from
+// the guest's bytes (the EXIT scan reads those alone) and merged into what
+// the log view, Copy and Download hand out (withCardLines), each line after
+// the line the guest was printing when it came.
 function cardLog(text) {
-  cardStatus = text;
+  if (!text) return;
   console.log("[card]", text);
-  const cap = $("card-run-caption");
-  cap.textContent = text;
-  cap.hidden = !text;
+  cardLines.push({ at: serialFresh ? 0 : serialTotal, text });
+  if (cardLines.length > 200) cardLines.splice(0, cardLines.length - 200);
+  if (!serialDraw) serialDraw = setTimeout(drawSerial, 200);
+  uiEmit("card");
 }
 
-function renderCard(canExport) {
-  // a board without a slot boots with no card: nothing to choose (shown
-  // while the board is not known yet)
-  const dev = currentDevice();
-  $("card-block").hidden = !!dev && boardText.has(dev + ".toml") && !boardHasSdSlot(dev);
-  const folderApi = typeof window.showDirectoryPicker === "function";
-  $("card-folder").disabled = !folderApi || $("card-folder").disabled;
-  $("card-folder").title = folderApi ? "A folder on your disk becomes the card"
-    : "Needs the File System Access API (Chrome, Edge)";
-  // "SD Card: synced to folder <name>" / "SD Card: image <name> (N MB)"
-  const status = $("card-status-text");
-  status.replaceChildren();
-  if (cardDir || cardImage) {
-    const name = document.createElement("strong");
-    name.textContent = cardDir ? cardDir.name : cardImage.name;
-    status.append(cardDir ? "SD Card: synced to folder " : "SD Card: image ", name,
-      cardImage ? ` (${(cardImage.bytes.length / 1048576).toFixed(0)} MB)` : "");
-  }
-  $("card-status").hidden = !cardDir && !cardImage;
-  $("card-folder").textContent = cardDir ? "Change folder…" : "Folder…";
-  $("card-image").textContent = cardImage ? "Change image…" : "Image…";
-  $("btn-save-card").hidden = !cardRun;
-  $("btn-save-card").disabled = !canExport;
-  $("btn-sync-card").hidden = !cardSync;
-  $("btn-sync-card").disabled = !liveModule() || cardBusy;
+// A failed sync. The next try waits, doubling up to 60 s: one schedule for
+// Refresh contents' retries and the background's, which saves the phone's
+// changes (still to save, so cardDirty).
+function cardFailure(step) {
+  cardDirty = true;
+  cardFails++;
+  cardStep = step;
+  cardRetryAt = performance.now() + Math.min(CARD_QUIET_MS * 2 ** cardFails, 60000);
+  uiEmit("card");
 }
+const cardStepped = (e, step) => {
+  if (e && typeof e === "object" && !e.cardStep) e.cardStep = step;
+  return e;
+};
 
 // The image this boot starts with, null = no card; throws when it cannot be built
 async function cardBootImage(device) {
@@ -2601,6 +1880,8 @@ function cardStart(on) {
   cardState = -1;
   cardFails = 0;
   cardRetryAt = 0;
+  cardStep = null;
+  cardManual = 0;
   cardSavedWrites = 0;
   cardTimer = setInterval(cardTick, 1000);
   if (cardSync) {
@@ -2652,9 +1933,7 @@ async function cardPull(m, sync, img = m.FS.readFile(CARD_PATH)) {
     await sync.pull(img);
   } catch (e) {
     if (sync === cardSync && liveModule() === m) {
-      cardDirty = true;
-      cardFails++;
-      cardRetryAt = performance.now() + Math.min(CARD_QUIET_MS * 2 ** cardFails, 60000);
+      cardFailure("save");
     } else {
       cardPending = { sync, img };
       cardLog("The phone's last card changes are kept until this folder is used again");
@@ -2662,16 +1941,21 @@ async function cardPull(m, sync, img = m.FS.readFile(CARD_PATH)) {
     throw e;
   }
   cardFails = 0;
+  cardRetryAt = 0;
+  // the phone's changes are saved; a folder that could not be read still
+  // waits for a whole refresh (its popup, the amber icon, the advice)
+  if (cardStep !== "read") cardStep = null;
   if (cardPending?.sync === sync) cardPending = null;
 }
 
-// one card operation at a time; queue: run fn after the one under way
-// instead of dropping it (only the last queued one runs)
+// One card operation at a time. queue: run fn after the one under way (only
+// the last queued one runs); otherwise wait for it, then run fn.
 async function cardRunExclusive(fn, queue = false) {
-  if (cardBusy) {
-    if (queue) cardQueued = fn;
+  if (cardBusy && queue) {
+    cardQueued = fn;
     return cardIdle;
   }
+  while (cardBusy) await cardIdle;
   cardBusy = true;
   render();
   let settle;
@@ -2732,20 +2016,7 @@ function cardShowState(m) {
     cardStateSince = now;
     if (st >= 0) console.log("[card] state:", CARD_STATES[st]);
   }
-  const el = $("card-state");
-  if (el) {
-    let text = "";
-    if (st >= 0) {
-      text = "Card: " + CARD_STATES[st];
-      if (st === 2 || st === 3) {
-        text += `… ${Math.round((now - cardStateSince) / 1000)} s`;
-        if (raw & 0x10) text += " (waiting for the phone's card timer, ~13 s of phone time)";
-      }
-    }
-    el.textContent = text;
-    el.dataset.state = st;
-    el.hidden = !text;
-  }
+  uiEmit("card");
   return st;
 }
 
@@ -2754,6 +2025,14 @@ function cardTick() {
   if (cardRun) cardShowState(m);
   if (!m?._wasm_card_writes || !cardSync || cardBusy) return;
   const now = performance.now();
+  // Refresh contents' retries take the schedule until they run out
+  if (cardManual > 0) {
+    if (cardFails && now >= cardRetryAt) {
+      cardManual--;
+      cardRunExclusive(cardRefresh);
+    }
+    return;
+  }
   const w = m._wasm_card_writes();
   if (w !== cardWrites) {
     if (cardWrites >= 0) cardDirty = true;
@@ -2837,8 +2116,8 @@ async function cardPush(m) {
   try {
     m._wasm_card_eject();
     await cardWait(m, d0 + 1);
-    await cardSync.pull(m.FS.readFile(CARD_PATH));
-    const img = await cardSync.rebuild();
+    await cardSync.pull(m.FS.readFile(CARD_PATH)).catch((e) => { throw cardStepped(e, "save"); });
+    const img = await cardSync.rebuild().catch((e) => { throw cardStepped(e, "read"); });
     m.FS.writeFile(CARD_PATH, img);
   } finally {
     // the card goes back in either way: the new image, or the one the
@@ -2861,7 +2140,7 @@ async function cardPush(m) {
     : `Card updated from "${cardDir.name}", but the phone has not read it (${CARD_STATES[st] ?? "?"})`);
 }
 
-// "Sync card": the folder onto the card at once (the phone's own changes
+// Refresh contents: the folder onto the card at once (the phone's own changes
 // go to the folder first, in cardPush), even when nothing seems changed:
 // the phone then reads the card again in any case
 async function cardInsertNow() {
@@ -2872,43 +2151,24 @@ async function cardInsertNow() {
   cardShowState(m);
 }
 
-$("card-folder").addEventListener("click", async () => {
+// Refresh contents: the whole refresh. A failed one is tried again on the
+// schedule, CARD_MANUAL_TRIES times at most; then the background schedule
+// only saves the phone's changes (README 4.4, 11).
+const CARD_MANUAL_TRIES = 3;
+async function cardRefresh() {
   try {
-    cardDir = await window.showDirectoryPicker({ id: "phone-card", mode: "readwrite" });
-    cardImage = null;
-    cardImageUnsaved = false;
+    await cardInsertNow();
   } catch (e) {
-    if (e.name !== "AbortError") setError("Memory card: " + e.message);
+    // a run that ended under it (CARD_GONE, or a module that is gone) is
+    // not a failed sync
+    if (e !== CARD_GONE && running) cardFailure(e?.cardStep ?? "save");
+    throw e;
   }
-  render();
-});
-$("card-image").addEventListener("click", () => $("card-image-file").click());
-$("card-image-file").addEventListener("change", async (ev) => {
-  const f = ev.target.files?.[0];
-  ev.target.value = "";
-  if (!f) return;
-  if (!f.size || f.size > 2 ** 31) {
-    setError(`Memory card: ${f.name} is ${f.size ? "over 2 GB (an SD card's limit)" : "empty"}`);
-    return;
-  }
-  cardImage = { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) };
-  cardImageUnsaved = false;
-  cardDir = null;
-  render();
-});
-$("card-none").addEventListener("click", () => {
-  cardDir = null;
-  cardImage = null;
-  cardImageUnsaved = false;
-  render();
-});
-$("btn-save-card").addEventListener("click", () => {
-  if (!downloadMemfs(CARD_PATH, cardImageName())) return;
-  const m = liveModule();
-  if (m?._wasm_card_writes) cardSavedWrites = m._wasm_card_writes();
-  if (!m) cardImageUnsaved = false;   // after the run: the final image
-});
-$("btn-sync-card").addEventListener("click", () => cardRunExclusive(cardInsertNow));
+  cardFails = 0;
+  cardRetryAt = 0;
+  cardStep = null;
+  cardManual = 0;
+}
 
 /* ------------------------------------------------------------------ */
 /* accessory: what is plugged into the phone's system connector         */
@@ -2925,67 +2185,25 @@ const ACCESSORY_LABELS = {
   "atc-device": "ATC device", "a2i-device": "A2I device",
 };
 
-// The list is the board's (readAccessories), not the emulator's: it is the
-// same boards.tar qemu boots from. The button disconnects when the selected
-// accessory is the one plugged in, and connects it otherwise — which, with
-// another one plugged in, swaps them (the connector inserts the unplug).
-// Before a run it only chooses what the phone starts with.
+// The accessory connector of the phone that runs, else the one picked:
+// { dev, gsm, names, unplugged, plugged }. The list is the board's
+// (readAccessories, the same boards.tar qemu boots from), read again when
+// the phone or the GSM option changes; a run boots with the board's default
+// plugged in. Plugging one in while another is plugged swaps them (the
+// connector inserts the unplug); before a run it only chooses what the
+// phone starts with.
 function renderAccessory() {
-  const sel = $("acc-select"), btn = $("btn-accessory"), cap = $("acc-caption");
   const dev = running ? ranDevice : currentDevice();
   const gsm = running ? acc?.gsm : gsmFor(dev);
   if (acc?.dev !== dev || acc.gsm !== gsm) {
     const conf = dev ? readAccessories(dev + ".toml") : null;
     const names = conf?.names.filter((n) => n !== conf.unplugged) ?? [];
-    acc = { dev, gsm, unplugged: conf?.unplugged ?? null, names, plugged: bootAccessory(conf) };
-    sel.replaceChildren(...(names.length ? names : [""]).map((n) => {
-      const opt = document.createElement("option");
-      opt.value = n;
-      opt.textContent = n ? ACCESSORY_LABELS[n] ?? n : "None";
-      return opt;
-    }));
-    if (names.includes(acc.plugged)) sel.value = acc.plugged;
+    const kept = accChoice.get(dev);
+    // (the connector's "unplugged" name is a choice too: nothing plugged in)
+    const plugged = kept != null && (names.includes(kept) || kept === conf?.unplugged) ? kept : bootAccessory(conf);
+    acc = { dev, gsm, unplugged: conf?.unplugged ?? null, names, plugged };
   }
-  const live = emuState === "running" || emuState === "paused";
-  // a dist built before the export existed boots fine, it just cannot plug
-  const canPlug = !!liveModule()?._wasm_accessory_plug;
-  const usable = acc.names.length > 0 && (live ? canPlug : emuState !== "booting");
-  sel.disabled = !usable;
-  btn.disabled = !usable;
-  btn.textContent = sel.value && sel.value === acc.plugged ? "Disconnect" : "Connect";
-  const text = !dev ? ""
-    : !acc.names.length ? "This phone has no accessory connector"
-    : live && !canPlug ? "This emulator build cannot plug accessories"
-    : "";
-  cap.textContent = text;
-  cap.hidden = !text;
 }
-
-$("acc-select").addEventListener("change", renderAccessory);
-// the GSM option changes what a run boots with
-$("gsm").addEventListener("change", renderAccessory);
-
-$("btn-accessory").addEventListener("click", () => {
-  if (!acc) return;
-  const sel = $("acc-select").value;
-  const name = sel === acc.plugged ? acc.unplugged : sel;
-  if (!name || name.length >= 64) return;
-  if (!running) {
-    acc.plugged = name;
-    renderAccessory();
-    return;
-  }
-  const m = liveModule();
-  if (!m?._wasm_accessory_plug) return;
-  // the name goes into the export's 64-byte buffer, NUL-terminated; profile
-  // names are ASCII, and TextEncoder cannot write into the shared heap
-  const at = Number(m._wasm_accessory_buf());
-  for (let i = 0; i < name.length; i++) m.HEAPU8[at + i] = name.charCodeAt(i);
-  m.HEAPU8[at + name.length] = 0;
-  m._wasm_accessory_plug();
-  acc.plugged = name;
-  renderAccessory();
-});
 
 function downloadBlob(blob, name) {
   const a = document.createElement("a");
@@ -3016,10 +2234,6 @@ function captureName() {
     + `-${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}`;
 }
 
-$("btn-shot").addEventListener("click", () => {
-  canvas.toBlob((b) => b && downloadBlob(b, captureName() + ".png"), "image/png");
-});
-
 // MediaRecorder over canvas.captureStream: the same frames the guest paints,
 // at a fixed 30 fps so a still screen still produces a playable file.
 // "Finish" is the only verb for ending a capture — "Stop" belongs to the
@@ -3045,8 +2259,7 @@ const recType = (sound = true) => recTypes[sound ? 1 : 0];
 const recExt = (t) => t?.startsWith("video/mp4") ? ".mp4" : ".webm";
 let recorder = null;
 let recDone = [];     // run after the file has been handed over
-const recBtn = $("btn-record");
-if (typeof MediaRecorder === "undefined") recBtn.dataset.unsupported = "1";
+const recSupported = typeof MediaRecorder !== "undefined";
 
 function say(msg) { $("live-region").textContent = msg; }
 
@@ -3062,7 +2275,7 @@ function finishRecording(after = null) {
 const stopRecording = () => finishRecording();
 
 function startRecording() {
-  if (recorder || recBtn.dataset.unsupported) return;
+  if (recorder || !recSupported) return;
   const video = canvas.captureStream(30);
   const sound = recordSound();
   let stream = new MediaStream([...video.getVideoTracks(), ...(sound?.getAudioTracks() ?? [])]);
@@ -3082,7 +2295,7 @@ function startRecording() {
     for (const t of stream.getTracks()) t.stop();
     endRecordSound();
     recorder = null;
-    setRecordLabel(false);
+    render();
     if (chunks.length) downloadBlob(new Blob(chunks, { type: mimeType || "video/webm" }),
       captureName() + recExt(mimeType));
     say("Recording saved");
@@ -3099,44 +2312,8 @@ function startRecording() {
     say("Recording could not start");
     return;
   }
-  setRecordLabel(true);
-  say("Recording started");
-}
-
-recBtn.addEventListener("click", () => {
-  if (recorder) finishRecording(); else startRecording();
-});
-$("btn-rec-finish").addEventListener("click", () => finishRecording());
-// phone widths: from the Settings sheet, which gets out of the way of the capture
-$("btn-record-sheet").addEventListener("click", () => {
-  if (recorder) { finishRecording(); return; }
-  closeSheet();
-  startRecording();
-});
-
-// Off the phone layout the button itself becomes the capture pill (icon
-// dot -> square, plus a running m:ss); at phone widths .rec-pill takes its
-// place instead. render() carries the labels for both.
-let recTimer = 0;
-function setRecordLabel(on) {
-  recBtn.classList.toggle("recording", on);
-  clearInterval(recTimer);
-  if (!on) {
-    $("rec-time").textContent = "";
-    $("rec-pill-time").textContent = "0:00";
-    render();
-    return;
-  }
-  const startedAt = performance.now();
-  const tick = () => {
-    const s = Math.floor((performance.now() - startedAt) / 1000);
-    const t = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-    $("rec-time").textContent = t;
-    $("rec-pill-time").textContent = t;
-  };
-  tick();
-  recTimer = setInterval(tick, 1000);
   render();
+  say("Recording started");
 }
 
 /* ------------------------------------------------------------------ */
@@ -3155,6 +2332,10 @@ const SERIAL_KEEP = 16384;   // the tail the <pre> holds; Download has it all
 
 let serialTapped = false;    // the callback is in place for this run
 let serialText = "";         // that tail, exactly as the guest printed it
+let serialTotal = 0;         // the bytes the guest has printed this run
+let serialNl = 0;            // ...and the newlines among them
+let serialFresh = false;     // a Start is on its way: the log restarts
+let cardLines = [];          // the card sync's log: { at: serialTotal then, text }
 let serialWork = 0, serialDraw = 0;
 let serialPolled = 0;        // the log's size at the last poll (no tap)
 let exitScanned = 0;         // serialText up to here holds no EXIT marker
@@ -3184,7 +2365,7 @@ function tapSerial(mod) {
         // read one) and leave the rest of the work to a timeout.
         try {
           if (n > 0) {
-            serialText += dec.decode(buffer.slice(offset, offset + n));
+            serialAppend(dec.decode(buffer.slice(offset, offset + n)));
             if (!serialWork) serialWork = setTimeout(onSerial, 0);
           }
         } catch (e) {
@@ -3200,6 +2381,48 @@ function tapSerial(mod) {
   }
 }
 
+function serialAppend(t) {
+  serialText += t;
+  serialTotal += t.length;
+  for (let i = t.indexOf("\n"); i >= 0; i = t.indexOf("\n", i + 1)) serialNl++;
+}
+
+// the log's lines since Start, the card sync's among them
+function serialLineCount() {
+  return serialNl + (serialText && !serialText.endsWith("\n") ? 1 : 0) + cardLines.length;
+}
+
+// Where the card lines go in text, the log from byte base on: after the line
+// the guest was printing at each one's byte (a line printed since the tail
+// was cut is not in it)
+function cardInserts(text, base) {
+  const out = [];
+  let from = 0;
+  for (const c of cardLines) {
+    if (c.at < base) continue;
+    let j = Math.min(c.at - base, text.length);
+    if (j > 0 && text[j - 1] !== "\n") {
+      const nl = text.indexOf("\n", j);
+      j = nl < 0 ? text.length : nl + 1;
+    }
+    j = Math.max(j, from);
+    out.push({ j, line: `[card] ${c.text}\n` });
+    from = j;
+  }
+  return out;
+}
+
+function withCardLines(text, base = 0) {
+  let out = "", i = 0;
+  for (const { j, line } of cardInserts(text, base)) {
+    out += text.slice(i, j);
+    if (out && !out.endsWith("\n")) out += "\n";
+    out += line;
+    i = j;
+  }
+  return out + text.slice(i);
+}
+
 // Off the syscall, once per batch of writes.
 function onSerial() {
   serialWork = 0;
@@ -3213,13 +2436,7 @@ function onSerial() {
 
 function drawSerial() {
   serialDraw = 0;
-  const el = $("serial");
-  const text = serialText.length > SERIAL_KEEP ? serialText.slice(-SERIAL_KEEP) : serialText;
-  if (el.textContent !== text) {
-    el.textContent = text;
-    if (serTail.checked) el.scrollTop = el.scrollHeight;
-  }
-  if (text) $("serial-box").hidden = false;
+  uiEmit("serial");
 }
 
 // a fresh run starts with an empty log: drop the previous one and fold the
@@ -3228,9 +2445,10 @@ function resetSerial() {
   clearInterval(serialTimer);
   clearTimeout(serialDraw);
   serialWork = serialDraw = serialPolled = exitScanned = 0;
+  serialTotal = serialNl = 0;
   serialText = "";
-  $("serial").textContent = "";
-  $("serial-box").hidden = true;
+  serialFresh = false;
+  uiEmit("serial");
 }
 
 // Once the module is up. With the tap in place the bytes have been arriving
@@ -3244,23 +2462,30 @@ function startSerial() {
 }
 
 function pollSerial() {
-  const m = qemuModule;
-  if (!m?.FS) return;
+  if (serialRead(qemuModule)) onSerial();
+}
+
+// what the log has grown by since the last look; true when it grew
+function serialRead(m) {
+  if (!m?.FS) return false;
   try {
-    if (!m.FS.analyzePath(SERIAL_PATH).exists) return;
-    // only the tail the <pre> holds, and only once the log has grown
+    if (!m.FS.analyzePath(SERIAL_PATH).exists) return false;
     const size = m.FS.stat(SERIAL_PATH).size;
-    if (size === serialPolled) return;
-    serialPolled = size;
-    const data = new Uint8Array(Math.min(size, SERIAL_KEEP));
+    if (size === serialPolled) return false;
+    if (size < serialPolled) {   // a new log
+      serialPolled = serialTotal = serialNl = exitScanned = 0;
+      serialText = "";
+    }
+    const data = new Uint8Array(size - serialPolled);
     const fd = m.FS.open(SERIAL_PATH, "r");
-    try { m.FS.read(fd, data, 0, data.length, size - data.length); }
+    try { m.FS.read(fd, data, 0, data.length, serialPolled); }
     finally { m.FS.close(fd); }
-    serialText = new TextDecoder("latin1").decode(data);
-    exitScanned = 0;
-    drawSerial();
-    watchForExit();
-  } catch { /* not there yet */ }
+    serialPolled = size;
+    serialAppend(new TextDecoder("latin1").decode(data));
+    return true;
+  } catch {
+    return false;   // not there yet
+  }
 }
 
 // Copy and Download hand out the whole log, not the tail the <pre> holds.
@@ -3269,37 +2494,36 @@ function serialBytes() {
   catch { return null; }
 }
 
-$("ser-copy").addEventListener("click", async (e) => {
+// the whole log with the card lines, as the guest's bytes (latin1) and the
+// card lines' text
+function serialParts() {
   const bytes = serialBytes();
-  const text = bytes ? new TextDecoder("latin1").decode(bytes) : $("serial").textContent;
-  try {
-    await navigator.clipboard.writeText(text);
-    const btn = e.currentTarget;
-    btn.textContent = "Copied";
-    setTimeout(() => { btn.textContent = "Copy"; }, 1200);
-  } catch { /* clipboard denied — nothing useful to say */ }
-});
+  if (!bytes) return [withCardLines(serialText, serialTotal - serialText.length)];
+  if (!cardLines.length) return [bytes];
+  const text = new TextDecoder("latin1").decode(bytes);
+  const parts = [];
+  let i = 0;
+  for (const { j, line } of cardInserts(text, 0)) {
+    parts.push(bytes.subarray(i, j));
+    if (j > 0 && text[j - 1] !== "\n") parts.push("\n");
+    parts.push(line);
+    i = j;
+  }
+  parts.push(bytes.subarray(i));
+  return parts;
+}
 
-$("ser-save").addEventListener("click", () => {
-  const bytes = serialBytes();
-  downloadBlob(new Blob([bytes ?? $("serial").textContent], { type: "text/plain" }),
-    captureName() + "-serial.log");
-});
+function saveSerial() {
+  downloadBlob(new Blob(serialParts(), { type: "text/plain" }), captureName() + "-serial.log");
+}
 
 // wrap: long lines fold instead of scrolling sideways.
 // follow: stick to the newest line; off lets you read back while it grows.
-const serWrap = $("ser-wrap"), serTail = $("ser-tail");
-for (const [chk, key, apply] of [
-  [serWrap, "ser-wrap", () => $("serial").classList.toggle("nowrap", !serWrap.checked)],
-  [serTail, "ser-tail", () => { if (serTail.checked) $("serial").scrollTop = $("serial").scrollHeight; }],
-]) {
-  const stored = store.get(key);
-  if (stored != null) chk.checked = stored === "1";
-  apply();
-  chk.addEventListener("change", () => {
-    store.set(key, chk.checked ? "1" : "0");
-    apply();
-  });
+// Both on unless turned off.
+const serOpt = { wrap: store.get("ser-wrap") !== "0", tail: store.get("ser-tail") !== "0" };
+function setSerialOpt(which, on) {
+  serOpt[which] = on;
+  store.set(which === "wrap" ? "ser-wrap" : "ser-tail", on ? "1" : "0");
 }
 
 /* ------------------------------------------------------------------ */
@@ -3449,55 +2673,23 @@ function detachAudio() {
   }
 }
 
-const soundBtn = $("btn-sound");
-function renderSound() {
-  soundBtn.setAttribute("aria-pressed", soundOn ? "false" : "true");
-  soundBtn.setAttribute("aria-label", soundOn ? "Mute sound" : "Unmute sound");
-  soundBtn.title = soundOn ? "Mute the phone's speaker" : "Unmute the phone's speaker";
-}
-soundBtn.addEventListener("click", async () => {
-  soundOn = !soundOn;
+async function setSound(on) {
+  if (soundOn === on) return;
+  soundOn = on;
   store.set(SOUND_KEY, soundOn ? "1" : "0");
-  renderSound();
+  render();
   // the run's context; between runs there is none, and the next Start makes it
   const ac = audioCtx;
   if (!ac) return;
   if (soundOn) await wakeSpeaker();
   updateListening();
-});
-renderSound();
+}
 
 // The microphone (mic.js): off until pressed, the browser asks then. Pressed
 // before Start, it goes to the run once the phone is live; the end of a run
 // turns it off.
-const micBtn = $("btn-mic");
-const mic = new Mic({ onEnd: () => renderMic() });
+const mic = new Mic({ onEnd: () => render() });
 window.__mic = mic;   // debugging and headless checks
-function renderMic() {
-  micBtn.setAttribute("aria-pressed", mic.on ? "true" : "false");
-  micBtn.setAttribute("aria-label", mic.on ? "Turn the microphone off" : "Turn the microphone on");
-  micBtn.title = mic.on ? "Stop using your microphone" : "Use your microphone as the phone's";
-}
-micBtn.addEventListener("click", async () => {
-  // a click while the browser still asks for the permission is a Stop too
-  if (mic.on || mic.pending) {
-    mic.stop();
-    say("Microphone off");
-  } else {
-    try {
-      // false: stopped while the browser asked
-      if (await mic.start()) {
-        mic.attach(running ? qemuModule : null);
-        await wakeSpeaker();
-        say("Microphone on");
-      }
-    } catch (e) {
-      say(`No microphone: ${e?.name === "NotAllowedError" ? "not allowed" : e?.message ?? e}`);
-    }
-  }
-  renderMic();
-});
-renderMic();
 
 // Everything above is module-scoped, so a harness driving the page has no
 // other way to ask whether the context actually started (tools/audioprobe.mjs).
@@ -3531,7 +2723,6 @@ function startPainting() {
       canvas.width = w; canvas.height = h;
       // the guest's panel ratio is the real one, for this board's later boots too
       if (ranDevice) panelCache.set(ranDevice, { w, h });
-      setAspect();
     }
     const tPaint = performance.now();
     if (img?.width !== w || img.height !== h) {
@@ -3552,6 +2743,11 @@ function startPainting() {
     }
     ctx.putImageData(img, 0, 0);
     paintMs += performance.now() - tPaint;
+    if (firstFrameV == null) {
+      firstFrameV = Number(m._wasm_vclock());
+      render();
+      uiEmit("firstframe");
+    }
   };
   rafHandle = requestAnimationFrame(step);
 }
@@ -3591,8 +2787,6 @@ function stopGuestOutput() {
 
 const EXIT_SETTLE_MS = 250;  // quiet on the port = the dump is all here
 const EXIT_MAX_MS = 2000;    // …and a phone that will not stop talking
-const EXIT_DIM = 0.45;       // the step the backlight going off is
-const EXIT_FADE_MS = 30000;  // and how long the pixels take to follow it
 
 let exitReport = null;    // the dump this run ended on, once it is complete
 let exitPending = null;   // { at, timer } while one is still being printed
@@ -3631,11 +2825,8 @@ function presentPendingExit(quit = true) {
 // read back from the file here.)
 function finalExitCheck() {
   if (exitReport || !ranDevice?.startsWith("siemens-")) return;
-  // without the tap serialText is the last poll's, up to a second old
-  if (!serialText || !serialTapped) {
-    const bytes = serialBytes();
-    if (bytes) serialText = new TextDecoder("latin1").decode(bytes);
-  }
+  // without the tap the log is the last poll's, up to a second old
+  if (!serialTapped) serialRead(qemuModule);
   presentPendingExit(false);
 }
 
@@ -3644,10 +2835,8 @@ function presentExit(report, quit) {
   exitReport = report;
   exitPending = null;
   stopGuestOutput();       // the last frame the phone drew stays on the canvas
-  hideOverlay();
+  setProgress("");
   beep();
-  fadeScreen();
-  drawExitPanel(report);
   if (quit) liveModule()?._wasm_quit?.();
   render();
   say(`Firmware EXIT — ${[report.type, report.code].filter(Boolean).join(" ") || "no details"}`
@@ -3658,44 +2847,6 @@ function clearExit() {
   clearTimeout(exitPending?.timer);
   exitReport = null;
   exitPending = null;
-  $("exit-overlay").hidden = true;
-  canvas.style.transition = "";
-  canvas.style.filter = "";
-}
-
-function drawExitPanel(report) {
-  // x75 names the kind of exit and x65 does not, so the headline is that
-  // name where there is one and the code where there is not
-  const head = report.type ? "Type" : "Code";
-  $("exit-type").textContent = report.type ?? report.code ?? "";
-  const cells = [];
-  // whatever became the headline is not a row as well
-  for (const [label, value] of report.rows.filter(([n]) => n !== head)) {
-    const dt = document.createElement("dt");
-    dt.textContent = label;
-    const dd = document.createElement("dd");
-    dd.textContent = value || "—";
-    cells.push(dt, dd);
-  }
-  if (!cells.length) {
-    const dd = document.createElement("dd");
-    dd.textContent = "No fields — see the serial log.";
-    dd.style.gridColumn = "1 / -1";
-    cells.push(dd);
-  }
-  $("exit-fields").replaceChildren(...cells);
-  $("exit-overlay").hidden = false;
-}
-
-// The backlight going off, then the pixels going with it. A CSS filter, so
-// none of it reaches a screenshot or a capture: those still hand back what
-// the phone last drew.
-function fadeScreen() {
-  canvas.style.transition = "none";
-  canvas.style.filter = `brightness(${EXIT_DIM})`;
-  canvas.getBoundingClientRect();   // commit the step before the fade starts
-  canvas.style.transition = `filter ${EXIT_FADE_MS}ms linear`;
-  canvas.style.filter = "brightness(0)";
 }
 
 // ~80 ms: long enough to notice, short enough not to be an alarm. Start was
@@ -3724,36 +2875,16 @@ function beep() {
 }
 
 /* ------------------------------------------------------------------ */
-/* the one thing the layout needs from here: the screen's aspect ratio   */
+/* the screen box (the UI sizes and places it)                          */
 /* ------------------------------------------------------------------ */
 
-// The phone column sizes itself — control row, screen box, edge tabs and
-// keypad all come out of `.phone-panel`'s own box in style.css, with no
-// measure-and-apply pass here and nothing scaled after layout. A window
-// resize is therefore one reflow, and browser zoom is just a bigger page.
-//
-// The single thing CSS cannot know is how tall and wide the guest's panel
-// is, because that is board data: publish it as `--ar` and the stylesheet
-// does the rest.
 const lcdWrap = document.querySelector(".lcd-wrap");
-
-function screenAspect() {
-  // a live guest's framebuffer beats the board config
-  if (running && canvas.width > 0 && canvas.height > 0) return canvas.width / canvas.height;
-  const p = panelFor(currentDevice());
-  return p ? p.w / p.h : 132 / 176;
-}
-
-function setAspect() {
-  phonePanel.style.setProperty("--ar", String(+screenAspect().toFixed(6)));
-}
 
 // The strip drops whole tokens to fit the box it sits on, which is the one
 // piece of text fitting CSS cannot do; everything else about it is style.
 // The box resizes for every reason the layout can change — window, rotation,
-// URL bar, fullscreen, a board with a different panel — so this is also
-// where the height probe below gets its cue.
-new ResizeObserver(() => { refitHud(); drawVpProbe(); }).observe(lcdWrap);
+// URL bar, fullscreen, a board with a different panel.
+new ResizeObserver(() => refitHud()).observe(lcdWrap);
 function refitHud() { if (!hudEl.hidden) drawHud(); }
 document.fonts?.ready.then(refitHud);
 
@@ -3945,13 +3076,13 @@ function trackStall(s) {
       || s.fb !== stallMark.fb) {
     stallMark = s;
     stallMs = 0;
-    if (stalled) { stalled = false; hideOverlay(); render(); }
+    if (stalled) { stalled = false; setProgress(""); render(); }
     return;
   }
   stallMs += Math.min(s.t - (hudLast?.t ?? s.t), 2 * HUD_MS);
   if (stalled || stallMs < STALL_MS) return;
   stalled = true;
-  showOverlay("Guest stopped", stallReason());
+  setProgress("stalled");
   render();
 }
 
@@ -3965,10 +3096,9 @@ function stallReason() {
   return `No guest instructions for ${secs}s. ${why} — Copy diagnostics has the rest.`;
 }
 
-// The slow warning: three consecutive seconds under 0.80x turn the pill
-// amber, three back over it turn it green again. The hysteresis is the
-// point — one slow sample (a GC pause, a tab coming back) must not flicker
-// the pill.
+// The slow warning: three consecutive seconds under 0.80x set it, three
+// back over it clear it. The hysteresis is the point — one slow sample (a
+// GC pause, a tab coming back) must not flicker it.
 function trackSpeed(vratio, now) {
   // While the clock is still banked (the boot) v/wall below 1 is a guest
   // that is behind and will catch up, not a slow one. Clearing both timers
@@ -4009,15 +3139,14 @@ const hudLive = () => !exitReport
   && (emuState === "booting" || emuState === "running" || emuState === "paused");
 
 // The strip is an overlay on the screen box, so it waits for a guest rather
-// than sitting on the idle "Ready to boot" panel. The sampler follows
-// the guest, not the strip: it runs for any live guest either way — the
-// pill's slow warning does not wait for the strip — and stops the moment the
+// than sitting on an idle screen. The sampler follows the guest, not the
+// strip: it runs for any live guest either way — the slow warning does not wait for the strip — and stops the moment the
 // guest goes, since there is nothing left to sample and calling the exports
 // past the runtime's exit aborts it. A strip left on keeps the last
 // window's numbers.
 function syncHud() {
   if (!hudReady) return;
-  const show = hudChk.checked && hudLive();
+  const show = hudOn && hudLive();
   hudEl.hidden = !show;
   if (hudLive()) { if (!hudTimer) hudTimer = setInterval(hudTick, HUD_MS); }
   else stopHudTimer();
@@ -4029,102 +3158,28 @@ function stopHudTimer() { clearInterval(hudTimer); hudTimer = 0; }
 // the toggle takes effect immediately, mid-run or before one; it starts off
 // — the strip is an instrument, and it covers the top of the screen box,
 // which is the one thing the page is there to show
-hudChk.checked = store.get("opt-hud") === "1";
-hudChk.addEventListener("change", () => {
-  store.set("opt-hud", hudChk.checked ? "1" : "0");
+function setHud(on) {
+  hudOn = on;
+  store.set("opt-hud", on ? "1" : "0");
   syncHud();
-});
-
-/* ---- Fullscreen: the browser and navigation bars are the phone layout's
-   biggest competitor for height, and the only way to get them back is to ask
-   for the whole screen. Requires a user gesture, which the tick is. ---- */
-
-// no button where the API is missing, rather than one that does nothing
-if (fsSupported) fsBtn.hidden = false;
-
-fsBtn.addEventListener("click", async () => {
-  try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else await document.documentElement.requestFullscreen({ navigationUI: "hide" });
-  } catch { /* refused (no gesture, or the browser says no): syncFsBtn stands */ }
-  syncFsBtn();
-});
-
-function syncFsBtn() {
-  const on = !!document.fullscreenElement;
-  fsBtn.setAttribute("aria-pressed", String(on));
-  fsBtn.setAttribute("aria-label", on ? "Leave fullscreen" : "Enter fullscreen");
-  document.body.classList.toggle("is-fullscreen", on);
 }
 
-// leaving fullscreen by swipe, Back or Esc never goes through the button
-document.addEventListener("fullscreenchange", syncFsBtn);
-
-/* ?vp=1 — the height budget drawn on the page, because "the keypad does not
- * fit" is reported with a screenshot and the numbers have to be in it. It is
- * what found the `min-height: 100vh` floor: the viewport figures all agreed,
- * and the tell was a `flex: 1` row measuring taller than its flex share,
- * which can only mean an ancestor is taller than the viewport. */
-let vpEl = null;
-const vpForced = QS.get("vp") === "1";
-
-function vpProbeEl() {
-  if (vpEl) return vpEl;
-  vpEl = document.createElement("pre");
-  vpEl.id = "vp-probe";
-  vpEl.style.cssText = "position:fixed;left:0;top:0;z-index:9999;margin:0;"
-    + "padding:3px 5px;background:rgba(0,0,0,.82);color:#7ef2a0;font:10px/1.35 "
-    + "ui-monospace,monospace;pointer-events:none;white-space:pre;max-width:100%";
-  document.body.appendChild(vpEl);
-  return vpEl;
-}
-
-function drawVpProbe() {
-  const v = viewportReport();
-  // self-shows on a real overflow, so a regression is visible without knowing
-  // to ask for it; ?vp=1 pins it on when nothing is wrong yet
-  if (!vpForced && v.fits) { if (vpEl) vpEl.hidden = true; return; }
-  vpEl = vpProbeEl();
-  vpEl.hidden = false;
-  vpEl.textContent =
-    `inner ${v.inner}  visual ${v.visual}  client ${v.client}  dpr ${v.dpr}\n`
-    + `bodyH ${v.bodyH}  bodyMin ${v.bodyMin}  safeBottom ${v.safeAreaBottom}`
-    + `  fs ${v.fullscreen ? 1 : 0}\n`
-    + `status ${v.status}  screen ${v.screen}  keypad ${v.keypad}\n`
-    + `used ${v.used}  budget ${v.budget}  fits ${v.fits ? "YES" : "NO"}`;
-}
-
-// What the column had to divide up, so a "the keypad does not fit" report
-// carries the numbers instead of a description. The stylesheet derives the
-// screen box from exactly these constants, so a mismatch here is the bug.
+// The window and the phone's place in it, for Copy diagnostics: a report
+// that something does not fit carries the numbers.
 function viewportReport() {
-  const px = (v) => Math.round(parseFloat(v) || 0);
-  const cs = getComputedStyle(document.querySelector("main"));
-  const rect = (s) => document.querySelector(s)?.getBoundingClientRect();
-  const R = (s) => Math.round(rect(s)?.height ?? 0);
-  // measured, not added up, so it holds for the landscape arrangement too:
-  // how far past the top of the column the lowest piece of the phone reaches,
-  // against the height the column was given
-  const panel = rect(".phone-panel");
-  const used = Math.round(
-    Math.max(rect("#keypad")?.bottom ?? 0, rect(".screen-row")?.bottom ?? 0) - panel.top);
-  const budget = Math.round(panel.height);
+  const r = (el) => {
+    const b = el?.getBoundingClientRect();
+    return b && b.width ? `${Math.round(b.width)}x${Math.round(b.height)}@${Math.round(b.left)},${Math.round(b.top)}` : null;
+  };
   return {
-    inner: window.innerHeight,
-    visual: Math.round(window.visualViewport?.height ?? 0),
-    client: document.documentElement.clientHeight,
-    // 100dvh as the browser resolved it, which is what the column is sized
-    // from; if it exceeds `inner` the column cannot fit the viewport
-    bodyH: Math.round(document.body.getBoundingClientRect().height),
-    // min-height outranks the height we set: if this exceeds `inner`, the
-    // column is floored taller than the viewport and nothing below fits
-    bodyMin: px(getComputedStyle(document.body).minHeight),
-    safeAreaBottom: px(cs.paddingBottom) - 6,
+    inner: `${innerWidth}x${innerHeight}`,
+    visual: window.visualViewport
+      ? `${Math.round(visualViewport.width)}x${Math.round(visualViewport.height)}` : null,
     dpr: +devicePixelRatio.toFixed(2),
     fullscreen: !!document.fullscreenElement,
-    status: R(".status-block"), screen: R(".screen-row"), keypad: R("#keypad"),
-    used, budget,
-    fits: used <= budget + 1,
+    layout: ["lay-desk", "lay-phone"].find((c) => document.getElementById("s75")?.classList.contains(c))?.slice(4) ?? null,
+    land: !!document.getElementById("s75")?.classList.contains("land"),
+    lcd: r(canvas), keypad: r($("keypad")),
   };
 }
 
@@ -4147,9 +3202,6 @@ function diagnostics() {
     // a run that says "running" with a dead guest behind it, and the
     // last thing qemu said — the whole report a stalled phone can give
     stalled, fatal: fatalMsg, log: logTail.slice(),
-    // the phone column's height budget, for "the keypad does not fit"
-    // reports: the viewport runs behind the system bars, so `inner` can
-    // exceed what is actually on screen by `safeArea` (Android's gesture bar)
     viewport: viewportReport(),
     // what Advanced ▸ Siemens keys was set to, and what it did to this image
     siemensMode: currentDevice()?.startsWith("siemens-") ? siemensMode() : null,
@@ -4170,22 +3222,6 @@ function diagnostics() {
     samples: hudSamples,
   };
 }
-
-let diagFlash = 0;
-$("btn-diag").addEventListener("click", async () => {
-  const label = $("btn-diag-text");
-  let word = "Copied";
-  try {
-    await navigator.clipboard.writeText(JSON.stringify(diagnostics(), null, 1));
-    say("Diagnostics copied to the clipboard");
-  } catch {
-    word = "Clipboard blocked";
-    say("Could not reach the clipboard");
-  }
-  clearTimeout(diagFlash);
-  label.textContent = word;
-  diagFlash = setTimeout(() => { label.textContent = "Copy diagnostics"; }, 1600);
-});
 
 // drawHud so a driver can render the strip without a guest to sample: it is
 // an overlay on the screen box now, so it never shows on its own until one
@@ -4302,44 +3338,35 @@ function renderKeypad() {
 /* phone's keypad, and which letter variant is printed on it               */
 /* ------------------------------------------------------------------ */
 
-const kbdSel = $("kbd-keyboard");
-const varSel = $("kbd-variant");
-
-function fillSelect(sel, entries, value) {
-  sel.replaceChildren(...entries.map(([id, { name }]) => {
-    const opt = document.createElement("option");
-    opt.value = id;
-    opt.textContent = name;
-    return opt;
-  }));
-  sel.value = value;
-}
+let kbdId = DEFAULT_KEYBOARD;   // the keyboard on screen
+let variantId = "en";           // the letters printed on it
 
 // "Type letters on the phone": the multi-tap table of the keyboard on screen
-// (keyboards.js tapTable()). A keyboard without one has nothing to type with,
-// so the option is greyed out there rather than silently doing nothing.
-// On wherever there is a table, unless it was turned off.
-const typeChk = $("kbd-typing");
+// (keyboards.js typingTable()). A keyboard without one has nothing to type
+// with, so the option is greyed out there rather than silently doing nothing.
 let typing = { chars: new Map() };
-typeChk.checked = store.get("kbd-typing") !== "0";
-typeChk.addEventListener("change", () => {
-  store.set("kbd-typing", typeChk.checked ? "1" : "0");
-});
+// off by default where there is no keyboard to type with (a touch-only
+// device, no fine pointer)
+let typingOn = store.get("kbd-typing") == null
+  ? matchMedia("(any-pointer: fine)").matches
+  : store.get("kbd-typing") !== "0";
+let typingWhy = "";             // why typing cannot be used, "" when it can
+function setTyping(on) {
+  typingOn = on;
+  store.set("kbd-typing", on ? "1" : "0");
+}
 
 // typing paces its taps through the guest-timed key queue, which a ?dist=
-// built before qemu 8fb9035755 does not export; the greyed checkbox is what
-// keeps keydown away from it, so every guest that goes live refreshes it
+// built before qemu 8fb9035755 does not export; typingWhy is what keeps
+// keydown away from it, so every guest that goes live refreshes it
 const canQueueKeys = (m) => !!(m?._wasm_send_key_after && m._wasm_keys_queued && m._wasm_key_last_at);
 
 function refreshTyping() {
   const none = typing.chars.size === 0;
   const m = liveModule();
   const noQueue = !!m && !canQueueKeys(m);
-  typeChk.disabled = none || noQueue;
-  typeChk.parentElement.title = none
-    ? "This keyboard has no multi-tap table"
-    : noQueue ? "This emulator build cannot pace typed keys"
-    : "Letters, space and punctuation press the digit key they are on, as many times as the phone needs";
+  typingWhy = none ? "This keyboard has no multi-tap table"
+    : noQueue ? "This emulator build cannot pace typed keys" : "";
 }
 
 // apply the pickers and remember them; keeps the chosen variant across a
@@ -4350,44 +3377,36 @@ function refreshTyping() {
 let wantedVariant = "en";
 function selectKeyboard(wanted = wantedVariant) {
   wantedVariant = wanted;
-  const kbd = KBD_KEYBOARDS[kbdSel.value];
-  const variant = pickVariant(kbdSel.value, wanted);
-  fillSelect(varSel, Object.entries(kbd.variants), variant);
-  applyKbdLayout(kbdSel.value, variant, renderKeypad);
-  typing = tapTable(kbdSel.value, variant);
+  variantId = pickVariant(kbdId, wanted);
+  applyKbdLayout(kbdId, variantId, renderKeypad);
+  // Russian as well as English, whatever the keys show
+  typing = typingTable(kbdId);
   refreshTyping();
-  store.set("kbd-keyboard", kbdSel.value);
+  store.set("kbd-keyboard", kbdId);
   store.set("kbd-variant", wanted);
 }
 
-fillSelect(kbdSel, Object.entries(KBD_KEYBOARDS), DEFAULT_KEYBOARD);
 // the pre-split picker remembered one id per keyboard+variant ("ke800_ru")
 const legacy = store.get("kbd-layout") ?? "";
-kbdSel.value = store.get("kbd-keyboard")
-  ?? (legacy.startsWith("ke800") ? "ke800" : DEFAULT_KEYBOARD);
-if (!(kbdSel.value in KBD_KEYBOARDS)) kbdSel.value = DEFAULT_KEYBOARD;
-selectKeyboard(store.get("kbd-variant")
-  ?? (legacy.endsWith("ru") ? "ru" : "en"));
-
-kbdSel.addEventListener("change", () => selectKeyboard());
-varSel.addEventListener("change", () => selectKeyboard(varSel.value));
+kbdId = store.get("kbd-keyboard") ?? (legacy.startsWith("ke800") ? "ke800" : DEFAULT_KEYBOARD);
+if (!(kbdId in KBD_KEYBOARDS)) kbdId = DEFAULT_KEYBOARD;
+selectKeyboard(store.get("kbd-variant") ?? (legacy.endsWith("ru") ? "ru" : "en"));
 
 // key-binding hints: on by default on a desktop (a pointer that hovers and
 // can point precisely => a real keyboard is attached, and a window wide
 // enough to be one), off on phone-sized screens; the remembered choice wins
 // over that default
-const hintsChk = $("kbd-hints");
 const storedHints = store.get("kbd-hints");
-hintsChk.checked = storedHints == null
+let hintsOn = storedHints == null
   ? matchMedia("(hover: hover) and (pointer: fine) and (min-width: 640px)").matches
   : storedHints === "1";
-const showKeyHints = () =>
-  document.body.classList.toggle("show-key-hints", hintsChk.checked);
+const showKeyHints = () => document.body.classList.toggle("show-key-hints", hintsOn);
 showKeyHints();
-hintsChk.addEventListener("change", () => {
+function setHints(on) {
+  hintsOn = on;
   showKeyHints();
-  store.set("kbd-hints", hintsChk.checked ? "1" : "0");
-});
+  store.set("kbd-hints", on ? "1" : "0");
+}
 
 /* ---- typing: a character becomes its digit key, pressed N times ---- */
 
@@ -4513,7 +3532,7 @@ const TYPING_TAKES = new Set(["Minus", "Equal", "Slash", "Backquote"]);
 // but AltGr — which reports Ctrl+Alt on Windows — is how many layouts type
 // their letters.
 function typedTaps(e) {
-  if (!typeChk.checked || typeChk.disabled || !liveModule()) return null;
+  if (!typingOn || typingWhy || !liveModule()) return null;
   if ((e.ctrlKey || e.altKey || e.metaKey) && !e.getModifierState("AltGraph")) return null;
   if (CODE_TO_KEY[e.code] && !e.shiftKey && !TYPING_TAKES.has(e.code)) return null;
   const ch = e.key === "Enter" ? "\n" : e.key;
@@ -4529,7 +3548,7 @@ function typedTaps(e) {
 // a keydown typing has taken from its shortcut, whether or not this phone
 // can type the character: a phone with no new line (LG) must not take
 // Shift+Enter as the joystick press, which sends the message
-const typingOwns = (e) => typeChk.checked && !typeChk.disabled && !!liveModule()
+const typingOwns = (e) => typingOn && !typingWhy && !!liveModule()
   && (TYPING_TAKES.has(e.code) || (e.key === "Enter" && e.shiftKey))
   && !(e.ctrlKey || e.altKey || e.metaKey);
 
@@ -4537,12 +3556,11 @@ const typingOwns = (e) => typeChk.checked && !typeChk.disabled && !!liveModule()
 // the generic Siemens keyboard depends on the device (keyboards.js).
 function eraseKey(e) {
   if (e.code !== "Backspace" || e.ctrlKey || e.altKey || e.metaKey) return null;
-  if (!typeChk.checked || typeChk.disabled || !liveModule()) return null;
+  if (!typingOn || typingWhy || !liveModule()) return null;
   return typingSetting(typing.erase) ?? null;
 }
 
-// Fields that take text keep their keys. A checkbox does not take any, and
-// it is what holds the focus right after ticking "Type letters on the phone".
+// Fields that take text keep their keys; a checkbox does not take any.
 const takesText = (el) => el.isContentEditable || el.tagName === "TEXTAREA"
   || el.tagName === "SELECT" || (el.tagName === "INPUT" && el.type !== "checkbox");
 
@@ -4561,10 +3579,11 @@ document.addEventListener("focusin", (e) => {
 // physical keyboard -> phone keys
 const heldKeys = new Set();
 window.addEventListener("keydown", (e) => {
-  // no guest, no phone: the keys stay the browser's
-  if (!running) return;
+  // no guest, no phone: the keys stay the browser's; nor while it boots, under
+  // the UI's modal Please wait (a test image has no first frame)
+  if (!running || (firstFrameV == null && !SUITE)) return;
   if (takesText(e.target)) return;
-  // a key a handler has already taken, such as the Escape that closes a sheet
+  // a key a handler has already taken, such as the Escape that closes a popup
   if (e.defaultPrevented) return;
   // Ctrl/Alt/Meta combinations are the browser's (zoom, history); AltGr,
   // which reports Ctrl+Alt on Windows, types letters (typedTaps)
@@ -4610,10 +3629,6 @@ function releaseHeldKeys() {
 window.addEventListener("blur", releaseHeldKeys);
 document.addEventListener("visibilitychange", () => { if (document.hidden) releaseHeldKeys(); });
 
-// The tools/ drivers set these fields straight from Playwright, whose
-// actionability checks fail on anything a folded <details> keeps hidden.
-if (navigator.webdriver) $("advanced").open = true;
-
 /* ------------------------------------------------------------------ */
 /* start-up                                                             */
 /* ------------------------------------------------------------------ */
@@ -4641,23 +3656,24 @@ async function diagnoseIsolation() {
   }
   if (/\bwv\b/.test(navigator.userAgent)) why.push("Android WebView cannot isolate — open in Chrome");
   setError("Page not cross-origin isolated — SharedArrayBuffer unavailable: " + why.join("; "),
-    { block: true });
+    { final: true });
 }
 
 setMode("preset");   // Preset, with the last-used entry selected
-applyLayout();
 if (selectedPreset) syncKeyboardToDevice(inferDevice(selectedPreset.files[0]));
-setAspect();
 
 if (!crossOriginIsolated) diagnoseIsolation();
 if (!DIST_OK) {
   setError(`?dist= must name a build directory under the site, such as ${DIST_DEFAULT} — not “${DIST}”`,
-    { block: true });
+    { final: true });
 }
 // a cache that turns out to refuse has its own preset line
 cacheChecked.then(() => { if (!cacheAvailable() && ffMode === "preset") refreshPresetUi(); });
+// a boards.tar the server doesn't have (or a ?dist= page's) is the site's
+// own setup; a network error may be gone on a reload
 boardsReady = loadBoards().catch((e) => {
-  setError("boards.tar: " + e, { block: true });
+  const missing = DIST || /HTTP \d/.test(String(e));
+  if (!startBlocked) setError("boards.tar: " + (e?.message ?? e), { block: true, final: !!missing });
   return null; // resolved-with-null: boot() re-checks boardsBuf below
 });
 
@@ -4671,7 +3687,17 @@ boardsReady = loadBoards().catch((e) => {
   const kick = () => {
     // Start is blocked on a page that is not cross-origin isolated; device
     // detection still uses the Siemens module there
-    if (crossOriginIsolated && DIST_OK) startEngine();
+    if (crossOriginIsolated && DIST_OK) {
+      startEngine();
+      // the prefetch checks the wasm; a ?dist= build without its loader is
+      // as broken, and better said now than at Start
+      if (DIST) {
+        const url = engineUrl("qemu-system-arm.js");
+        fetch(url, { method: "HEAD" })
+          .then((r) => { if (!r.ok) distBroken(new Error(`${url}: HTTP ${r.status}`)); })
+          .catch(() => {});
+      }
+    }
     loadSiemensFW().catch(() => {});
   };
   const idle = "requestIdleCallback" in window
@@ -4681,11 +3707,268 @@ boardsReady = loadBoards().catch((e) => {
   else addEventListener("load", () => idle(kick), { once: true });
 }
 
-// ?suite= runs headlessly (tools/tcgisa.mjs): submit the boot form — the
-// same path as pressing Start. Last, so the whole UI is wired before it fires.
+/* ------------------------------------------------------------------ */
+/* what the S75 firmware UI (site/ui-s75/) reads and calls             */
+/* ------------------------------------------------------------------ */
+
+const fileSize = (path) => {
+  try { return qemuModule?.FS?.stat(path).size ?? 0; } catch { return 0; }
+};
+
+const uiBridge = {
+  bus: uiBus,
+  presets: PRESET_FULLFLASHES,
+  canvas,
+  lcdWrap,
+  keypad: $("keypad"),
+  auxLeft: $("aux-keys-left"),
+  auxRight: $("aux-keys-right"),
+  // one read of everything the views draw from
+  get s() {
+    return {
+      emuState, running, firstFrameV, ffMode,
+      presetId: selectedPreset?.id ?? null,
+      ownBin, ownEfa, device: ownDevice || pendingDevice || null,
+      currentDevice: currentDevice(), ready: firmwareReady(),
+      dlWhat, dlLoaded, dlTotal, esnPct,
+      errorMsg, errorFinal, startBlocked,
+      exitReport, slow, stalled, stallSince: stallMark?.t ?? null, fatalMsg,
+      detect: detectInfo, bootKeyMode, ranDevice,
+      siemensMode: siemensMode(), siemensKeys: siemensKeysApply(), esnCached: cachedEsnCount(),
+      cardDir: cardDir?.name ?? null, cardImage: cardImage && { name: cardImage.name, size: cardImage.bytes.length },
+      cardRun, cardBusy, cardState, cardFails, cardRetryAt, cardStep, cardManual,
+      relayAvail,
+      recording: !!recorder, recSupported,
+      soundOn, micOn: mic.on, micPending: !!mic.pending, micSupported: !running || !!qemuModule?._wasm_mic_put,
+      audioState: audioCtx?.state ?? null,
+      hudOn,
+      kbd: kbdId, variant: variantId, hints: hintsOn,
+      typing: typingOn, typingDisabled: !!typingWhy, typingWhy,
+      serialLines: serialLineCount(), serWrap: serOpt.wrap, serTail: serOpt.tail,
+      gprs: gprsNet, relay: gsmRelay, gprsLit: { ...gprsLit },
+      gprsRetryIn: gprsRetryIn(gprsNet),
+      imei: bootSettings.imei, esn: bootSettings.esn,
+      // the picked image's own, for Brute-force ESN (null: not read, or unreadable)
+      ownImei: ownIdentity?.file === ownBin ? ownIdentity.imei : null,
+      ownEsn: ownIdentity?.file === ownBin ? ownIdentity.esn : null,
+      suite: !!SUITE, runStartedAt,
+    };
+  },
+  // what the next Start boots with (settings.js): the UI writes it
+  bootSettings,
+  defaults: BOOT_DEFAULTS,
+  say,
+
+  selectPreset(id) {
+    if (ffMode !== "preset") setMode("preset");
+    selectPreset(id);
+  },
+  usePreset() {
+    if (ffMode !== "preset") setMode("preset");
+    syncKeyboardToDevice(currentDevice());
+    render();
+  },
+  useOwn() {
+    if (ffMode !== "own") setMode("own");
+    syncKeyboardToDevice(currentDevice());
+    refreshOwnIdentity();
+    render();
+  },
+  // a selection the rules reject leaves the mode as it was; true when taken
+  pickFiles(list) {
+    const bin = ownBin, efa = ownEfa;
+    applyPicked(list);
+    const taken = !!ownBin && (ownBin !== bin || ownEfa !== efa);
+    if (taken && ffMode !== "own") setMode("own");
+    return taken;
+  },
+  pickEfa(list) { applyEfaPicked(list); },
+  clearBin() { ownBin = null; detectInfo = null; render(); uiEmit("detect"); },
+  clearEfa() { ownEfa = null; render(); },
+  setDevice(dev) {
+    if (dev != null && !boards.some((b) => b.id === dev)) throw new Error(`no such board: ${dev}`);
+    pickDevice(dev);
+    refreshOwnIdentity();
+  },
+  setSiemensMode(mode) {
+    if (!SIEMENS_MODES.includes(mode)) throw new Error(`no such Siemens mode: ${mode}`);
+    siemensModeVal = mode;
+    store.set(SIEMENS_MODE_KEY, mode);
+    refreshOwnIdentity();
+    render();
+  },
+  clearEsnCache() { clearEsnCache(); say("Cached ESNs cleared"); render(); },
+  presetCacheState: (entry) => entryCacheState(entry),
+  async deletePreset(entry) {
+    if (presetBusy) return;
+    await deleteEntry(entry);
+    refreshPresetUi();
+  },
+  cacheAvailable,
+
+  start: () => startRun(),
+  restart: () => startRun({ restart: true }),
+  stop,
+  forceStop() { const m = liveModule(); if (m) forceStop(m); },
+  vclock() {
+    const m = liveModule();
+    try { return m?._wasm_vclock ? Number(m._wasm_vclock()) : null; } catch { return null; }
+  },
+
+  screenshot() {
+    canvas.toBlob((b) => b && downloadBlob(b, captureName() + ".png"), "image/png");
+  },
+  record() { if (recorder) finishRecording(); else startRecording(); },
+  downloadBlob,
+  captureName,
+  setSound,
+  async wakeAudio() { await audioCtx?.resume().catch(() => {}); updateListening(); render(); },
+  // resolves null once the mic is on (or it was turned off while it
+  // started), else the error that stopped it ({ name, message })
+  async micStart() {
+    try {
+      if (await mic.start()) {
+        mic.attach(running ? qemuModule : null);
+        await wakeSpeaker();
+        say("Microphone on");
+      }
+    } catch (e) {
+      render();
+      if (typeof e === "symbol") return null;   // turned off while it started
+      return { name: e?.name ?? "Error", message: String(e?.message ?? e) };
+    }
+    render();
+    return null;
+  },
+  micStop() { mic.stop(); render(); },
+  setHud(on) { setHud(on); render(); },
+  setKeyboard(id) {
+    if (!(id in KBD_KEYBOARDS)) return;
+    kbdId = id;
+    selectKeyboard();
+    const dev = ranDevice && running ? ranDevice : currentDevice();
+    if (dev) store.set("kbd-board:" + dev, id);
+    render();
+  },
+  setVariant(v) { selectKeyboard(v); render(); },
+  setHints(on) { setHints(on); render(); },
+  setTyping(on) { setTyping(on); render(); },
+  syncKeyboard() { syncKeyboardToDevice(currentDevice()); },
+
+  // the board's accessory connector: { names, plugged, unplugged } for the
+  // phone that is running, else the one picked
+  accessory() { renderAccessory(); return acc; },
+  accessoryLabel: (n) => ACCESSORY_LABELS[n] ?? n,
+  canPlug: () => !running || !!liveModule()?._wasm_accessory_plug,
+  plug(name) {
+    renderAccessory();
+    if (!acc || !name || name.length >= 64) return;
+    if (!running) { acc.plugged = name; accChoice.set(acc.dev, name); render(); return; }
+    const m = liveModule();
+    if (!m?._wasm_accessory_plug) return;
+    const at = Number(m._wasm_accessory_buf());
+    for (let i = 0; i < name.length; i++) m.HEAPU8[at + i] = name.charCodeAt(i);
+    m.HEAPU8[at + name.length] = 0;
+    m._wasm_accessory_plug();
+    acc.plugged = name;
+    accChoice.set(acc.dev, name);
+    render();
+  },
+
+  folderApi: () => typeof window.showDirectoryPicker === "function",
+  // resolves "ok", "cancel" or throws the browser's refusal
+  async pickCardFolder() {
+    try {
+      const dir = await window.showDirectoryPicker({ id: "phone-card", mode: "readwrite" });
+      if (dir.queryPermission && (await dir.queryPermission({ mode: "readwrite" })) !== "granted"
+          && (await dir.requestPermission({ mode: "readwrite" })) !== "granted") {
+        const err = new Error("no permission");
+        err.name = "NotAllowedError";
+        err.folder = dir.name;
+        throw err;
+      }
+      cardDir = dir;
+      cardImage = null;
+      cardImageUnsaved = false;
+      render();
+      return "ok";
+    } catch (e) {
+      if (e.name === "AbortError") return "cancel";
+      throw e;
+    }
+  },
+  async pickCardImage(f) {
+    if (!f.size || f.size > 2 ** 31) {
+      throw new Error(`Memory card: ${f.name} is ${f.size ? "over 2 GB (an SD card's limit)" : "empty"}`);
+    }
+    cardImage = { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) };
+    cardImageUnsaved = false;
+    cardDir = null;
+    render();
+  },
+  cardNone() { cardDir = null; cardImage = null; cardImageUnsaved = false; render(); },
+  // Refresh contents: resolves null, or the error that stopped it
+  async syncCard() {
+    cardManual = CARD_MANUAL_TRIES;   // it replaces a background retry that waits
+    let err = null;
+    await cardRunExclusive(async () => {
+      try { await cardRefresh(); } catch (e) { err = e; throw e; }
+    });
+    // the run ended under it: nothing failed, there is nothing to say
+    return err === CARD_GONE || !running ? null : err;
+  },
+  cardStates: CARD_STATES,
+  cardStateSince: () => cardStateSince,
+
+  saveFlash: () => downloadMemfs(FULLFLASH_PATH, savedFlashName()),
+  saveEfa: () => downloadMemfs(FULLFLASH_PATH + ".cfi-efa", savedFlashName() + ".cfi-efa"),
+  saveCard() {
+    if (!downloadMemfs(CARD_PATH, cardImageName())) return false;
+    const m = liveModule();
+    if (m?._wasm_card_writes) cardSavedWrites = m._wasm_card_writes();
+    if (!m) cardImageUnsaved = false;
+    return true;
+  },
+  flashSize: () => fileSize(FULLFLASH_PATH),
+  cardSize: () => fileSize(CARD_PATH),
+  hasEfa: () => fileSize(FULLFLASH_PATH + ".cfi-efa") > 0,
+  async copyDiagnostics() {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(diagnostics(), null, 1));
+      say("Diagnostics copied to the clipboard");
+      return true;
+    } catch {
+      say("Could not reach the clipboard");
+      return false;
+    }
+  },
+  serialAll() {
+    const bytes = serialBytes();
+    return bytes ? withCardLines(new TextDecoder("latin1").decode(bytes)) : withCardLines(serialText, serialTotal - serialText.length);
+  },
+  // the tail the log view shows, with the card lines
+  serialView: () => withCardLines(serialText, serialTotal - serialText.length),
+  serialDownload: saveSerial,
+  setSerial(which, on) { setSerialOpt(which, on); render(); },
+
+  boards: () => boards.map((b) => ({ id: b.id, label: boardLabel(b.id) })),
+  boardLabel,
+  // the startup modes the board defines (README 4.3)
+  boardStartups: (dev) => (dev && boardText.size ? boardStartups(dev) : ["ONLINE", "PTEST", "OFFLINE"]),
+  panel: (dev) => panelFor(dev),
+  boardHasSdSlot: (dev) => !!dev && boardText.has(dev + ".toml") && boardHasSdSlot(dev),
+  boardKnown: (dev) => !!dev && boardText.has(dev + ".toml"),
+};
+
+import("./ui-s75/main.js")
+  .then((m) => m.mount(uiBridge))
+  .catch((e) => console.error("[ui-s75]", e));
+
+// ?suite= runs headlessly (tools/tcgisa.mjs): the same path as pressing
+// Start. Last, so the whole page is wired before it fires.
 if (SUITE_URL) {
-  $("boot-form").requestSubmit();
+  startRun();
 } else if (SUITE) {
   setError(`?suite= must name a file under the site, such as dist/tcgisa.bin — not “${SUITE}”`,
-    { block: true });
+    { final: true });
 }

@@ -10,13 +10,14 @@
 // The board each file must land on is what the page's own filename rules
 // make of its real name (a file whose name names no model is skipped). A
 // board the page does not list, one without a display, must leave the
-// Device field empty with a note that says so.
+// device empty with the detection saying so (window.__ui.detect "nodisplay").
 import { chromium } from "playwright-core";
 import { readdirSync, existsSync, readFileSync, mkdtempSync, symlinkSync, rmSync } from "node:fs";
 import { resolve, basename, dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { expectedBoard } from "./lib/boards.mjs";
+import { loadOwnFlash } from "./lib/page.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -56,24 +57,23 @@ for (const p of paths) {
   page.on("pageerror", (e) => errs.push(String(e)));
   await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: "networkidle" });
 
-  await page.click("#ff-mode-own");
   const opaque = join(tmp, OPAQUE);
   rmSync(opaque, { force: true });
   symlinkSync(resolve(p), opaque);
-  await page.setInputFiles("#fullflash", opaque);
+  await loadOwnFlash(page, opaque);
   // wasm fetch + probe (+ LG scan): __ui.ready turns true once the page has
-  // named a device, and a board it cannot run gets the no-display note
+  // named a device, and a board it cannot run gets the "nodisplay" detection
   // instead; one it cannot name is reported after the timeout
-  await page.waitForFunction(() => window.__ui.ready ||
-    /no display/.test(document.querySelector("#ff-device-note")?.textContent || ""),
-  null, { timeout: 30000 }).catch(() => {});
+  await page.waitForFunction(() => window.__ui.ready || window.__ui.detect?.state === "nodisplay",
+    null, { timeout: 30000 }).catch(() => {});
 
-  const seen = await page.$eval("#ff-bin-name", (e) => e.textContent);
-  const device = await page.$eval("#device", (e) => e.value);
-  const note = await page.$eval("#ff-device-note", (e) => e.textContent);
-  const listed = await page.$$eval("#device option", (os) => os.map((o) => o.value));
+  const { seen, device, detect, listed } = await page.evaluate(() => ({
+    seen: window.__ui.file, device: window.__ui.device || "", detect: window.__ui.detect,
+    listed: window.__s75.B.boards().map((b) => b.id),
+  }));
+  const note = detect ? [detect.state, detect.model, detect.device && `→ ${detect.device}`].filter(Boolean).join(" ") : "";
   const runnable = listed.includes(want);
-  const landed = runnable ? device === want : device === "" && /no display/.test(note);
+  const landed = runnable ? device === want : device === "" && detect?.state === "nodisplay";
   const okPick = seen === OPAQUE && landed && errs.length === 0;
   count++;
   if (!okPick) fails++;

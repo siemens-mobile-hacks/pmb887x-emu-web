@@ -2,6 +2,7 @@
 //   node tracedump.mjs <query> <waitSeconds> <maxLines>
 import { chromium } from "playwright-core";
 import { files as fullflashFiles } from "./testflash.mjs";
+import { bootOwnFlash } from "./lib/page.mjs";
 const q = process.argv[2] || "trace=dsp,dsp.*&debug=1";
 const waitS = Number(process.argv[3] || 60);
 const maxLines = Number(process.argv[4] || 400);
@@ -10,9 +11,7 @@ const page = await browser.newPage();
 const lines = [];
 page.on("console", (m) => { if (m.type() === "log") lines.push(m.text()); });
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8080}/?` + q, { waitUntil: "networkidle", timeout: 120000 });
-await page.click("#ff-mode-own");
-await page.setInputFiles("#fullflash", fullflashFiles);
-await page.click("#btn-start");
+await bootOwnFlash(page, fullflashFiles);
 await new Promise((r) => setTimeout(r, waitS * 1000));
 // without debug=1 the page prints a repeated line as "[qemu x<n>]" every
 // 500th time

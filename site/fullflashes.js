@@ -306,7 +306,7 @@ async function fetchWithProgress(file, onProgress, signal) {
   } catch (e) {
     if (!(e instanceof TypeError) || signal?.aborted) throw e;
     throw new Error(`Could not download ${file} from ${new URL(fileUrl(file)).host}`
-      + " — check the connection and press Start again", { cause: e });
+      + " — check the connection and press Start again.", { cause: e });
   }
 }
 
@@ -348,7 +348,7 @@ async function checkEntrySize(cache, entry, got) {
   if (!entry.size || got === entry.size) return;
   for (const file of entry.files) await cache.delete(fileUrl(file));
   throw new Error(`${entry.files[0]}: ${got} bytes, but the inventory says ${entry.size}` +
-    " — it was dropped from the cache, Start downloads it again");
+    " — it was dropped from the cache, Start downloads it again.");
 }
 
 // Download every not-yet-cached file of the entry (already-cached files are

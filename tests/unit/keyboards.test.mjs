@@ -1,25 +1,25 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tapTable, forDevice, caseStep, KBD_KEYBOARDS } from "../../site/keyboards.js";
+import { typingTable, forDevice, caseStep, KBD_KEYBOARDS } from "../../site/keyboards.js";
 
-test("tapTable: multi-tap counts take the shortest cycle", () => {
-  const t = tapTable("siemens", "en");
+test("typingTable: multi-tap counts take the shortest cycle", () => {
+  const t = typingTable("siemens");
   assert.deepEqual(t.chars.get("a"), { key: "2", count: 1 });
   assert.deepEqual(t.chars.get("c"), { key: "2", count: 3 });
-  assert.equal(tapTable("no-such-keyboard", "en").chars.get("a").key, "2");
+  assert.equal(typingTable("no-such-keyboard").chars.get("a").key, "2");
 });
 
-test("tapTable: ring picker takes the shorter way round (Siemens)", () => {
-  const s75 = tapTable("s75", "en").chars.get("§");
+test("typingTable: ring picker takes the shorter way round (Siemens)", () => {
+  const s75 = typingTable("s75").chars.get("§");
   assert.deepEqual(s75.keys, ["star", ...Array(24).fill("right"), "center"]);
-  const gen = tapTable("siemens", "en").chars.get("§").keys;
+  const gen = typingTable("siemens").chars.get("§").keys;
   assert.equal(gen[0], "star");
   assert.equal(gen.at(-1), "center");
   assert.ok(gen.slice(1, -1).every((k) => k === gen[1]));
 });
 
-test("tapTable: paged picker turns the fewer pages (LG) and carries its waits", () => {
-  const t = tapTable("ke800", "en");
+test("typingTable: paged picker turns the fewer pages (LG) and carries its waits", () => {
+  const t = typingTable("ke800");
   assert.deepEqual(t.chars.get("<"), { keys: ["star", "down", "down", "1", "left_soft"], settle: 800, after: 600 });
   assert.deepEqual(t.chars.get("}").keys, ["star", "up", "1", "left_soft"]);
 });
@@ -47,17 +47,16 @@ test("caseStep: Siemens keeps the case it left; LG wraps every capital", () => {
   assert.deepEqual(caseStep(undefined, "one", U), { before: [], after: [], state: "one" });
 });
 
-// The legend is what the user reads off the key, the taps what pressing it
-// types: every Cyrillic letter printed on a key must come from that key
-// (the taps may type more than the key prints, ё on 3 say).
+// The legend is what the user reads off the key, the typing table what
+// pressing it types: every Cyrillic letter printed on a key must be typed by
+// that key (the table may type more than the key prints, ё on 3 say).
 test("legends: a key's Cyrillic letters are typed by that key", () => {
   const bad = [];
   for (const [id, kbd] of Object.entries(KBD_KEYBOARDS)) {
-    for (const [v, { subs, taps }] of Object.entries(kbd.variants)) {
-      if (!subs || !taps) continue;
-      for (const key of Object.keys(subs)) {
-        const typed = [taps[key] ?? ""].flat().join("");
-        const missing = [...subs[key]].filter((c) => /[Ѐ-ӿ]/.test(c) && !typed.includes(c));
+    const { chars } = typingTable(id);
+    for (const [v, { subs }] of Object.entries(kbd.variants)) {
+      for (const key of Object.keys(subs ?? {})) {
+        const missing = [...subs[key]].filter((c) => /[Ѐ-ӿ]/.test(c) && chars.get(c)?.key !== key);
         if (missing.length) bad.push(`${id}/${v} ${key}: ${missing.join("")} is not typed by its key`);
       }
     }

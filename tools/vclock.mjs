@@ -3,6 +3,7 @@
 //   node vclock.mjs [query] [totalSeconds] [intervalSeconds]
 import { chromium } from "playwright-core";
 import { files as fullflashFiles } from "./testflash.mjs";
+import { bootOwnFlash } from "./lib/page.mjs";
 const q = process.argv[2] || "";
 const totalS = Number(process.argv[3] || 180);
 const everyS = Number(process.argv[4] || 30);
@@ -10,9 +11,7 @@ const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage();
 page.on("pageerror", (e) => console.log("[pageerror]", String(e).slice(0, 200)));
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8080}/` + (q ? "?" + q : ""), { waitUntil: "networkidle", timeout: 120000 });
-await page.click("#ff-mode-own");
-await page.setInputFiles("#fullflash", fullflashFiles);
-await page.click("#btn-start");
+await bootOwnFlash(page, fullflashFiles);
 console.log("booted", q || "(default clock)");
 let last = 0n, lastWall = performance.now();
 for (let t = 0; t < totalS; t += everyS) {

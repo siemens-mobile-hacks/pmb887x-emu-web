@@ -1,7 +1,7 @@
-// Drives the emulator page through its UI acceptance checks: the layout,
-// the controls and their states, the HUD, and a real boot. The numbers that
-// start the check names (1.1, v4.3, ...) are only names now: the spec they
-// were numbered from is gone, and doc/lessons.md cites some of them.
+// Drives the emulator page (the S75 UI, site/ui-s75/) through its acceptance
+// checks: the layouts (doc/s75-ui-handoff README section 3), picking a
+// phone and the settings before Start, the status bars (section 5), the
+// behaviour while running (section 6), the HUD, and a real boot.
 //
 //   node tools/ui-acceptance.mjs [--flash id]   # everything, including a real boot
 //   SKIP_BOOT=1 node tools/ui-acceptance.mjs
@@ -11,8 +11,8 @@
 // else the test fullflash (tools/testflash.local.json or TESTFLASH=).
 // Everything else is pure UI.
 import { chromium } from "playwright-core";
-import { readFile } from "node:fs/promises";
-import { pageCall } from "./lib/page.mjs";
+import { readFile, stat } from "node:fs/promises";
+import { bootOwnFlash, pageCall, sel, setSettings, toBase, pressStart, pressStop } from "./lib/page.mjs";
 import { parseArgs } from "./lib/argv.mjs";
 import { flashFiles } from "./lib/boards.mjs";
 
@@ -26,6 +26,9 @@ const URL_ = `http://127.0.0.1:${PORT}/`;
 // Chrome (its reduced user agent says x86_64 on every Linux)
 const UA_OS = { linux: "Linux x86_64", darwin: "macOS", win32: "Windows x64" }[process.platform] ?? "[^·]+";
 
+const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true };
+const DESK = { viewport: { width: 1440, height: 900 } };
+
 let fails = 0, count = 0;
 function ok(name, cond, extra = "") {
   count++;
@@ -34,14 +37,68 @@ function ok(name, cond, extra = "") {
 }
 
 const browser = await chromium.launch({ headless: true });
-const page = await browser.newPage({ viewport: { width: 1770, height: 1000 } });
-page.on("pageerror", (e) => { fails++; console.log("PAGEERROR", String(e).slice(0, 300)); });
+
+// a fresh page; storage seeds localStorage before the page's own scripts run
+async function open(opts = DESK, { query = "", storage = null, route = null } = {}) {
+  const ctx = await browser.newContext({ ...opts, permissions: ["clipboard-read", "clipboard-write"] });
+  const page = await ctx.newPage();
+  if (route) await route(page);
+  page.on("pageerror", (e) => { fails++; console.log("PAGEERROR", String(e).slice(0, 300)); });
+  if (storage) {
+    await page.addInitScript((s) => {
+      if (sessionStorage.__seeded) return;
+      sessionStorage.__seeded = 1;
+      for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v);
+    }, storage);
+  }
+  await page.goto(URL_ + query, { waitUntil: "networkidle" });
+  await page.waitForSelector("#s75 .scr", { timeout: 20000 });
+  await page.waitForTimeout(300);
+  return page;
+}
+
 // a frozen page ends the run with an error instead of hanging it
-const evaluate = (fn, arg) => pageCall(page.evaluate(fn, arg), "evaluate");
-const $eval = (sel, fn, arg) => pageCall(page.$eval(sel, fn, arg), `$eval ${sel}`);
-const $$eval = (sel, fn, arg) => pageCall(page.$$eval(sel, fn, arg), `$$eval ${sel}`);
-const setViewportSize = (size) => pageCall(page.setViewportSize(size), "setViewportSize");
-await page.goto(URL_, { waitUntil: "networkidle" });
+const ev = (page, fn, arg) => pageCall(page.evaluate(fn, arg), "evaluate");
+const ui = (page) => ev(page, () => window.__ui);
+const st = (page) => ev(page, () => {
+  const S = window.__s75.S;
+  return {
+    layers: S.layers.map((l) => l.id), phase: window.__s75.phase(),
+    popups: S.popups.map((p) => ({ title: typeof p.title === "function" ? p.title() : p.title, text: p.text })),
+  };
+});
+const layout = (page) => ev(page, () => {
+  const c = document.getElementById("s75").classList;
+  return c.contains("lay-desk") ? "desktop" : c.contains("land") ? "landscape" : "phone";
+});
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const rowLoc = (page, label) => page.locator("#s75 button.it")
+  .filter({ has: page.locator(".lt", { hasText: new RegExp(`^${esc(label)}$`) }) }).last();
+async function clickRow(page, label) { await rowLoc(page, label).click(); await page.waitForTimeout(150); }
+async function softKey(page, text) {
+  await page.locator("#s75 .sk button", { hasText: new RegExp(`^${esc(text)}$`) }).last().click();
+  await page.waitForTimeout(150);
+}
+// the visible screens' titles, topmost last
+const titles = (page) => ev(page, () =>
+  [...document.querySelectorAll("#s75 .scr .tn")].filter((e) => e.offsetParent).map((t) => t.textContent));
+// the centre of the run time (phone) or of the middle group (desktop)
+// against the bar's own
+const barCentre = (page, bar) => ev(page, (bar) => {
+  const b = document.querySelector(bar);
+  if (!b) return null;
+  let l, r;
+  if (b.classList.contains("topbar")) {
+    const seps = b.querySelectorAll(".zm .sep");
+    l = seps[0].getBoundingClientRect().left; r = seps[1].getBoundingClientRect().right;
+  } else {
+    const range = document.createRange();
+    range.selectNodeContents(b.querySelector(".rt"));
+    ({ left: l, right: r } = range.getBoundingClientRect());
+  }
+  const bb = b.getBoundingClientRect();
+  return { off: Math.abs((l + r) / 2 - (bb.left + bb.right) / 2), free: b.classList.contains("zfree") };
+}, bar);
 
 // A host too slow to keep up, as the page sees one: the guest's workers held
 // in the debugger until the returned function lets them go. Throttling the
@@ -49,882 +106,636 @@ await page.goto(URL_, { waitUntil: "networkidle" });
 // Emulation.setCPUThrottlingRate refuses — and nor does a pause/run duty
 // cycle: past the banked window the cap repays up to 500 ms of every stall,
 // which an idle guest warps through at once, so each run slot is a sample at
-// v/wall >= 1 that resets the 3 s hysteresis. Held, the guest reads 0x; the
-// stall overlay is 15 s away. One session for the whole run: a second
-// auto-attach after a detach gets the workers listed but never answered.
-let workerCdp = null;
-const workers = new Map();
-async function slowHost() {
-  if (!workerCdp) {
-    workerCdp = await page.context().newCDPSession(page);
-    workerCdp.on("Target.attachedToTarget", (e) => {
+// v/wall >= 1 that resets the 3 s hysteresis. One session per page, kept for
+// every later call: a second auto-attach after a detach gets the workers
+// listed but never answered.
+const hostSessions = new WeakMap();
+async function slowHost(page) {
+  if (!hostSessions.has(page)) {
+    const cdp = await page.context().newCDPSession(page);
+    const workers = new Map();
+    cdp.on("Target.attachedToTarget", (e) => {
       if (e.targetInfo.type === "worker") workers.set(e.targetInfo.targetId, e.sessionId);
     });
-    workerCdp.on("Target.detachedFromTarget", (e) => workers.delete(e.targetId));
-    await workerCdp.send("Target.setAutoAttach",
-      { autoAttach: true, waitForDebuggerOnStart: false, flatten: false });
+    cdp.on("Target.detachedFromTarget", (e) => workers.delete(e.targetId));
+    await cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: false });
     await page.waitForTimeout(200);
+    hostSessions.set(page, { cdp, workers });
   }
+  const { cdp, workers } = hostSessions.get(page);
   let id = 1;
   const all = (...methods) => Promise.all([...workers.values()].flatMap((sessionId) =>
-    methods.map((method) => workerCdp.send("Target.sendMessageToTarget",
+    methods.map((method) => cdp.send("Target.sendMessageToTarget",
       { sessionId, message: JSON.stringify({ id: id++, method }) }).catch(() => {}))));
   await all("Debugger.enable", "Debugger.pause");
   return () => all("Debugger.resume", "Debugger.disable");
 }
 
-const has = (sel) => $eval("body", (b, s) => !!b.querySelector(s), sel);
-const text = (sel) => $eval(sel, (e) => e.textContent.trim()).catch(() => null);
-const ui = () => evaluate(() => window.__ui);
+/* ---------------- one UI: nothing of the old page ---------------- */
+{
+  const page = await open(DESK);
+  ok("one UI: the S75 UI is mounted without a flag", await ev(page, () => !!document.querySelector("#s75 .scr")));
+  ok("one UI: none of the old controls are in the document", await ev(page, () =>
+    !document.querySelector("main, header, .sheet, #status, #btn-start, #firmware-panel, #startup, #gsm, #imei, #sim, #vp-probe")));
+  ok("one UI: the emulator's nodes and the test hooks are there", await ev(page, () =>
+    ["lcd", "keypad", "start", "fullflash-input", "card-image-input"].every((t) => document.querySelector(`[data-test="${t}"]`))));
+  ok("one UI: window.__ui says idle and ready", await ev(page, () =>
+    window.__ui.state === "idle" && window.__ui.ready === true && window.__ui.mode === "preset"));
+  ok("one UI: the boot settings are the defaults", await ev(page, () => {
+    const b = window.__s75.B.bootSettings;
+    return b.sim === "virtual" && b.operator === "00101" && b.startup === "ONLINE" && b.gsm === true
+      && b.imei === "490154203237518" && b.esn === "12345678";
+  }));
 
-// in-page drop of synthesized files — the real DataTransfer path
-async function drop(sel, names) {
-  await evaluate(({ sel, names }) => {
-    const dt = new DataTransfer();
-    for (const n of names) dt.items.add(new File([new Uint8Array(32)], n));
-    document.querySelector(sel).dispatchEvent(
-      new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
-  }, { sel, names });
+  /* ---------------- the HUD (the page's own, kept) ---------------- */
+  ok("hud: an overlay on the screen box", await ev(page, () => {
+    const h = document.getElementById("hud");
+    return h.parentElement === document.querySelector(".lcd-wrap") && getComputedStyle(h).position === "absolute";
+  }));
+  ok("hud: hidden until turned on, aria-hidden", await ev(page, () => {
+    const h = document.getElementById("hud");
+    return h.hidden && h.getAttribute("aria-hidden") === "true";
+  }));
+  const ua = await ev(page, () => window.__hud.shortUserAgent());
+  ok("hud: short user agent: " + ua, new RegExp(`^${UA_OS} · Chrome \\d+$`).test(ua) && !/undefined/.test(ua));
+  ok("hud: diagnostics keeps the full user agent, the averages and the viewport", await ev(page, () => {
+    const d = window.__hud.diagnostics();
+    return d.ua === navigator.userAgent && !!d.avg10s && "vratio" in d.avg10s && Array.isArray(d.samples)
+      && d.viewport && typeof d.viewport.dpr === "number" && d.viewport.layout === "desk";
+  }));
+  await ev(page, () => { document.getElementById("hud").hidden = false; window.__hud.drawHud(); });
+  ok("hud: exactly two monospace lines, never wrapped", await ev(page, () => {
+    const lines = [...document.querySelectorAll("#hud .hud-line")];
+    return lines.length === 2 && lines.every((e) => {
+      const s = getComputedStyle(e);
+      return /mono/i.test(s.fontFamily) && s.whiteSpace === "pre" && s.overflow === "hidden";
+    });
+  }));
+  await ev(page, () => { document.getElementById("hud").hidden = true; });
+  await page.context().close();
 }
 
-/* ---------------- Firmware panel ---------------- */
+/* ---------------- section 3: layouts ---------------- */
+for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 621, "desktop"],
+  [1268, 620, "landscape"], [800, 400, "landscape"], [1440, 900, "desktop"], [360, 640, "phone"]]) {
+  const page = await open({ viewport: { width: w, height: h } });
+  const got = await layout(page);
+  const fits = await ev(page, () => {
+    const r = document.getElementById("s75").getBoundingClientRect();
+    return document.documentElement.scrollWidth <= innerWidth && r.width === innerWidth && r.height === innerHeight;
+  });
+  ok(`3 layout at ${w}x${h} is ${want}, no page scroll`, got === want && fits, `${got}, fits ${fits}`);
+  if (want === "desktop") {
+    ok(`3 desktop ${w}x${h}: Phone emulator is a centred window with Start and Help`, await ev(page, () => {
+      const s = document.getElementById("s75-emu").getBoundingClientRect();
+      const keys = [...document.querySelectorAll("#s75-emu .sk button")].map((b) => b.textContent);
+      return Math.abs((s.left + s.right) / 2 - innerWidth / 2) <= 1 && s.width < innerWidth && keys.includes("Start") && keys.includes("Help");
+    }));
+  } else {
+    // README 3/9: the phone layout's screens are the window's width, at most
+    // 480px, centred
+    const emu = await ev(page, () => {
+      const s = document.getElementById("s75-emu").getBoundingClientRect();
+      return { w: s.width, centre: (s.left + s.right) / 2, want: Math.min(innerWidth, 480), mid: innerWidth / 2 };
+    });
+    ok(`3 ${want} ${w}x${h}: Phone emulator fills the width up to 480px, centred`,
+      Math.abs(emu.w - emu.want) <= 2 && Math.abs(emu.centre - emu.mid) <= 1,
+      `${emu.w}px wide (want ${emu.want}), centre ${emu.centre} (want ${emu.mid})`);
+  }
+  await page.context().close();
+}
 
-ok("1.1 legend is Firmware", (await text("#firmware-panel legend")) === "Firmware");
-ok("1.1 no Boot/Fullflash heading", await evaluate(() => {
-  const head = [...document.querySelectorAll("legend, h1, h2, h3, .group-title, .sheet-title")];
-  return !head.some((e) => /^(boot|fullflash)$/i.test(e.textContent.trim()));
-}));
+/* ---------------- 4.1: picking a phone ---------------- */
+{
+  const page = await open(PHONE);
+  const presets = () => ev(page, () => [...document.querySelectorAll('#s75-emu [data-test^="preset:"]')]
+    .map((e) => e.dataset.test.slice(7) + (e.getAttribute("aria-checked") === "true" ? "*" : "")));
+  const first = await presets();
+  ok("4.1 a first visit offers three phones, the first picked", first.length === 3 && first[0].endsWith("*"), first.join(", "));
+  ok("4.1 the picked phone is the page's", (await ui(page)).preset === first[0].replace("*", ""));
+  await page.click(sel(`preset:${first[1]}`));
+  await page.waitForTimeout(300);
+  ok("4.1 a tap picks another", (await ui(page)).preset === first[1]);
+  await clickRow(page, "All phones");
+  ok("4.1 All phones opens the Phones screen", (await st(page)).layers.at(-1) === "phones"
+    && /^Phones: All · \d+$/.test((await titles(page)).at(-1)), (await titles(page)).at(-1));
+  const listed = await ev(page, () => [...document.querySelectorAll("#s75-phones [data-test^='preset:']")].map((e) => e.dataset.test.slice(7)));
+  const extra = listed.find((id) => !first.map((x) => x.replace("*", "")).includes(id));
+  if (extra) {
+    await page.click(`#s75-phones ${sel("preset:" + extra)}`);
+    await page.waitForTimeout(200);
+    const after = await presets();
+    ok("4.1 a phone picked from the list takes the third row until Start",
+      after.length === 3 && after[2] === extra + "*" && (await st(page)).layers.length === 0, after.join(", "));
+  } else ok("4.1 the Phones list has phones beyond the three", false, listed.join(", "));
+  // (history.length need not grow: the entry may replace a forward one)
+  const depth = () => ev(page, () => history.state?.s75 ?? null);
+  const hist0 = await depth();
+  await clickRow(page, "All phones");
+  const hist1 = await depth();
+  await page.goBack();
+  await page.waitForTimeout(300);
+  ok("4.1 history: the Phones screen pushed an entry and the browser's Back closed it",
+    hist1 > hist0 && (await st(page)).layers.length === 0 && (await titles(page)).at(-1) === "Phone emulator",
+    `history depth ${hist0} -> ${hist1}, layers ${JSON.stringify((await st(page)).layers)}`);
+  ok("export: nothing to download before a run", await ev(page, () =>
+    !document.querySelector('[data-test^="save-"]')));
 
-ok("1.2 radiogroup", await evaluate(() => {
-  const g = document.querySelector('[role="radiogroup"]');
-  return !!g && g.querySelectorAll('[role="radio"]').length === 2;
-}));
-ok("1.2 default is Preset", await $eval("#ff-mode-preset", (e) => e.getAttribute("aria-checked") === "true"));
-// (the memory card's image picker is not the firmware's)
-ok("1.2 preset mode has no file input", !(await has('#firmware-panel input[type="file"]:not(#card-image-file)')));
-ok("1.3 preset dropdown present", await has("#ff-preset"));
+  // Start with a bad setting: the popup is titled by the screen that holds it
+  await ev(page, () => { window.__s75.S.set.mcc = "1"; window.__s75.invalidate(); });
+  await page.click(sel("start"));
+  await page.waitForTimeout(200);
+  const p = (await st(page)).popups[0];
+  ok("4.3 a bad MCC at Start is a popup titled SIM & network",
+    p?.title === "SIM & network" && /MCC must be 3 digits/.test(p.text) && (await ui(page)).state === "idle", JSON.stringify(p));
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+  ok("4.3 OK (Esc) opens SIM & network", (await st(page)).layers.at(-1) === "sim" && (await st(page)).popups.length === 0,
+    JSON.stringify(await st(page)));
+  await ev(page, () => { window.__s75.S.set.mcc = "001"; window.__s75.invalidate(); });
+  await softKey(page, "Back");
 
-// order of the preset body
-ok("1.3 render order", await evaluate(() => {
-  const ids = [...document.querySelector("#ff-preset").parentElement.children].map((e) => e.id || e.className);
-  return ids[0] === "ff-preset" && ids[1].includes("ff-status-row")
-    && ids[2] === "ff-preset-bar" && ids[3] === "ff-preset-device";
-}), await evaluate(() => [...document.querySelector("#ff-preset").parentElement.children].map((e) => e.id || e.className).join(",")));
+  // the settings as a user changes them: Advanced ▸ Test mode, SIM &
+  // network ▸ GSM network off; what the next Start boots with, remembered
+  await toBase(page);
+  await clickRow(page, "Advanced");
+  await clickRow(page, "Test mode");
+  await softKey(page, "Back");
+  await clickRow(page, "SIM & network");
+  await clickRow(page, "GSM network");
+  await softKey(page, "Back");
+  ok("4.3 settings changed on their screens are what the next Start boots with", await ev(page, () =>
+    window.__s75.B.bootSettings.startup === "PTEST" && window.__s75.B.bootSettings.gsm === false),
+    JSON.stringify(await ev(page, () => window.__s75.B.bootSettings)));
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForSelector("#s75 .scr");
+  ok("4.3 settings survive a reload", await ev(page, () =>
+    window.__s75.S.set.startup === "PTEST" && window.__s75.S.set.gsm === false && window.__s75.B.bootSettings.startup === "PTEST"));
+  await page.context().close();
+}
 
-const st0 = await text("#ff-preset-status");
-ok("1.3 status line", /^(Not downloaded · fetches \d+ MiB on Start|✓ Cached · [\d.]+ MiB|Partly downloaded)/.test(st0), st0);
-ok("1.3 clear cache hidden when uncached", await $eval("#ff-preset-delete", (e, cached) =>
-  e.hidden === !cached, /Cached|Partly/.test(st0)));
-ok("1.3 device line", /^Device: [a-z0-9-]+ \(from preset\)$/.test(await text("#ff-preset-device")),
-  await text("#ff-preset-device"));
-ok("1.3 no trash button", await $eval("#ff-preset-delete", (e) => e.tagName === "BUTTON" && !e.querySelector("svg")));
+/* ---------------- old keys: kept and migrated ---------------- */
+{
+  const page = await open(PHONE, { storage: { "ff-preset": "sl65v49lg1_TIM", "opt-sound": "0", "kbd-keyboard": "ke800", "siemens-mode": "as-is" } });
+  const known = await ev(page, () => window.__s75.B.presets.some((p) => p.id === "sl65v49lg1_TIM"));
+  if (known) {
+    ok("keys: the page's remembered preset becomes the first recent phone, once", await ev(page, () =>
+      window.__ui.preset === "sl65v49lg1_TIM" && JSON.parse(localStorage.getItem("s75-recent"))[0] === "sl65v49lg1_TIM"));
+  } else console.log("skip keys: preset sl65v49lg1_TIM is not in this inventory");
+  ok("keys: opt-sound=0 is Sound off", await ev(page, () => window.__s75.B.s.soundOn === false)
+    && /Off/.test(await rowLoc(page, "Sound").textContent()));
+  ok("keys: siemens-mode is kept", await ev(page, () => window.__s75.B.s.siemensMode === "as-is"));
+  await page.context().close();
+}
 
-// selecting another preset updates both lines without a reload
-await page.selectOption("#ff-preset", "ke800v11b");
-await page.waitForFunction(() => document.getElementById("ff-preset-device").textContent.includes("lg-ke800"));
-ok("1.3 preset switch updates device line", (await text("#ff-preset-device")).includes("lg-ke800"));
-ok("1.3 preset switch updates status line", (await text("#ff-preset-status")).includes("128 MiB"),
-  await text("#ff-preset-status"));
-await page.selectOption("#ff-preset", "s75v40lg1");
-await page.waitForFunction(() => document.getElementById("ff-preset-device").textContent.includes("siemens-s75"));
-
-// arrow-key navigation
-await page.focus("#ff-mode-preset");
-await page.keyboard.press("ArrowRight");
-ok("1.2 arrow key selects Own file", (await ui()).mode === "own");
-ok("1.2 own mode has no preset dropdown", !(await has("#ff-preset")));
-ok("1.4 own mode file input", await $eval("#fullflash", (e) => e.accept === ".bin,.cfi-efa" && e.multiple));
-ok("1.4 drop zone copy", (await text("#ff-bin-zone")) === "Choose file or drop here");
-ok("1.4 device placeholder", await $eval("#device", (e) =>
-  e.value === "" && e.selectedOptions[0].disabled && e.selectedOptions[0].textContent === "Select a device"));
-ok("1.4 no EFA block for no device", !(await has("#ff-efa-block")));
-ok("2.2 Start disabled without firmware", await $eval("#btn-start", (e) => e.disabled));
-ok("2.2 caption names what is missing",
-  (await text("#status-caption")) === "Choose a file and device to start");
-
-/* multi-file rules (all through the drop path) */
-await drop("#ff-bin-slot", ["a.bin", "b.bin"]);
-ok("1.5r3 two .bin rejected", !(await has("#ff-bin-chip:not([hidden])"))
-  && (await text("#ff-bin-note")) === "Choose one .bin and, optionally, one .cfi-efa.");
-
-await drop("#ff-bin-slot", ["only.cfi-efa"]);
-ok("1.5r4 sidecar alone with no .bin rejected",
-  (await text("#ff-bin-note")) === "Choose one .bin and, optionally, one .cfi-efa.");
-
-await drop("#ff-bin-slot", ["S75-one.bin", "note.txt", "x.cfi-otp0"]);
-ok("1.5r2 one .bin + others", (await $eval("#ff-bin-name", (e) => e.textContent)) === "S75-one.bin"
-  && (await text("#ff-bin-note")) === "Ignored 2 other file(s).");
-ok("1.4 chip replaced the drop zone", await $eval("#ff-bin-zone", (e) => e.hidden));
-ok("1.4/1.5 device inferred from the name", await $eval("#device", (e) => e.value) === "siemens-s75");
-ok("1.5 EFA block absent for siemens-s75", !(await has("#ff-efa-block")));
-
-// a sidecar dropped onto a non-LG device: kept, warned about, not sent
-await drop("#ff-bin-slot", ["a.cfi-efa"]);
-ok("1.5r4 sidecar onto a loaded .bin is kept", (await ui()).ready);
-ok("1.5r1 non-LG sidecar warning",
-  (await text("#ff-device-note")) === "An EFA sidecar was provided but this device doesn't use one.");
-
-await page.selectOption("#device", "lg-ke800");
-ok("1.4.5 EFA block appears for LG", await has("#ff-efa-block"));
-ok("1.4.5 remembered sidecar came back", await $eval("#ff-efa-name", (e) => e.textContent) === "a.cfi-efa");
-ok("1.4.5 EFA helper text",
-  (await text("#ff-efa-block .hint")) === "LG phones keep their EEPROM in the EFA block.");
-await drop("#ff-efa-slot", ["wrong.bin"]);
-ok("1.5 .bin into the EFA zone rejected", (await text("#ff-efa-note")) === "Expected a .cfi-efa file."
-  && (await $eval("#ff-efa-name", (e) => e.textContent)) === "a.cfi-efa");
-await page.selectOption("#device", "siemens-s75");
-ok("1.4.5 EFA block gone again", !(await has("#ff-efa-block")));
-
-// case-insensitive matching
-await drop("#ff-bin-slot", ["KE800.BIN", "KE800.CFI-EFA"]);
-ok("1.5 case-insensitive extensions",
-  (await $eval("#ff-bin-name", (e) => e.textContent)) === "KE800.BIN"
-  && (await $eval("#device", (e) => e.value)) === "lg-ke800");
-
-/* values survive a mode switch */
-await page.click("#ff-mode-preset");
-await page.click("#ff-mode-own");
-ok("1.2 own-file values survived the round trip",
-  (await $eval("#ff-bin-name", (e) => e.textContent)) === "KE800.BIN"
-  && (await $eval("#device", (e) => e.value)) === "lg-ke800");
-
-/* Advanced ▸ Siemens keys — Own file + a siemens-* device only */
-ok("keys block absent for LG", !(await has("#siemens-keys-block")));
-await page.selectOption("#device", "siemens-s75");
-ok("keys block appears for Siemens", await has("#siemens-keys-block"));
-ok("keys default is recalculate",
-  (await $eval('input[name="siemens-mode"]:checked', (e) => e.value)) === "recalc");
-ok("keys block sits above IMEI/ESN", await $eval(".adv-grid", (g) =>
-  [...g.children].map((c) => c.id || c.querySelector("input,select")?.id).join(",")
-    === "sim,operator,startup,gsm,gsmrelay-block,siemens-keys-block,imei,esn"));
-ok("the memory card sits above Advanced, outside it", await evaluate(() => {
-  const c = document.getElementById("card-block"), a = document.getElementById("advanced");
-  return !a.contains(c) && c.nextElementSibling === a;
-}));
-await page.selectOption("#device", "siemens-s65");
-ok("no card picker for a board without a card slot", await $eval("#card-block", (e) => e.hidden));
-await page.selectOption("#device", "siemens-s75");
-ok("the card picker is back for a board with one", await $eval("#card-block", (e) => !e.hidden));
-ok("GSM network is a checkbox, ticked by default",
-  await $eval("#gsm", (e) => e.type === "checkbox" && e.checked));
-ok("IMEI/ESN editable in recalc mode",
-  !(await $eval("#imei", (e) => e.disabled)) && !(await $eval("#esn", (e) => e.disabled)));
-
-await page.check('input[name="siemens-mode"][value="recover-esn"]');
-ok("brute-force takes over IMEI/ESN",
-  (await $eval("#imei", (e) => e.disabled)) && (await $eval("#esn", (e) => e.disabled))
-  && (await text("#siemens-keys-note")) === "IMEI and ESN come from the fullflash in this mode.");
-ok("the other Advanced fields stay editable",
-  !(await $eval("#operator", (e) => e.disabled)));
-ok("the key mode is not named on the Advanced summary",
-  !(await text("#adv-summary")).includes("keys"));
-
-// presets are published already recalculated, so the modes are not offered
-// there — and the IMEI/ESN lock must not follow the block out of the DOM
-await page.click("#ff-mode-preset");
-ok("keys block absent in Preset mode", !(await has("#siemens-keys-block")));
-ok("IMEI/ESN unlocked again in Preset mode",
-  !(await $eval("#imei", (e) => e.disabled)) && !(await $eval("#esn", (e) => e.disabled)));
-await page.click("#ff-mode-own");
-ok("the mode came back with the block",
-  (await $eval('input[name="siemens-mode"]:checked', (e) => e.value)) === "recover-esn");
-await page.check('input[name="siemens-mode"][value="recalc"]');
-
-ok("1.6 no Start/Stop inside the panel",
-  !(await has("#firmware-panel #btn-start")) && !(await has("#firmware-panel #btn-stop")));
-ok("1.6 last child is Advanced",
-  await $eval("#firmware-panel", (e) => e.lastElementChild.id === "advanced"));
-
-/* ---------------- status pill ---------------- */
-ok("2.1 the action lives in the pill", await has("#status #pill-action #btn-start"));
-ok("2.1 capture buttons follow the pill", await evaluate(() => {
-  const row = document.querySelector(".status-row");
-  return row.children[0].id === "status" && row.children[1].id === "btn-shot"
-    && row.children[2].id === "btn-record";
-}));
-ok("2.2 exactly one action button", await evaluate(() =>
-  [...document.querySelectorAll("button")].filter((b) => /^(Start|Stop|Cancel)$/.test(b.textContent.trim())).length === 1));
-ok("2.2 idle dot + text", (await text("#status-text")) === "Idle"
-  && (await $eval("#status", (e) => e.dataset.state)) === "idle");
-ok("2.3 screen placeholder", (await text("#ov-msg")) === "Ready to boot");
-
-/* ---------------- Run panel ---------------- */
-// (Recording is a group only at phone widths, where the row has no recorder)
-ok("3.1 groups", await evaluate(() =>
-  [...document.querySelectorAll("#post-panel .group:not([hidden]) .group-title")].map((e) => e.textContent).join() === "Accessory,Keyboard,Export"));
-ok("3.1 no Run legend", !(await has("#post-panel legend")));
-ok("3.1 accessory group contents", await evaluate(() => {
-  const g = document.querySelectorAll("#post-panel .group:not([hidden])")[0];
-  return !!g.querySelector("select#acc-select") && g.querySelectorAll("button").length === 1
-    && /^(Connect|Disconnect)$/.test(g.querySelector("#btn-accessory").textContent.trim());
-}));
-ok("3.1 keyboard group contents", await evaluate(() => {
-  const g = document.querySelectorAll("#post-panel .group:not([hidden])")[1];
-  return !!g.querySelector("#kbd-keyboard") && !!g.querySelector("#kbd-variant")
-    && !!g.querySelector("#kbd-hints") && !!g.querySelector("#kbd-typing") && !!g.querySelector("#opt-hud");
-}));
-ok("3.1 shortcut checkbox copy",
-  (await $eval("#kbd-hints", (e) => e.parentElement.textContent.trim())) === "Show shortcuts on keys");
-ok("3.1 typing checkbox copy, on by default", await $eval("#kbd-typing", (e) =>
-  e.parentElement.textContent.trim() === "Type letters on the phone" && e.checked));
-// F5 reloads the page; F6 is the phone's play key, but only while a guest
-// runs (2.2 checks that half): with none every key is the browser's
-ok("3.1 F5 is the browser's, F6 too with no guest", await evaluate(() => {
-  const taken = (code) => {
-    const e = new KeyboardEvent("keydown", { code, key: code, bubbles: true, cancelable: true });
-    document.body.dispatchEvent(e);
-    document.body.dispatchEvent(new KeyboardEvent("keyup", { code, key: code, bubbles: true }));
-    return e.defaultPrevented;
+/* ---------------- 4.2: own fullflash ---------------- */
+{
+  const page = await open(PHONE);
+  const files = (names) => names.map((name) => ({ name, mimeType: "application/octet-stream", buffer: Buffer.alloc(32) }));
+  await page.setInputFiles(sel("fullflash-input"), files(["a.bin", "b.bin"]));
+  await page.waitForTimeout(300);
+  let s = await st(page);
+  ok("4.2 two .bin files: an error popup, nothing picked",
+    /one \.bin/.test(s.popups[0]?.text ?? "") && (await ui(page)).mode === "preset", JSON.stringify(s.popups));
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(600);
+  await page.setInputFiles(sel("fullflash-input"), files(["x.cfi-efa"]));
+  await page.waitForTimeout(300);
+  s = await st(page);
+  ok("4.2 an EFA without a fullflash: an error popup", s.popups.length === 1 && (await ui(page)).mode === "preset");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(600);
+  // the rest of the file-pick rules: one .bin and at most one .cfi-efa, the
+  // other files ignored, an EFA alone only onto a loaded .bin, any case
+  const dismiss = async () => {
+    while ((await st(page)).popups.length) {
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(600);
+    }
   };
-  return !taken("F5") && !taken("F6") && !taken("Backspace")
-    && !document.querySelector('#keypad [data-key="music"] .key-hint, .aux-keys-left [data-key="music"] .key-hint, .aux-keys-right [data-key="music"] .key-hint');
-}));
-// multi-tap: a character is the key it is on, pressed as often as the
-// firmware cycles to it; on a Russian table each script counts from its own
-// input language
-ok("3.1 multi-tap tables", await evaluate(async () => {
-  const { tapTable } = await import("./keyboards.js");
-  const at = (kbd, v, ch) => { const t = tapTable(kbd, v).chars.get(ch); return t && `${t.key}x${t.count}`; };
-  return at("s75", "en", "s") === "7x4" && at("s75", "en", " ") === "1x1" && at("s75", "en", "?") === "0x3"
-    && at("siemens", "ru", "a") === "2x1" && at("siemens", "ru", "в") === "2x3" && at("siemens", "ru", "ё") === "3x3"
-    && at("ke800", "en", " ") === "0x1" && at("ke800", "en", ".") === "1x1"
-    && at("ke970", "ru", "z") === "9x4" && tapTable("ke970", "ru").chars.get("я") === undefined;
-}));
-// a character on no cycle goes through the * picker: Siemens walks its
-// circular grid from the "*" it opens on, LG turns pages and presses the
-// symbol's key; LG also wakes a phone that has been quiet
-ok("3.1 symbol pickers", await evaluate(async () => {
-  const { tapTable } = await import("./keyboards.js");
-  const keys = (kbd, ch) => tapTable(kbd, "en").chars.get(ch)?.keys?.join();
-  return keys("siemens", "$") === "star,right,right,right,right,right,right,center"
+  const ownEfa = () => ev(page, () => window.__s75.B.s.ownEfa?.name ?? null);
+  await page.setInputFiles(sel("fullflash-input"), files(["a.bin", "a.cfi-efa", "b.cfi-efa"]));
+  await page.waitForTimeout(300);
+  s = await st(page);
+  ok("4.2 two .cfi-efa files: an error popup, nothing picked",
+    /one \.bin/.test(s.popups[0]?.text ?? "") && (await ui(page)).mode === "preset", JSON.stringify(s.popups));
+  await dismiss();
+  await page.setInputFiles(sel("fullflash-input"), files(["S75-one.bin", "note.txt", "x.cfi-otp0"]));
+  await page.waitForFunction(() => window.__ui.ready, null, { timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  s = await st(page);
+  let u = await ui(page);
+  ok("4.2 one .bin among other files: the .bin is taken, the others named as ignored",
+    u.mode === "own" && u.file === "S75-one.bin" && s.popups.some((p) => /Ignored 2 other file/.test(p.text)),
+    JSON.stringify([u.file, s.popups]));
+  ok("4.2 the device is read from the file's name", u.device === "siemens-s75" && u.detect?.state === "name",
+    JSON.stringify([u.device, u.detect]));
+  await dismiss();
+  await page.setInputFiles(sel("fullflash-input"), files(["a.cfi-efa"]));
+  await page.waitForTimeout(300);
+  s = await st(page);
+  u = await ui(page);
+  // a Siemens .bin: the EFA is not kept, the .bin stays (only LG phones use one)
+  ok("4.2 an EFA alone onto a loaded S75 .bin: the .bin stays, the EFA is not kept",
+    u.file === "S75-one.bin" && u.ready && (await ownEfa()) === null, JSON.stringify([u.file, await ownEfa()]));
+  ok("4.2 an EFA on a board without one: a popup says it does not use one",
+    s.popups.some((p) => /EFA sidecar was provided but this device doesn't use one/.test(p.text)), JSON.stringify(s.popups));
+  await dismiss();
+  await page.setInputFiles(sel("fullflash-input"), files(["KE800.BIN", "KE800.CFI-EFA"]));
+  await page.waitForFunction(() => window.__ui.device === "lg-ke800", null, { timeout: 15000 }).catch(() => {});
+  u = await ui(page);
+  ok("4.2 extensions in capitals: KE800.BIN with its KE800.CFI-EFA, an LG KE800",
+    u.file === "KE800.BIN" && u.device === "lg-ke800" && (await ownEfa()) === "KE800.CFI-EFA",
+    JSON.stringify([u.file, u.device, await ownEfa()]));
+  await dismiss();
+  // the LG's own EFA picker takes only a .cfi-efa
+  ok("4.2 an LG image's screen offers its EFA sidecar, no Siemens keys", await ev(page, () => {
+    const t = document.getElementById("s75-own")?.innerText ?? "";
+    return /EFA sidecar/.test(t) && !/Siemens keys/.test(t);
+  }), await ev(page, () => window.__s75.S.layers.map((l) => l.id).join()));
+  const chooser = page.waitForEvent("filechooser", { timeout: 5000 });
+  await page.getByRole("button", { name: "Choose another EFA…" }).last().click();
+  await (await chooser).setFiles(files(["wrong.bin"]));
+  await page.waitForTimeout(300);
+  s = await st(page);
+  ok("4.2 a .bin in the EFA picker: an error popup, the sidecar kept",
+    s.popups.some((p) => /Expected a \.cfi-efa file/.test(p.text)) && (await ownEfa()) === "KE800.CFI-EFA",
+    JSON.stringify([s.popups, await ownEfa()]));
+  await dismiss();
+  await toBase(page);
+  // a name that says nothing sends the page to the image; a 32-byte stub has
+  // nothing to read, so it comes back with no device and the Device list
+  await page.setInputFiles(sel("fullflash-input"), files(["dump.bin"]));
+  await page.waitForFunction(() => window.__ui.detect && window.__ui.detect.state !== "detecting", null, { timeout: 15000 });
+  await page.waitForTimeout(300);
+  u = await ui(page);
+  ok("4.2 a file the page cannot place: no device, Start disabled, the Device list opens",
+    u.mode === "own" && u.detect.state === "none" && !u.device && !u.ready && (await st(page)).layers.at(-1) === "device",
+    JSON.stringify([u.detect, (await st(page)).layers]));
+  const names = await ev(page, () => Object.fromEntries(window.__s75.B.boards().map((b) => [b.id, b.label])));
+  ok("4.2 devices read as names", names["siemens-s75"] === "Siemens S75" && names["lg-ke800"] === "LG KE800",
+    `${names["siemens-s75"]} / ${names["lg-ke800"]}`);
+  ok("4.2 EL71 and E71 do not collide", names["siemens-el71"] === "BenQ-Siemens EL71" && names["siemens-e71"] === "BenQ-Siemens E71");
+  // the Device list: every board, by brand (BenQ-Siemens with Siemens), then
+  // by model with the numbers in order
+  const devRows = await ev(page, () => [...document.querySelectorAll("#s75-device button.it .lt")].map((e) => e.textContent));
+  const fam = (l) => (l.split(" ")[0] === "BenQ-Siemens" ? "Siemens" : l.split(" ")[0]);
+  const model = (l) => l.replace(/^\S+\s/, "");
+  const sorted = [...devRows].sort((a, b) => fam(a).localeCompare(fam(b))
+    || model(a).localeCompare(model(b), "en", { numeric: true }));
+  ok("4.2 the Device list holds every board, sorted by brand, then model",
+    devRows.length === Object.keys(names).length && JSON.stringify(devRows) === JSON.stringify(sorted),
+    devRows.join(", "));
+  await ev(page, () => window.__s75.B.setDevice("siemens-cx70"));
+  ok("4.2 a device picked by hand makes it ready", await ev(page, () => window.__ui.ready && window.__ui.device === "siemens-cx70"));
+  ok("4.2 the keyboard follows the device", await ev(page, () => window.__s75.B.s.kbd === "siemens"));
+  await ev(page, () => window.__s75.B.setDevice("siemens-s75"));
+  ok("4.12 a board with its own keypad gets it", await ev(page, () => window.__s75.B.s.kbd === "s75"));
+  await ev(page, () => window.__s75.B.setKeyboard("ke800"));
+  await ev(page, () => window.__s75.B.setDevice("siemens-cx70"));
+  await ev(page, () => window.__s75.B.setDevice("siemens-s75"));
+  ok("4.12 the keyboard is remembered per board", await ev(page, () =>
+    window.__s75.B.s.kbd === "ke800" && localStorage.getItem("kbd-board:siemens-s75") === "ke800"));
+  await toBase(page);
+  ok("4.2 the own file is the first row, picked", await ev(page, () =>
+    document.querySelector(`#s75-emu [data-test="own-row"]`)?.getAttribute("aria-checked") === "true"));
+
+  // Siemens keys: offered for an own image on a Siemens board only, and
+  // Brute-force ESN takes IMEI and ESN over from Advanced
+  const checked = async (label) => (await rowLoc(page, label).getAttribute("aria-checked")) === "true";
+  const advImei = async () => {
+    await clickRow(page, "Advanced");
+    const r = await ev(page, () => ({
+      disabled: !!document.getElementById("s75-imei")?.disabled && !!document.getElementById("s75-esn")?.disabled,
+      text: document.getElementById("s75-adv")?.innerText ?? "",
+    }));
+    await softKey(page, "Back");
+    return r;
+  };
+  await page.click(sel("own-fullflash"));
+  await page.waitForTimeout(200);
+  ok("keys: an own Siemens image offers the Siemens keys, Recalculate picked",
+    (await ev(page, () => /Siemens keys/.test(document.getElementById("s75-own")?.innerText ?? "")))
+    && await checked("Recalculate keys"));
+  await clickRow(page, "Brute-force ESN");
+  ok("keys: Brute-force ESN is picked", await checked("Brute-force ESN")
+    && await ev(page, () => window.__s75.B.s.siemensMode === "recover-esn"));
+  await softKey(page, "Back");
+  let adv = await advImei();
+  ok("keys: Brute-force ESN takes IMEI and ESN over", adv.disabled && /IMEI and ESN come from the fullflash/.test(adv.text));
+  await page.locator('#s75-emu [data-test^="preset:"]').first().click();
+  await page.waitForTimeout(200);
+  adv = await advImei();
+  ok("keys: a preset has no Siemens keys, IMEI and ESN editable again",
+    (await ui(page)).mode === "preset" && !(await ev(page, () => window.__s75.B.s.siemensKeys)) && !adv.disabled);
+  await page.click(sel("own-row"));
+  await page.click(sel("own-fullflash"));
+  await page.waitForTimeout(200);
+  ok("keys: back on the own image the mode is still Brute-force ESN", await checked("Brute-force ESN"));
+  await clickRow(page, "Recalculate keys");
+  ok("keys: Recalculate keys picked again", await checked("Recalculate keys"));
+
+  // a memory card only for a board with a slot: the S65 has none
+  const cardRow = () => ev(page, () => {
+    const r = document.querySelector('#s75-emu [data-test="row-card"]');
+    return r && { disabled: r.getAttribute("aria-disabled") === "true", value: r.querySelector(".rv")?.textContent ?? "" };
+  });
+  const pickDevice = async (label) => {
+    await clickRow(page, "Device");
+    await clickRow(page, label);
+  };
+  await page.setInputFiles(sel("card-image-input"), [{ name: "card.img", mimeType: "application/octet-stream", buffer: Buffer.alloc(1024) }]);
+  await page.waitForTimeout(300);
+  await pickDevice("Siemens S65");
+  await softKey(page, "Back");
+  let card = await cardRow();
+  ok("card: a board without a card slot: Memory card says No slot and does not open",
+    (await ui(page)).device === "siemens-s65" && card?.disabled && card.value === "No slot", JSON.stringify(card));
+  await page.click(sel("start"));
+  await page.waitForTimeout(400);
+  const asked = await page.locator(sel("start-confirm")).isVisible().catch(() => false);
+  ok("card: Start with a card on such a board asks first (No memory card slot)", asked
+    && (await st(page)).popups.some((p) => /No memory card slot/.test(p.text)), JSON.stringify((await st(page)).popups));
+  if (asked) await page.click(sel("cancel"));
+  else if ((await ui(page)).state !== "idle") await pressStop(page);
+  await page.waitForTimeout(600);
+  ok("card: Cancel leaves the phone not started", (await ui(page)).state === "idle" && (await st(page)).popups.length === 0);
+  await page.click(sel("own-fullflash"));
+  await page.waitForTimeout(200);
+  await pickDevice("Siemens S75");
+  await softKey(page, "Back");
+  card = await cardRow();
+  ok("card: a board with a slot takes the card", !card?.disabled && card?.value === "card.img", JSON.stringify(card));
+  await ev(page, () => window.__s75.open("own"));
+  await page.waitForTimeout(200);
+  await page.locator("#s75 button.gb", { hasText: "Remove" }).last().click();
+  await page.waitForTimeout(300);
+  ok("4.2 Remove falls back to the preset picked before", await ev(page, () =>
+    window.__ui.mode === "preset" && !!window.__ui.preset && window.__ui.ready && !document.querySelector('[data-test="own-row"]')));
+  await page.context().close();
+}
+
+/* ---------------- typing: the tables (site/keyboards.js) ---------------- */
+{
+  const { typingTable, forDevice } = await import("../site/keyboards.js");
+  // multi-tap: a character is the key it is on, pressed as often as the
+  // firmware cycles to it; English and Russian on every keyboard, each
+  // script counting from its own input language
+  const at = (kbd, ch) => { const t = typingTable(kbd).chars.get(ch); return t && `${t.key}x${t.count}`; };
+  ok("typing: multi-tap tables", at("s75", "s") === "7x4" && at("s75", " ") === "1x1" && at("s75", "?") === "0x3"
+    && at("siemens", "a") === "2x1" && at("siemens", "в") === "2x3" && at("siemens", "ё") === "3x3"
+    && at("ke800", " ") === "0x1" && at("ke800", ".") === "1x1"
+    && at("ke970", "z") === "9x4" && at("ke970", "я") === "9x4" && at("ke800", "я") === "9x4");
+  // a character on no cycle goes through the * picker: Siemens walks its
+  // circular grid from the "*" it opens on, LG turns pages and presses the
+  // symbol's key; LG also wakes a phone that has been quiet
+  const keys = (kbd, ch) => typingTable(kbd).chars.get(ch)?.keys?.join();
+  ok("typing: symbol pickers", keys("siemens", "$") === "star,right,right,right,right,right,right,center"
     && keys("siemens", "Ω") === "star," + Array(15).fill("left").join() + ",center"
     && keys("s75", "`") === undefined && keys("s75", "§") === "star," + Array(24).fill("right").join() + ",center"
     && keys("ke800", "~") === "star,down,down,7,left_soft"
     && keys("ke800", "}") === "star,up,1,left_soft"
-    && tapTable("ke800", "en").wake?.key === "vol_up" && tapTable("s75", "en").wake === undefined;
-}));
-// capitals: Siemens keeps the case it left the phone in, LG switches back
-// after every capital; Backspace is the model's erase key
-ok("3.1 capitals and erase", await evaluate(async () => {
-  const { tapTable } = await import("./keyboards.js");
-  const s75 = tapTable("s75", "en"), ke = tapTable("ke800", "en"), gen = tapTable("siemens", "en");
-  return s75.upper.capital.lower.join() === "hash" && s75.upper.small.caps.join() === "hash"
+    && typingTable("ke800").wake?.key === "vol_up" && typingTable("s75").wake === undefined);
+  // capitals: Siemens keeps the case it left the phone in, LG switches back
+  // after every capital; Backspace is the model's erase key
+  const s75 = typingTable("s75"), ke = typingTable("ke800"), gen = typingTable("siemens");
+  ok("typing: capitals and erase", s75.upper.capital.lower.join() === "hash" && s75.upper.small.caps.join() === "hash"
     && ke.upper.before.join() === "hash" && ke.upper.after.join() === "hash,hash,hash"
-    && tapTable("ke970", "en").upper.after.length === 7
+    && typingTable("ke970").upper.after.length === 7
     && s75.erase === "right_soft" && ke.erase === "clear"
-    && gen.erase.pmb8875 === "left_soft" && gen.erase.default === "right_soft";
-}));
-// tap speed is the phone's own: the generic Siemens keyboard goes by the
-// board's chip (PMB8875 quicker than PMB8876, and an unknown one gets the
-// slower times)
-ok("3.1 tap timing per phone", await evaluate(async () => {
-  const { tapTable, forDevice } = await import("./keyboards.js");
-  const t = (kbd, dev, cpu) => { const x = forDevice(tapTable(kbd, "en").timing, dev, cpu); return `${x.hold}/${x.gap}/${x.pause}`; };
-  return t("siemens", "siemens-sl65", "pmb8875") === "30/30/900" && t("siemens", "siemens-el71", "pmb8876") === "60/40/1100"
-    && t("siemens", "siemens-x", null) === "60/40/1100" && t("s75", "siemens-s75", "pmb8876") === "60/40/1100"
+    && gen.erase.pmb8875 === "left_soft" && gen.erase.default === "right_soft");
+  // tap speed is the phone's own: the generic Siemens keyboard goes by the
+  // board's chip (PMB8875 quicker than PMB8876, an unknown one the slower)
+  const t = (kbd, dev, cpu) => { const x = forDevice(typingTable(kbd).timing, dev, cpu); return `${x.hold}/${x.gap}/${x.pause}`; };
+  ok("typing: tap timing per phone", t("siemens", "siemens-sl65", "pmb8875") === "30/30/900"
+    && t("siemens", "siemens-el71", "pmb8876") === "60/40/1100" && t("siemens", "siemens-x", null) === "60/40/1100"
+    && t("s75", "siemens-s75", "pmb8876") === "60/40/1100"
     && t("ke800", "lg-ke800") === "30/30/1100" && t("ke970", "lg-ke970") === "30/30/800"
-    && forDevice(tapTable("siemens", "en").erase, "siemens-cx70", "pmb8875") === "left_soft";
-}));
-// ... the chip as the board configs give it, through an include (C75) and
-// an extends (S66, on the S65's)
-ok("3.1 typing goes by the board's chip", await evaluate(() =>
-  ["siemens-c75", "siemens-cx75", "siemens-s66", "siemens-sk65"].every((d) => window.__boardCpu(d) === "pmb8875")
-  && ["siemens-s75", "siemens-e71", "siemens-m81"].every((d) => window.__boardCpu(d) === "pmb8876")));
-ok("3.1 HUD label has no parenthetical, tooltip instead", await $eval("#opt-hud", (e) =>
-  e.parentElement.textContent.trim() === "Performance HUD" && !!e.parentElement.title));
-// (Card and Sync card are shown only for a run with a card)
-ok("3.1 export buttons", await evaluate(() => {
-  const shown = [...document.querySelectorAll(".export-row .btn")]
-    .filter((b) => b.id !== "btn-save-card" && b.id !== "btn-sync-card");
-  return shown.map((b) => b.textContent.trim()).join() === "Flash,EFA"
-    && shown.every((b) => b.querySelector("svg"));
-}));
-ok("3.2 exports disabled before any run", await evaluate(() =>
-  document.getElementById("btn-save-flash").disabled && document.getElementById("btn-save-efa").disabled
-  && !document.getElementById("export-caption").hidden
-  && document.getElementById("export-caption").textContent === "Available once running"));
-ok("EFA export is only offered for an LG phone", await evaluate(async () => {
-  document.getElementById("ff-mode-preset").click(); // the dropdown only
-  const sel = document.getElementById("ff-preset");  // exists in preset mode
-  const efa = document.getElementById("btn-save-efa");
-  const set = async (v) => {
-    sel.value = v; sel.dispatchEvent(new Event("change", { bubbles: true }));
-    await new Promise((r) => setTimeout(r, 150));
-  };
-  await set("s75v40lg1");
-  const siemensHidden = efa.hidden;
-  await set("ke800v11b");
-  const lgShown = !efa.hidden;
-  await set("s75v40lg1");
-  return siemensHidden && lgShown && efa.hidden;
-}));
+    && forDevice(gen.erase, "siemens-cx70", "pmb8875") === "left_soft");
+  // ... with the chip as the board configs give it (window.__boardCpu),
+  // through an include (C75) and an extends (S66, on the S65's)
+  const page = await open(DESK);
+  await page.waitForFunction(() => window.__boardCpu?.("siemens-s75"), null, { timeout: 15000 }).catch(() => {});
+  ok("typing: the board's chip from its config", await ev(page, () =>
+    ["siemens-c75", "siemens-cx75", "siemens-s66", "siemens-sk65"].every((d) => window.__boardCpu(d) === "pmb8875")
+    && ["siemens-s75", "siemens-e71", "siemens-m81"].every((d) => window.__boardCpu(d) === "pmb8876")));
+  await page.context().close();
+}
 
-/* every disabled control states its reason within 8px */
-ok("6.1 caption sits within 8px of the pill", await evaluate(() => {
-  const pill = document.querySelector(".status-row").getBoundingClientRect();
-  const cap = document.getElementById("status-caption");
-  if (cap.hidden) return true;
-  const r = cap.getBoundingClientRect();
-  // off the phone layout it is beside the row, not under it
-  return r.top - pill.bottom <= 8 && r.left - pill.right <= 8;
-}));
-// the reason comes and goes with the mode; on desktop it must cost the page
-// above the screen nothing at all
-ok("6.1 switching modes moves nothing above the screen", await evaluate(async () => {
-  const snap = () => {
-    const p = document.getElementById("status").getBoundingClientRect();
-    return [Math.round(p.left), Math.round(p.top),
-      Math.round(document.querySelector(".screen-row").getBoundingClientRect().top)];
-  };
-  const click = async (id) => {
-    document.getElementById(id).click();
-    await new Promise((r) => setTimeout(r, 200));
-  };
-  await click("ff-mode-own");
-  await click("ff-bin-clear");        // back to "no file chosen"
-  await click("ff-mode-preset");
-  const withoutCaption = snap();
-  await click("ff-mode-own");
-  const withCaption = snap();
-  return document.getElementById("status-caption").textContent === "Choose a file and device to start"
-    && String(withoutCaption) === String(withCaption);
-}));
-ok("6.1 export caption within 8px", await evaluate(() => {
-  const row = document.querySelector(".export-row").getBoundingClientRect();
-  return document.getElementById("export-caption").getBoundingClientRect().top - row.bottom <= 8;
-}));
-ok("6.2 exactly one filled primary button", await evaluate(() =>
-  document.querySelectorAll(".pill-btn.primary").length === 1));
-
-/* ---------------- the performance HUD ---------------- */
-ok("v4.1 nothing above the panels carries performance text", await evaluate(() => {
-  for (let n = document.querySelector("main").previousElementSibling; n; n = n.previousElementSibling) {
-    if (/MIPS|fps|halt|isolated|Mozilla|GB/i.test(n.textContent)) return false;
-  }
-  return !document.querySelector("body > pre");
-}));
-// one place at every width: an overlay on the screen box, so turning it on
-// costs the column no height and cannot move the keypad
-ok("v4.5 the strip is an overlay on the screen box", await evaluate(() => {
-  const h = document.getElementById("hud");
-  return h.parentElement === document.querySelector(".lcd-wrap")
-    && getComputedStyle(h).position === "absolute";
-}));
-ok("v4.5 hidden until the toggle is on", await $eval("#hud", (e) => e.hidden));
-ok("v4.G the strip is aria-hidden", await $eval("#hud", (e) => e.getAttribute("aria-hidden") === "true"));
-ok("v4.2 Copy diagnostics is in the Keyboard/Export panel", await evaluate(() =>
-  document.querySelector("#post-panel #btn-diag")?.textContent.trim() === "Copy diagnostics"));
-ok("v4.2 short user agent: " + await evaluate(() => window.__hud.shortUserAgent()),
-  new RegExp(`^${UA_OS} · Chrome \\d+$`).test(await evaluate(() => window.__hud.shortUserAgent())));
-ok("v4.2 nothing missing shows up as undefined",
-  !/undefined/.test(await evaluate(() => window.__hud.shortUserAgent())));
-ok("v4.2 it is built once per page load", await evaluate(() =>
-  window.__hud.shortUserAgent() === window.__hud.shortUserAgent()));
-ok("v4.2 diagnostics keeps the full user agent and the 10 s averages", await evaluate(() => {
-  const d = window.__hud.diagnostics();
-  return d.ua === navigator.userAgent && d.uaShort === window.__hud.shortUserAgent()
-    && !!d.avg10s && "mips" in d.avg10s && "vratio" in d.avg10s && Array.isArray(d.samples);
-}));
-
-const panelTops = () => evaluate(() => [
-  Math.round(document.getElementById("pre-panel").getBoundingClientRect().top),
-  Math.round(document.getElementById("post-panel").getBoundingClientRect().top)]);
-const tops0 = await panelTops();
-await page.check("#opt-hud");
-await page.waitForTimeout(250);
-// the strip waits for a guest to sample — it sits on the screen, and there is
-// nothing to put on an idle one — so render it by hand for the shape checks
-// that need no guest
-await evaluate(() => {
-  document.getElementById("hud").hidden = false;
-  window.__hud.drawHud();
-});
-ok("v4.3 exactly two lines, and they are the whole strip", await evaluate(() => {
-  const h = document.getElementById("hud");
-  const lines = [...h.children].filter((e) => e.classList.contains("hud-line"));
-  return lines.length === 2
-    && h.getBoundingClientRect().height <= 3 * lines[0].getBoundingClientRect().height;
-}));
-ok("v4.3 monospace, tabular figures, never wrapped", await evaluate(() =>
-  [...document.querySelectorAll(".hud-line")].every((e) => {
-    const s = getComputedStyle(e);
-    return /mono/i.test(s.fontFamily) && s.fontVariantNumeric.includes("tabular-nums")
-      && (s.whiteSpace === "pre" || s.whiteSpace === "nowrap") && s.overflow === "hidden";
-  })));
-ok("v4.3 line 2 is the environment: " + await text("#hud-env"),
-  new RegExp(`^${UA_OS} · Chrome \\d+ · \\d+c( · \\d+ GB)?( · isolated)?$`).test(await text("#hud-env")));
-ok("v4.3 no 10 s averages in the strip", !/10s|avg/i.test(await text("#hud")));
-ok("v4.5 legible over the screen, muted line 2", await evaluate(() => {
-  const bg = getComputedStyle(document.getElementById("hud")).backgroundColor;
-  const l1 = getComputedStyle(document.getElementById("hud-metrics")).color;
-  const l2 = getComputedStyle(document.getElementById("hud-env")).color;
-  return bg === "rgba(0, 0, 0, 0.6)" && l1 !== l2;
-}));
-ok("v4.5 turning it on does not move the side panels",
-  JSON.stringify(await panelTops()) === JSON.stringify(tops0), JSON.stringify([tops0, await panelTops()]));
-await page.uncheck("#opt-hud");
-await page.waitForTimeout(200);
-ok("v4.5 turning it off hides it again", await $eval("#hud", (e) => e.hidden));
-
-/* ---------------- desktop layout ---------------- */
-// the tracks stretch: the phone column is the height of the window, and a
-// panel taller than that scrolls inside itself rather than growing the row
-ok("4 three columns", await evaluate(() => {
-  const cs = getComputedStyle(document.querySelector("main"));
-  const cols = cs.gridTemplateColumns.split(" ").map(parseFloat);
-  return cols.length === 3 && Math.round(cols[0]) === 420 && Math.round(cols[2]) === 420
-    && cs.alignItems === "stretch";
-}), await evaluate(() => getComputedStyle(document.querySelector("main")).gridTemplateColumns));
-ok("4 panels top-align with the pill", await evaluate(() => {
-  const t = (s) => Math.round(document.querySelector(s).getBoundingClientRect().top);
-  return t("#pre-panel") === t(".status-row") && t("#post-panel") === t(".status-row");
-}));
-ok("4 the phone column fills the window height", await evaluate(() => {
-  const main = document.querySelector("main");
-  const cs = getComputedStyle(main);
-  const inner = main.getBoundingClientRect().height
-    - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-  const p = document.querySelector(".phone-panel").getBoundingClientRect();
-  const kp = document.getElementById("keypad").getBoundingClientRect();
-  return Math.abs(p.height - inner) < 1 && Math.abs(kp.bottom - p.bottom) < 1
-    && p.bottom <= window.innerHeight + 1;
-}), await evaluate(() =>
-  `panel ${Math.round(document.querySelector(".phone-panel").getBoundingClientRect().height)}`));
-// no zoom, no transform: what is on screen is what was laid out, so a resize
-// is a reflow and the browser's own zoom is left to the user
-ok("4 nothing in the phone column is scaled after layout", await evaluate(() =>
-  [document.querySelector(".phone-panel"), document.getElementById("keypad"),
-    document.querySelector(".lcd-wrap")].every((e) => {
-    const s = getComputedStyle(e);
-    return (s.zoom === "1" || s.zoom === "" || s.zoom === "normal")
-      && (s.transform === "none" || s.transform === "");
-  })));
-ok("4 phone column centred", await evaluate(() => {
-  const main = document.querySelector("main").getBoundingClientRect();
-  const lcd = document.getElementById("lcd").getBoundingClientRect();
-  return Math.abs((lcd.left + lcd.right) / 2 - (main.left + main.right) / 2) < 2;
-}));
-
-/* ---------------- phone layout ---------------- */
-// back to the default firmware (the S75 preset): the screen-box numbers
-// below are for the board the page opens on
-await page.click("#ff-mode-preset");
-await page.selectOption("#ff-preset", "s75v40lg1");
-await setViewportSize({ width: 390, height: 844 });
-await page.waitForTimeout(300);
-ok("5.1 no page scroll", await evaluate(() =>
-  document.documentElement.scrollHeight <= window.innerHeight + 1
-  && getComputedStyle(document.body).overflow === "hidden"));
-ok("5.2 order: row, screen, keypad", await evaluate(() => {
-  const t = (s) => document.querySelector(s).getBoundingClientRect().top;
-  return t(".status-row") < t(".screen-row") && t(".screen-row") < t("#keypad");
-}));
-ok("5.2 title bar and panels are out of the view", await evaluate(() =>
-  getComputedStyle(document.querySelector("header")).display === "none"
-  && document.getElementById("pre-panel").closest(".sheet") !== null
-  && document.getElementById("post-panel").closest(".sheet") !== null));
-
-/* ---------------- one control row, 32px (56 on desktop) ---------------- */
-ok("v2.1 exactly one row above the screen", await evaluate(() => {
-  const top = document.querySelector(".screen-row").getBoundingClientRect().top;
-  // every element box that sits entirely above the screen and is not an
-  // ancestor of it must belong to the single control row
-  const row = document.querySelector(".status-row");
-  return [...document.querySelectorAll("main *")].every((e) => {
-    const r = e.getBoundingClientRect();
-    if (!r.height || r.bottom > top) return true;
-    return row.contains(e) || e.contains(row);
-  });
-}));
-// the network badge is drawn at 3/4 here (27.75px), inside the pill
-ok("v2.1 row is 32px tall", await $eval(".status-row", (e) =>
-  Math.round(e.getBoundingClientRect().height) === 32));
-ok("v2.1 pill + 28px buttons, the recorder in the Settings sheet", await evaluate(() => {
-  const row = document.querySelector(".status-row");
-  const ids = [...row.children].map((e) => e.id);
-  const sq = (id) => {
-    const r = document.getElementById(id).getBoundingClientRect();
-    return Math.round(r.width) === 28 && Math.round(r.height) === 28;
-  };
-  // the record button stands down here (a capture starts from the Settings
-  // sheet); rec-pill is hidden until a capture runs; the speaker, the mic
-  // (shown while a run has the input) and fullscreen follow
-  return ids.join() === "status,btn-shot,btn-record,rec-pill,btn-sound,btn-mic,btn-fullscreen,btn-settings"
-    && document.getElementById("btn-record").hidden
-    && !document.getElementById("rec-group").hidden
-    && document.getElementById("rec-pill").hidden
-    && !document.getElementById("btn-sound").hidden
-    && sq("btn-shot") && sq("btn-sound") && sq("btn-fullscreen") && sq("btn-settings")
-    && document.getElementById("btn-settings").getAttribute("aria-label") === "Settings";
-}), await evaluate(() => [...document.querySelector(".status-row").children].map((e) => e.id).join()));
-
-/* ---------------- recording, idle ---------------- */
-ok("v3.1 camcorder icon, no red circle", await evaluate(() => {
-  const b = document.getElementById("btn-record");
-  return getComputedStyle(b.querySelector(".rec-cam")).display === "block"
-    && getComputedStyle(b.querySelector(".rec-dot")).display === "none";
-}));
-ok("v3.1 disabled while idle, with the reason in its name", await evaluate(() => {
-  const b = document.getElementById("btn-record");
-  return b.disabled && b.getAttribute("aria-label") === "Start recording (emulator not running)";
-}));
-ok("v3.1 nothing in the row is danger-coloured while idle", await evaluate(() => {
-  const bad = getComputedStyle(document.documentElement).getPropertyValue("--bad").trim();
-  const rgb = (c) => { const d = document.createElement("div"); d.style.color = c; return d.style.color; };
-  const target = rgb(bad);
-  return [...document.querySelectorAll(".status-row, .status-row *")].every((e) => {
-    const cs = getComputedStyle(e);
-    if (e.hidden || cs.display === "none") return true;
-    return cs.color !== target && cs.borderTopColor !== target
-      && !cs.backgroundColor.includes("74, 20, 20");
-  });
-}));
-ok("v2.1 6px dot", await $eval(".status-dot", (e) =>
-  Math.round(e.getBoundingClientRect().width) === 6));
-// the phone's GPRS indicator lives in the pill and shows only while a run
-// has the GSM network
-ok("gprs: the indicator is in the pill, hidden with no run", await evaluate(() => {
-  const g = document.getElementById("gprs");
-  return g?.parentElement?.id === "status" && g.hidden && g.getAttribute("role") === "img"
-    && g.getAttribute("aria-label") === "Network off" && window.__ui.gprs.state === "off"
-    && window.__ui.gprs.badge === "off" && window.__ui.gsm.known === false;
-}));
-ok("v2.1 action button is 24px tall and right-aligned in the pill",
-  await evaluate(() => {
-    const b = document.querySelector("#pill-action button").getBoundingClientRect();
-    const pill = document.getElementById("status").getBoundingClientRect();
-    return Math.round(b.height) === 24 && pill.right - b.right < 8;
+/* ---------------- 11: scroll bars, Esc, history ---------------- */
+{
+  const page = await open(PHONE);
+  ok("11 the Phone emulator pane overflows and has the firmware's scroll bar", await ev(page, () => {
+    const vs = [...document.querySelectorAll("#s75 .vs")].filter((v) => !v.hidden);
+    const sb = document.querySelector("#s75-emu .sb");
+    return vs.length === 1 && sb.scrollHeight > sb.clientHeight && getComputedStyle(sb).scrollbarWidth === "none";
   }));
-ok("v2.1 idle pill names the firmware and opens the sheet", await evaluate(() => {
-  const t = document.getElementById("status-text").textContent;
-  const open = document.getElementById("status-open");
-  const cs = getComputedStyle(document.getElementById("status-text"));
-  return /(cached|not downloaded|\.bin|No file chosen)/i.test(t) && !open.disabled
-    && cs.textOverflow === "ellipsis" && cs.whiteSpace === "nowrap"
-    && getComputedStyle(document.querySelector(".status-chev")).display !== "none";
-}), await text("#status-text"));
-ok("v2.1 no locked-summary row left", !(await has("#ff-summary")) && !(await has("#phone-bar")));
-
-/* ---------------- thin edge keys ---------------- */
-// The tabs are 40px tall with an 8px gap; their width is whatever the
-// ratio-locked screen box cannot use, between a 14px floor and a 44px ceiling.
-ok("v2.2 edge tabs are 40 tall, 14-44 wide, with an 8px gap", await evaluate(() => {
-  const b = [...document.querySelectorAll(".aux-keys-left button")].map((e) => e.getBoundingClientRect());
-  const r = [...document.querySelectorAll(".aux-keys-right button")].map((e) => e.getBoundingClientRect());
-  if (b.length < 2) return false;
-  const w = Math.round(b[0].width);
-  return b.every((x) => Math.round(x.height) === 40 && Math.round(x.width) === w)
-    && r.every((x) => Math.round(x.width) === w)   // both columns match
-    && w >= 14 && w <= 44
-    && Math.round(b[1].top - b[0].bottom) === 8;
-}), await $eval(".aux-keys-left button", (e) =>
-  Math.round(e.getBoundingClientRect().width) + "px wide"));
-ok("v2.2 outer-rounded corners", await evaluate(() => {
-  const l = getComputedStyle(document.querySelector(".aux-keys-left button"));
-  const r = getComputedStyle(document.querySelector(".aux-keys-right button"));
-  return l.borderTopLeftRadius === "4px" && l.borderTopRightRadius === "0px"
-    && r.borderTopRightRadius === "4px" && r.borderTopLeftRadius === "0px";
-}));
-ok("v2.2 column 34px below the top of the screen box", await evaluate(() => {
-  const k = document.querySelector(".aux-keys-left button").getBoundingClientRect();
-  const box = document.querySelector(".lcd-wrap").getBoundingClientRect();
-  return Math.round(k.top - box.top) === 34;
-}));
-// The row is used up: 8px page padding each side, then the box and the tabs
-// between them share the rest, so nothing is left blank beside the screen
-// unless the tabs have already reached their 44px ceiling.
-ok("v2.2 the row's width is spent on the box and the tabs", await evaluate(() => {
-  const row = document.querySelector(".screen-row").getBoundingClientRect();
-  const box = document.querySelector(".lcd-wrap").getBoundingClientRect();
-  const pad = parseFloat(getComputedStyle(document.querySelector("main")).paddingLeft);
-  const gap = parseFloat(getComputedStyle(document.querySelector(".screen-row")).columnGap);
-  const cols = [...document.querySelectorAll(".aux-keys-left, .aux-keys-right")]
-    .filter((c) => c.children.length);
-  const tabs = cols.reduce((n, c) => n + c.getBoundingClientRect().width, 0);
-  const spare = row.width - box.width - tabs - 2 * gap;
-  const tabW = cols.length ? Math.round(cols[0].getBoundingClientRect().width) : 14;
-  return pad === 8 && box.width <= row.width - tabs - 2 * gap + 0.5
-    && spare >= -0.5 && (spare <= 2.5 || tabW === 44);
-}), await evaluate(() => {
-  const w = (s) => Math.round(document.querySelector(s).getBoundingClientRect().width);
-  return `row ${w(".screen-row")} box ${w(".lcd-wrap")} tab ${w(".aux-keys-left")}`;
-}));
-ok("v2.2 a tap 20px outside the screen edge hits the key", await evaluate(() => {
-  const box = document.querySelector(".lcd-wrap").getBoundingClientRect();
-  const key = document.querySelector('.aux-keys-left button[data-key]');
-  const el = document.elementFromPoint(Math.max(1, box.left - 20),
-    key.getBoundingClientRect().top + 20);
-  return el === key || key.contains(el);
-}));
-ok("v2.2 no shortcut labels on the edge keys", await evaluate(() =>
-  [...document.querySelectorAll(".aux-keys-left .key-hint, .aux-keys-right .key-hint")]
-    .every((e) => getComputedStyle(e).display === "none")));
-
-/* ---------------- screen box at the device ratio ---------------- */
-ok("v2.3 no object-fit letterboxing", await $eval("#lcd", (e) =>
-  getComputedStyle(e).objectFit !== "contain"));
-// 844 − 12 page padding − 32 control row − 2×6 gaps − the keypad's
-// 7×--key-h + 6×6 leaves the row 456 tall, and 3:4 of that is the box
-ok("v2.3 box is 342x456 at 390x844", await evaluate(() => {
-  const r = document.querySelector(".lcd-wrap").getBoundingClientRect();
-  return Math.round(r.width) === 342 && Math.round(r.height) === 456;
-}), await evaluate(() => {
-  const r = document.querySelector(".lcd-wrap").getBoundingClientRect();
-  return `${Math.round(r.width)}x${Math.round(r.height)}`;
-}));
-ok("v2.3 box takes whichever limit is tighter", await evaluate(() => {
-  const box = document.querySelector(".lcd-wrap").getBoundingClientRect();
-  const cell = document.querySelector(".screen-cell").getBoundingClientRect();
-  const fits = box.width <= cell.width + 0.5 && box.height <= cell.height + 0.5;
-  const maxed = Math.abs(box.width - cell.width) < 1.5 || Math.abs(box.height - cell.height) < 1.5;
-  return fits && maxed;
-}));
-ok("v2.3 ratio follows the device", await evaluate(async () => {
-  const ar = () => {
-    const r = document.querySelector(".lcd-wrap").getBoundingClientRect();
-    return r.width / r.height;
-  };
-  const before = ar();                       // siemens-s75: 132x176
-  const sel = document.getElementById("ff-preset");
-  sel.value = "ke800v11b";                   // lg-ke800: 240x320 -> same 3:4
-  sel.dispatchEvent(new Event("change", { bubbles: true }));
-  await new Promise((r) => setTimeout(r, 300));
-  const lg = ar();
-  sel.value = "s75v40lg1";
-  sel.dispatchEvent(new Event("change", { bubbles: true }));
-  await new Promise((r) => setTimeout(r, 300));
-  return Math.abs(before - 0.75) < 0.01 && Math.abs(lg - 0.75) < 0.01
-    && Math.abs(ar() - 0.75) < 0.01;
-}));
-ok("v2.3 canvas fills the box", await evaluate(() => {
-  const b = document.querySelector(".lcd-wrap").getBoundingClientRect();
-  const c = document.getElementById("lcd").getBoundingClientRect();
-  return Math.abs(b.width - c.width) < 1 && Math.abs(b.height - c.height) < 1;
-}));
-
-// sheets
-await page.click("#status-open");
-await page.waitForTimeout(300);
-ok("5.4 firmware sheet opens", await $eval("#sheet-firmware", (e) => !e.hidden && e.classList.contains("open")));
-ok("5.4 sheet covers at most 90% of the viewport", await evaluate(() =>
-  document.getElementById("sheet-firmware").getBoundingClientRect().height <= window.innerHeight * 0.9 + 1));
-ok("5.4 handle, title, body, Done", await evaluate(() => {
-  const s = document.getElementById("sheet-firmware");
-  return !!s.querySelector(".sheet-handle") && s.querySelector(".sheet-title").textContent === "Firmware"
-    && getComputedStyle(s.querySelector(".sheet-body")).overflowY === "auto"
-    && s.querySelector(".sheet-done").textContent === "Done";
-}));
-ok("5.4 focus moved into the sheet", await evaluate(() =>
-  document.getElementById("sheet-firmware").contains(document.activeElement)));
-ok("5.4 no Start/Stop in the sheet", await evaluate(() =>
-  !document.getElementById("sheet-firmware").querySelector("#btn-start, #btn-stop")));
-// change the preset in the sheet and confirm the summary follows
-await page.click("#ff-mode-preset");
-await page.selectOption("#ff-preset", "el71v41lg91");
-await page.click("#sheet-firmware .sheet-done");
-await page.waitForTimeout(300);
-ok("5.4 Done closes the sheet", await $eval("#sheet-firmware", (e) => e.hidden));
-// the pill names the preset by its short label (fullflashes.js `short`,
-// what fits one ellipsised line) and then its cache state, not the file
-ok("5.4 pill follows the sheet", (await text("#status-text")).startsWith("EL71v41"),
-  await text("#status-text"));
-await page.click("#btn-settings");
-await page.waitForTimeout(300);
-ok("5.4 settings sheet body", await evaluate(() =>
-  [...document.querySelectorAll("#sheet-settings .group-title")].map((e) => e.textContent).join() === "Recording,Accessory,Keyboard,Export"));
-// The toggle once had no effect on a phone and was hidden there; both
-// layouts honour it now, so the sheet is where a phone reaches it
-ok("v4.4 the HUD toggle is in the mobile settings sheet", await evaluate(() => {
-  const c = document.querySelector("#sheet-settings #opt-hud");
-  return !!c && getComputedStyle(c.closest("label")).display !== "none";
-}));
-ok("v4.2 Copy diagnostics is in the mobile settings sheet", await evaluate(() => {
-  const b = document.querySelector("#sheet-settings #btn-diag");
-  return !!b && getComputedStyle(b).display !== "none";
-}));
-ok("v4.4 the toggle cannot show it while there is no guest", await evaluate(async () => {
-  const c = document.getElementById("opt-hud");
-  c.checked = true; c.dispatchEvent(new Event("change", { bubbles: true }));
-  await new Promise((r) => setTimeout(r, 100));
-  const still = document.getElementById("hud").hidden;
-  c.checked = false; c.dispatchEvent(new Event("change", { bubbles: true }));
-  return still;
-}));
-await page.keyboard.press("Escape");
-await page.waitForTimeout(300);
-ok("5.4 Escape closes", await $eval("#sheet-settings", (e) => e.hidden));
-
-/* ---------------- the keypad always fits ---------------- */
-for (const [w, h] of [[320, 568], [320, 490], [360, 640], [360, 560], [390, 844],
-  [390, 750], [430, 932], [430, 830]]) {
-  await setViewportSize({ width: w, height: h });
-  await page.waitForTimeout(250);
-  const r = await evaluate(() => {
-    const kp = document.getElementById("keypad").getBoundingClientRect();
-    const keys = [...document.querySelectorAll("#keypad button[data-key]")]
-      .map((e) => e.getBoundingClientRect());
-    const box = document.querySelector(".lcd-wrap").getBoundingClientRect();
-    const row = document.querySelector(".status-row").getBoundingClientRect();
-    return {
-      scroll: document.documentElement.scrollHeight, inner: window.innerHeight,
-      kpBottom: kp.bottom, kpTop: kp.top,
-      clipped: keys.some((k) => k.bottom > window.innerHeight + 0.5 || k.top < row.bottom
-        || k.right > window.innerWidth + 0.5 || k.left < -0.5),
-      box: [Math.round(box.width), Math.round(box.height)],
-      ar: Math.round((box.width / box.height) * 1000) / 1000,
-      rowH: Math.round(row.height),
-    };
-  });
-  ok(`v2.4 ${w}x${h}: no scroll, keypad whole, box ${r.box} (${r.ar})`,
-    r.scroll <= r.inner + 1 && r.kpBottom <= r.inner + 1 && r.kpTop > 0 && !r.clipped
-    && r.box[1] >= 120 && Math.abs(r.ar - 0.75) < 0.01 && r.rowH === 32,
-    `scroll=${r.scroll}/${r.inner} kpBottom=${r.kpBottom} clipped=${r.clipped}`);
-}
-
-/* ------ the column is correct by construction, not by arithmetic ------ */
-// `.screen-row` is `flex: 1; min-height: 0`, so the status row and the keypad
-// take their natural heights and the row gets exactly what is left: the box is
-// fitted *inside* that and can never push the keypad past the bottom. What
-// this pins is that the box stays within its row and the row sits the panel's
-// own 6px above the keypad — the failure mode when fitScreen() sizes the box
-// from anything other than the flex-resolved row.
-for (const [w, h] of [[360, 640], [390, 750], [320, 900]]) {
-  await setViewportSize({ width: w, height: h });
+  const thumb = () => ev(page, () => document.querySelector("#s75 .vs:not([hidden]) i").getBoundingClientRect().top);
+  const t0 = await thumb();
+  await ev(page, () => { document.querySelector("#s75-emu .sb").scrollTop = 400; });
+  await page.waitForTimeout(200);
+  ok("11 the thumb follows the scroll", (await thumb()) > t0);
+  await clickRow(page, "SIM & network");
+  const h0 = await ev(page, () => history.length);
+  await page.goBack();
   await page.waitForTimeout(300);
-  const r = await evaluate(() => {
-    const R = (s) => document.querySelector(s).getBoundingClientRect();
-    const st = R(".status-block"), row = R(".screen-row"), kp = R("#keypad");
-    return {
-      gap: Math.round(kp.top - row.bottom),
-      above: Math.round(row.top - st.bottom),
-      rowH: Math.round(row.height), boxH: Math.round(R(".lcd-wrap").height),
-      kpBottom: Math.round(kp.bottom), inner: window.innerHeight,
-      tail: Math.round(window.innerHeight - kp.bottom),
-    };
-  });
-  ok(`v5.1 ${w}x${h}: box within its row, 6px to the keypad (tail ${r.tail})`,
-    r.gap === 6 && r.above === 6 && r.boxH <= r.rowH && r.kpBottom <= r.inner + 1,
-    `gap=${r.gap} above=${r.above} row=${r.rowH} box=${r.boxH} kpBottom=${r.kpBottom}/${r.inner}`);
-  // The base rule floors body at `min-height: 100vh`, and min-height beats
-  // height. Headless resolves 100vh to innerHeight so the floor is harmless
-  // here, but Chrome for Android keeps 100vh at the URL-bar-retracted height:
-  // left unreset it floors the column ~80px taller than the viewport and the
-  // keypad's last row goes off the bottom. This is the cheap half of that —
-  // that nothing floors body above the viewport at all.
-  ok(`v5.1 ${w}x${h}: body is not floored above the viewport`, await evaluate(() =>
-    (parseFloat(getComputedStyle(document.body).minHeight) || 0) <= window.innerHeight),
-    await $eval("body", (e) => "min-height " + getComputedStyle(e).minHeight));
+  ok("11 the browser's Back closes a screen", (await st(page)).layers.length === 0, `history ${h0}`);
+  await clickRow(page, "Advanced");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+  ok("11 Esc is Back on a screen", (await st(page)).layers.length === 0);
+  await page.context().close();
 }
 
-await setViewportSize({ width: 1770, height: 1000 });
-await page.waitForTimeout(200);
-ok("5 panels come back to the columns on desktop", await evaluate(() =>
-  document.getElementById("pre-panel").parentElement.tagName === "MAIN"));
+/* ---------------- errors a reload cannot fix (README 11) ---------------- */
+// a blocking popup, no ✕ and no soft keys, the code's message (__ui.error) as
+// its small print, no "Reload" advice, and Start blocked
+const noHeaders = (page) => page.route("**/*", async (r) => {
+  const res = await r.fetch();
+  const headers = { ...res.headers() };
+  delete headers["cross-origin-opener-policy"];
+  delete headers["cross-origin-embedder-policy"];
+  await r.fulfill({ response: res, headers });
+});
+for (const [query, what, route] of [
+  ["?dist=..%2Fx", "a bad ?dist="], ["?suite=..%2Fx", "a bad ?suite="],
+  ["?dist=nonexistent", "a ?dist= with no build"], ["?suite=nonexistent.bin", "a ?suite= with no file"],
+  ["", "a page that isn't cross-origin isolated", noHeaders],
+]) {
+  const page = await open(PHONE, { query, route });
+  await page.waitForFunction(() => window.__s75.S.popups.length > 0, null, { timeout: 30000 }).catch(() => {});
+  const s = await st(page);
+  const pop = await ev(page, () => {
+    const p = document.querySelector(".pop");
+    return p && { role: p.getAttribute("role"), x: !!p.querySelector(".xbtn"), sk: !!p.querySelector(".sk"),
+      small: p.querySelector(".ps")?.textContent ?? "", all: p.textContent, error: window.__ui.error };
+  });
+  const msgShown = pop && pop.error && pop.small.replace(/[–—]/g, "-").replace(/[“”]/g, '"')
+    .includes(pop.error.replace(/[–—]/g, "-").replace(/[“”]/g, '"').slice(0, 40));
+  ok(`errors: ${what} is a blocking popup with the code's message as small print, Start blocked`,
+    s.popups.length === 1 && pop?.role === "alertdialog" && !pop.x && !pop.sk && msgShown
+      && !(await ui(page)).ready && !/[Rr]eload/.test(pop.all), JSON.stringify({ popups: s.popups, pop }));
+  await page.context().close();
+}
 
-/* ---------------- device names, the chip, content detection ---------------- */
-await page.click("#ff-mode-own");
-await page.waitForTimeout(300);
-const devOpts = await $$eval("#device option",
-  (o) => o.filter((e) => e.value).map((e) => [e.value, e.textContent]));
-const labelOf = (id) => (devOpts.find((o) => o[0] === id) ?? [])[1];
-ok("v5.2 device options read as names, values unchanged",
-  labelOf("siemens-s75") === "Siemens S75" && labelOf("lg-ke800") === "LG KE800",
-  `${labelOf("siemens-s75")} / ${labelOf("lg-ke800")}`);
-// upstream's siemens-el71.toml says model = "E71", the same as siemens-e71
-ok("v5.2 EL71 and E71 do not collide",
-  labelOf("siemens-el71") === "BenQ-Siemens EL71"
-  && labelOf("siemens-e71") === "BenQ-Siemens E71",
-  `${labelOf("siemens-el71")} vs ${labelOf("siemens-e71")}`);
-ok("v5.2 sorted by what is shown",
-  devOpts.map((o) => o[1]).every((v, i, a) => i === 0 || a[i - 1].localeCompare(v) <= 0));
+/* ---------------- ?suite=: Running, the LCD and Stop ---------------- */
+{
+  const page = await open(PHONE, { query: "?suite=dist/tcgisa.bin" });
+  const up = await page.waitForFunction(() => ["booting", "running"].includes(window.__ui.state), null, { timeout: 60000 })
+    .then(() => true, () => false);
+  await page.waitForTimeout(1500);
+  ok("suite: a test image runs with no board", up);
+  ok("suite: Running, the LCD and Stop, nothing else", await ev(page, () => {
+    const scr = document.getElementById("s75-suite");
+    const keys = [...document.querySelectorAll("#s75 .sk button")].map((b) => b.textContent);
+    return !!scr && /^Running \d+:\d\d$/.test(scr.querySelector(".tn").textContent)
+      && scr.contains(document.getElementById("lcd")) && !scr.contains(document.getElementById("keypad"))
+      && JSON.stringify(keys) === '["Stop"]' && !document.querySelector(".stbar, .topbar");
+  }), await ev(page, () => document.getElementById("s75-suite")?.innerText.replace(/\s+/g, " ")));
+  await page.click(sel("stop"));
+  const stopped = await page.waitForFunction(() => window.__ui.state === "idle", null, { timeout: 20000 }).then(() => true, () => false);
+  await page.waitForTimeout(500);
+  ok("suite: Stop stops it", stopped && await ev(page, () => document.querySelector("#s75-suite .tn").textContent === "Stopped"));
+  await page.context().close();
+}
 
-// a name that says nothing sends the picker to the image itself; a 32-byte
-// stub has nothing to read, so it must come back with no device and no throw
-await evaluate(() => { document.getElementById("device").value = ""; });
-await drop("#ff-bin-slot", ["dump.bin"]);
-await page.waitForTimeout(500);
-ok("v5.3 a too-small file is not a detection", await evaluate(() =>
-  document.getElementById("device").value === ""),
-  await $eval("#device", (e) => e.value));
 
-const fc = page.waitForEvent("filechooser", { timeout: 5000 }).then(() => true, () => false);
-await page.click("#ff-bin-pick");
-ok("v5.4 the chosen file's name reopens the picker", await fc);
+// README 6: the whole phone body (screen, side keys, keypad, its bottom
+// included) is inside the window at Max zoom and at the largest Custom zoom
+// the list offers, on desktop, phone and landscape sizes; and the landscape
+// fullscreen view keeps a usable screen beside its keypad. Resizes the
+// running page and puts it back.
+const FIT_SIZES = [[1280, 900], [1366, 768], [1440, 900], [1920, 1080], [2560, 1440],
+  [390, 844], [360, 740], [430, 932], [844, 390], [740, 360]];
+async function fitChecks(page, board) {
+  const back = page.viewportSize();
+  const bad = [];
+  const inside = () => ev(page, () => {
+    const W = innerWidth, H = innerHeight;
+    const body = document.querySelector(window.__s75.S.fullscreen ? ".fsview .pbody" : "#s75 .pbody");
+    const parts = [body, document.getElementById("keypad"), document.querySelector(".aux-keys-left"), document.querySelector(".aux-keys-right"), document.getElementById("lcd")];
+    const out = parts.filter((el) => { const r = el?.getBoundingClientRect(); return r && r.width && (r.bottom > H + 0.5 || r.right > W + 0.5 || r.left < -0.5 || r.top < -0.5); });
+    const b = body?.getBoundingClientRect();
+    return { ok: !!body && !out.length, body: b && [b.left, b.top, b.right, b.bottom].map(Math.round), lcdW: Math.round(document.getElementById("lcd").getBoundingClientRect().width) };
+  });
+  const set = (fn, arg) => ev(page, fn, arg).then(() => page.waitForTimeout(400));
+  for (const [w, h] of FIT_SIZES) {
+    await page.setViewportSize({ width: w, height: h });
+    await set(() => { const U = window.__s75; U.S.layers = []; U.S.menu = null; U.S.zoom = null; U.S.fullscreen = false; U.invalidate(); });
+    const max = await inside();
+    if (!max.ok) bad.push(`${w}x${h} Max ${JSON.stringify(max.body)}`);
+    const top = await ev(page, () => window.__s75.bodyGeom().steps.at(-1) ?? null);
+    if (top != null) {
+      await set((z) => { const U = window.__s75; U.S.zoom = z; U.invalidate(); }, top);
+      const c = await inside();
+      if (!c.ok) bad.push(`${w}x${h} ${top}% ${JSON.stringify(c.body)}`);
+    }
+    if (w > h && w < 1000) {
+      await set(() => { const U = window.__s75; U.S.zoom = null; U.S.fullscreen = true; U.invalidate(); });
+      const f = await inside();
+      if (!f.ok || f.lcdW < 150) bad.push(`${w}x${h} fullscreen ${JSON.stringify(f)}`);
+    }
+    await set(() => { const U = window.__s75; U.S.zoom = null; U.S.fullscreen = false; U.invalidate(); });
+  }
+  await page.setViewportSize(back);
+  await page.waitForTimeout(400);
+  ok(`6 ${board}: the whole body fits at Max and at the top Custom zoom, ${FIT_SIZES.length} sizes, and the landscape fullscreen view`,
+    !bad.length, bad.join("; "));
+}
+
+// README rule 8: the keypad, the side keys (their hints too) and the HUD keep
+// the page's own font; nothing in them may inherit the firmware's ("S75 …")
+// or its crisp rendering (no smoothing, no synthesis)
+const PAGE_FONT_PARTS = "#keypad, .aux-keys-left, .aux-keys-right, #hud";
+const pageFontCheck = (page) => ev(page, (q) => {
+  const bad = [];
+  let n = 0;
+  for (const part of document.querySelectorAll(q)) {
+    for (const el of [part, ...part.querySelectorAll("*")]) {
+      n++;
+      const cs = getComputedStyle(el);
+      const smooth = cs.getPropertyValue("-webkit-font-smoothing");
+      if (/S75/.test(cs.fontFamily) || smooth === "none" || cs.fontSynthesis === "none") {
+        bad.push(`${el.id || el.className || el.tagName}: ${cs.fontFamily} / ${smooth} / ${cs.fontSynthesis}`);
+      }
+    }
+  }
+  return { n, bad: bad.slice(0, 5), count: bad.length };
+}, PAGE_FONT_PARTS);
+{
+  const page = await open(DESK);
+  const f = await pageFontCheck(page);
+  ok(`8 before Start: the keypad, side keys and HUD keep the page's font (${f.n} elements)`, f.n > 50 && !f.count, JSON.stringify(f));
+  await page.context().close();
+}
 
 /* ---------------- boot ---------------- */
 if (!process.env.SKIP_BOOT) {
-  const fullflash = FLASH ? flashFiles(FLASH) : (await import("./testflash.mjs")).files;
-  await page.click("#ff-mode-own");
-  await page.setInputFiles("#fullflash", fullflash);
-  await page.waitForFunction(() => window.__ui.ready);
-  ok("2.2 Start enabled once firmware is ready", await $eval("#btn-start", (e) => !e.disabled));
-  ok("2.2 no caption when Start is live", await $eval("#status-caption", (e) => e.hidden));
-  // every badge the run shows, with the frames the phone had sent by then:
-  // the boot must not reach a link state (connected, or dialling at all)
-  // unless the phone's own GPRS traffic went out first
-  // (counted where the relay takes them from qemu: the frame that dials
-  // the link is dropped, so txFrames misses it; a phone sends nothing
-  // before it registers, seconds after the counter is in place)
-  await evaluate(() => {
-    window.__badges = [];
-    window.__phoneFrames = 0;
-    window.__badgeTimer = setInterval(() => {
-      const m = window.__qemu;
-      if (m?._wasm_net_take && !m.__counted) {
-        const take = m._wasm_net_take;
-        m._wasm_net_take = () => { const n = take(); if (n > 0) window.__phoneFrames++; return n; };
-        m.__counted = true;
-      }
-      const g = window.__ui?.gprs;
-      // the states the badge checks below set by hand are not the run's
-      if (g && !window.__badgeStaged && g.badge !== window.__badges.at(-1)?.badge)
-        window.__badges.push({ badge: g.badge, phoneFrames: window.__phoneFrames });
-    }, 100);
-  });
-  await page.click("#btn-start");
-  await page.waitForFunction(() => window.__ui.state === "running", null, { timeout: 180000 });
+  const fullflash = FLASH ? flashFiles(FLASH) : [(await import("./testflash.mjs")).fullflash];
+  const page = await open(PHONE);
+  await bootOwnFlash(page, fullflash);
+  ok("boot: the picked fullflash is detected as a Siemens phone", /^siemens-/.test((await ui(page)).device), (await ui(page)).device);
+  const seenWait = await page.waitForSelector(".pwbox", { timeout: 10000 }).then(() => true, () => false);
+  ok("4.6 Start shows Please wait with Stop", seenWait && await page.locator(sel("stop")).isVisible());
+  // once qemu is up (the module takes keys) and before the phone's first
+  // frame, the state is "booting"
+  await page.waitForFunction(() => window.__qemu?._wasm_send_key || window.__s75.B.s.firstFrameV != null,
+    null, { timeout: 120000 }).catch(() => {});
+  const early = await ev(page, () => ({
+    qemu: !!window.__qemu?._wasm_send_key, firstFrame: window.__s75.B.s.firstFrameV,
+    state: window.__ui.state, phase: window.__s75.phase(),
+  }));
+  ok("test hooks: __ui.state is booting once qemu is up, before the first frame",
+    early.qemu && early.firstFrame == null && early.state === "booting" && early.phase === "starting", JSON.stringify(early));
 
-  /* no slow warning while the clock is still banked. It has to run
-     here — the guest is seconds into its own clock, so the clock is
-     certainly still banked, which it may not be by the time the slow-warning
-     section runs. */
-  {
-    // the phase is published by the 2 Hz HUD sampler, so it reads "off" for
-    // up to one tick after the module starts — wait for the first sample
-    // rather than racing it
-    const banked = await page.waitForFunction(() => window.__ui.bank === "banked",
-      null, { timeout: 10000 }).then(() => true).catch(() => false);
-    // only a page asked for no bank (bank=0, or a ?qargs= -accel of its own)
-    // boots unbanked; this tool never asks, so anything else is the regression
-    const unbankedAsked = /[?&](bank=0|qargs=[^&]*-accel)/.test(page.url());
-    if (!banked && unbankedAsked) {
-      console.log(`skip v4.6 banked-phase checks — bank is "${(await ui()).bank}"`
-        + " (bank=0, or a ?qargs= -accel)");
-    } else if (!banked) {
-      ok("v4.6 the clock is banked during the boot", false, `bank is "${(await ui()).bank}"`);
-    } else {
-      const recover = await slowHost();
-      const under = await page.waitForFunction(
-        () => window.__hud.diagnostics().avg10s.vratio < 0.8, null, { timeout: 30000 })
-        .then(() => true).catch(() => false);
-      await page.waitForTimeout(4000);      // longer than the 3 s hysteresis
-      ok("v4.6 no slow warning while the clock is still banked",
-        under && await evaluate(() =>
-          window.__ui.bank === "banked" && !window.__ui.slow
-          && !document.getElementById("status").classList.contains("warn")
-          && !/slow/.test(document.getElementById("status-text").textContent)),
-        `v/wall ${await evaluate(() => window.__hud.diagnostics().avg10s.vratio)}, `
-        + `pill "${await text("#status-text")}"`);
-      await recover();
-    }
+  // no slow warning while the clock is still banked: the guest is seconds
+  // into its own clock, so it certainly is now
+  const banked = await page.waitForFunction(() => window.__ui.bank === "banked", null, { timeout: 15000 })
+    .then(() => true, () => false);
+  if (!banked) ok("6 the clock is banked during the boot", false, `bank is "${(await ui(page)).bank}"`);
+  else {
+    const recover = await slowHost(page);
+    const under = await page.waitForFunction(() => window.__hud.diagnostics().avg10s.vratio < 0.8, null, { timeout: 30000 })
+      .then(() => true, () => false);
+    await page.waitForTimeout(4000);      // longer than the 3 s hysteresis
+    ok("6 no slow warning while the clock is still banked",
+      under && await ev(page, () => window.__ui.bank === "banked" && !window.__ui.slow));
+    await recover();
   }
 
-  // the "· slow" suffix rides on the same text whenever the guest has
-  // been under 0.80x for three seconds
-  ok("2.2 running pill", /^Running · \d+:\d\d( · slow)?$/.test(await text("#status-text")), await text("#status-text"));
-  ok("2.2 Stop replaced Start", !(await has("#btn-start")) && (await has("#btn-stop")));
-  // the send is caught here, so the phone itself sees no play key
-  ok("3.1 F6 is a phone key while the guest runs, F5 the browser's", await evaluate(() => {
+  await page.waitForFunction(() => window.__ui.state === "running", null, { timeout: 180000 });
+  await page.waitForTimeout(1500);
+  ok("4.7 the first frame ends Booting: Running", await ev(page, () =>
+    window.__s75.phase() === "running" && !document.querySelector(".pwbox")));
+  ok("5 phone: the status bar is over the phone body, 46px", await ev(page, () => {
+    const b = document.querySelector(".stbar").getBoundingClientRect();
+    return Math.round(b.height) === 46 && !!document.querySelector(".pbody");
+  }));
+  const rt0 = await ev(page, () => document.querySelector(".stbar .rt").textContent);
+  await page.waitForTimeout(2200);
+  const rt1 = await ev(page, () => document.querySelector(".stbar .rt").textContent);
+  ok("6 the run time ticks: " + rt1, /^\d+:\d\d$/.test(rt1) && rt1 !== rt0, `${rt0} -> ${rt1}`);
+  const c = await barCentre(page, ".stbar");
+  ok("5 phone: the run time is centred on the bar (within 1px) or between the groups where it does not fit",
+    c && (c.off <= 1 || c.free), JSON.stringify(c));
+  ok("5 phone: no number without the relay, the GSM state in the signal picture", await ev(page, () =>
+    !document.querySelector(".stbar .num") && !!document.querySelector('.stbar [aria-label^="Network: "]')));
+  ok("6 the LCD is the model's screen to a screen reader", await ev(page, () =>
+    document.getElementById("lcd").getAttribute("role") === "img" && / screen$/.test(document.getElementById("lcd").getAttribute("aria-label"))));
+  ok("6 the keypad and LCD sit in the phone body", await ev(page, () => {
+    const body = document.querySelector(".pbody");
+    return body.contains(document.getElementById("lcd")) && body.contains(document.getElementById("keypad"));
+  }));
+  {
+    const f = await pageFontCheck(page);
+    ok(`8 running: the keypad, side keys and HUD keep the page's font (${f.n} elements, none in an S75 font or unsmoothed)`,
+      f.n > 50 && !f.count, JSON.stringify(f));
+  }
+  ok("6 the keypad fits the window", await ev(page, () =>
+    document.getElementById("keypad").getBoundingClientRect().bottom <= innerHeight + 0.5));
+  await fitChecks(page, "S75");
+  // F6 is the phone's play key while the guest runs; F5 stays the browser's
+  ok("6 F6 is a phone key while the guest runs, F5 the browser's", await ev(page, () => {
     const m = window.__qemu, send = m._wasm_send_key, sent = [];
     m._wasm_send_key = (k, d) => { sent.push([k, d]); };
     try {
@@ -937,554 +748,219 @@ if (!process.env.SKIP_BOOT) {
       return !taken("F5") && taken("F6") && JSON.stringify(sent) === "[[64,1],[64,0]]";
     } finally { m._wasm_send_key = send; }
   }));
-  // the phone has not used GPRS, so no link was dialled: the badge shows
-  // what the cell says of the phone (no network, registered or attached),
-  // in the dot's place: the antenna for the cell over the bearer tag
-  ok("gprs: a GSM run shows the network badge in the dot's place", await evaluate(() => {
-    const g = document.getElementById("gprs");
-    const r = g.getBoundingClientRect();
-    const label = { nonet: "No network", registered: "Registered on the network, GPRS not attached" };
-    const gsm = window.__ui.gsm;
-    return !g.hidden && ["nonet", "registered", "attached"].includes(g.dataset.state)
-      && (g.dataset.state === "attached" || g.getAttribute("aria-label") === label[g.dataset.state])
-      && window.__ui.gprs.state === "idle" && window.__ui.gprs.badge === g.dataset.state
-      && gsm.known && !window.__gprsNet.ws
-      && g.dataset.net === (gsm.registered || gsm.gprsAttached ? "registered" : "nonet")
-      && g.dataset.gprs === (g.dataset.state === "attached" ? "attached" : "none")
-      && getComputedStyle(document.querySelector(".status-dot")).display === "none"
-      && g.nextElementSibling.classList.contains("gsm-slot")
-      && Math.round(r.width) === 32 && Math.round(r.height) === 37
-      && document.getElementById("gsm-data").hidden;
-  }), await evaluate(() => JSON.stringify([window.__ui.gprs, window.__ui.gsm])));
+  ok("6 GSM: the cell knows the phone, no GPRS link dialled", await ev(page, () =>
+    window.__ui.gsm.known && window.__ui.gprs.state === "idle"));
 
-  // The badge through every state of the owner's mockups, set on the run's
-  // own GprsNet (the cell's bits through _wasm_gsm_state, the link's fields
-  // as the relay keeps them) and drawn by its onChange, as the relay would.
-  // Restored afterwards; __badges above does not record these.
-  const STAGES = [
-    ["nonet", 0, "idle"], ["registered", 1, "idle"], ["attached", 3, "idle"], ["context", 7, "idle"],
-    ["connecting", 7, "connecting"], ["reconnecting", 7, "connecting", 1006],
-    ["connected", 7, "online"], ["sending", 7, "online", 0, 0, "t"], ["receiving", 7, "online", 0, 0, "r"],
-    ["both", 7, "online", 0, 0, "tr"], ["offline", 7, "offline", 1006, 9], ["offline 4029", 7, "offline", 4029, 59],
-    ["offline, over", 7, "offline", 1006, 0], ["refused 4003", 7, "offline", 4003, -1],
-    ["refused 4004", 7, "offline", 4004, -1], ["refused 4009", 7, "offline", 4009, -1],
-    ["connected, cell lost", 0, "online"],
-  ];
-  await evaluate(() => {
-    const g = window.__gprsNet, m = window.__qemu;
-    window.__badgeStaged = {
-      fields: { ms: g.ms, state: g.state, reason: g.reason, code: g.code, retryAt: g.retryAt,
-        bytes: { ...g.bytes }, frames: { ...g.frames } },
-      read: m._wasm_gsm_state,
-    };
-    window.__stagedMs = g.ms;
-    m._wasm_gsm_state = () => window.__stagedMs;
-    window.__stage = ([, ms, state, code = 0, retry = 0, lit = ""]) => {
-      const g = window.__gprsNet;
-      window.__stagedMs = g.ms = ms;
-      g.code = code;
-      g.reason = code ? `reason ${code}` : "";
-      g.retryAt = retry < 0 ? Infinity : retry > 0 ? Date.now() + retry * 1000 - 200 : 0;
-      g.bytes.out = state === "idle" ? 0 : 3174;
-      g.bytes.in = state === "idle" ? 0 : 12698;
-      g.state = state;
-      g.onChange("gsm");
-      if (lit) {
-        if (lit.includes("t")) g.frames.out++;
-        if (lit.includes("r")) g.frames.in++;
-        g.noticed = g.frames.in + g.frames.out;
-        g.noticedAt = Date.now();
-        g.onChange("traffic");
-      }
-    };
-  });
-  // where the uptime starts, and whether anything in the pill spills out
-  // of it or over its neighbour
-  const pillNow = () => evaluate(() => {
-    const t = document.getElementById("status-text").getBoundingClientRect();
-    const pill = document.getElementById("status").getBoundingClientRect();
-    const parts = [...document.querySelectorAll("#status > *")].filter((e) => e.getBoundingClientRect().width)
-      .map((e) => e.getBoundingClientRect());
-    const inside = parts.every((r) => r.left >= pill.left && r.right <= pill.right && r.top >= pill.top && r.bottom <= pill.bottom);
-    const apart = parts.every((r, i) => i === 0 || r.left >= parts[i - 1].right - 0.5);
-    // the antenna: its own parts (dot, mast, both waves) solid in every
-    // state, struck through over a gap in the pill's colour while "nonet"
-    const ant = document.querySelector("#gprs .gsm-ant");
-    const shown = (e) => getComputedStyle(e).display !== "none";
-    const gap = ant.querySelector(".gsm-ant-gap"), strike = ant.querySelector(".gsm-ant-strike");
-    const own = [...ant.children].filter((e) => e !== gap && e !== strike);
-    const antenna = {
-      own: own.filter(shown).length === 3 && own.every((e) => getComputedStyle(e).strokeDasharray === "none"),
-      struck: shown(gap) && shown(strike),
-      gapIsPill: getComputedStyle(gap).stroke === getComputedStyle(document.getElementById("status")).backgroundColor,
-      color: getComputedStyle(ant).color,
-    };
-    // what must stay put in every state (the status line is not shown in
-    // the phone layout, so its box is empty there), and the antenna's
-    // drawing: its scale and the box of its own parts
-    const at = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 100) / 100).join(); };
-    const ink = own.map((e) => e.getBoundingClientRect());
-    const drawn = { left: Math.min(...ink.map((r) => r.left)), right: Math.max(...ink.map((r) => r.right)),
-      top: Math.min(...ink.map((r) => r.top)), bottom: Math.max(...ink.map((r) => r.bottom)) };
-    const box = document.getElementById("gprs").getBoundingClientRect();
-    const fixed = { badge: at(document.getElementById("gprs")), line: at(document.getElementById("gsm-status")),
-      stop: at(document.getElementById("btn-stop")) };
-    const antScale = ant.getScreenCTM().a;
-    const antDraw = { scale: Math.round(antScale * 1000) / 1000, w: Math.round(ant.getBoundingClientRect().width * 100) / 100,
-      dx: Math.round(((drawn.left + drawn.right) - (box.left + box.right)) / 2 * 100) / 100,
-      dy: Math.round(((drawn.top + drawn.bottom) - (box.top + box.bottom)) / 2 * 100) / 100,
-      tag: getComputedStyle(document.querySelector("#gprs .gsm-tag")).display !== "none" };
-    return { x: Math.round(t.left * 10) / 10, y: Math.round(t.top * 10) / 10, inside, apart, antenna, fixed, antDraw,
-      state: document.getElementById("gprs").dataset.state, net: document.getElementById("gprs").dataset.net,
-      gprs: document.getElementById("gprs").dataset.gprs, status: document.getElementById("gsm-status").textContent };
-  });
-  const uptimeAt = {};
-  for (const size of [{ width: 1770, height: 1000 }, { width: 390, height: 844 }]) {
-    await setViewportSize(size);
-    await page.waitForTimeout(300);
-    const seen = [];
-    for (const stage of STAGES) {
-      await evaluate((st) => window.__stage(st), stage);
-      seen.push({ stage: stage[0], ...(await pillNow()) });
-    }
-    const name = `${size.width}x${size.height}`;
-    uptimeAt[name] = seen[0];
-    ok(`gprs: ${name}: the uptime does not move in any badge state`,
-      seen.every((p) => p.x === seen[0].x && p.y === seen[0].y),
-      JSON.stringify(seen.map((p) => `${p.stage} ${p.x},${p.y}`)));
-    // nor does the badge's box, the status line or Stop: also not when the
-    // antenna that filled the badge shrinks over the tag (registered to
-    // attached) or grows back
-    ok(`gprs: ${name}: the badge, the status line and Stop do not move in any badge state`,
-      seen.every((p) => JSON.stringify(p.fixed) === JSON.stringify(seen[0].fixed)),
-      JSON.stringify(seen.map((p) => `${p.stage} ${JSON.stringify(p.fixed)}`)));
-    const reg = seen.find((p) => p.stage === "registered"), att = seen.find((p) => p.stage === "attached");
-    ok(`gprs: ${name}: registered to attached moves nothing but the antenna and the tag`,
-      reg.x === att.x && reg.y === att.y && JSON.stringify(reg.fixed) === JSON.stringify(att.fixed)
-      && !reg.antDraw.tag && att.antDraw.tag,
-      JSON.stringify([reg, att].map((p) => [p.stage, p.x, p.y, p.fixed, p.antDraw])));
-    // without a tag the antenna fills the badge: as wide as it, 4/3 of its
-    // size over a tag, centred both ways; with the tag it is 24 units wide
-    // at the badge's scale (1, or 3/4 in the phone layout)
-    const zoom = name === "1770x1000" ? 1 : 0.75;
-    ok(`gprs: ${name}: the antenna fills the badge until the tag comes, then sits over it`,
-      seen.every((p) => p.antDraw.tag
-        ? p.antDraw.scale === zoom && p.antDraw.w === 24 * zoom
-        : p.antDraw.scale === Math.round(zoom * 4 / 3 * 1000) / 1000 && p.antDraw.w === 32 * zoom
-          && Math.abs(p.antDraw.dx) <= 0.5 && Math.abs(p.antDraw.dy) <= 1)
-      && seen.filter((p) => !p.antDraw.tag).map((p) => p.stage).join() === "nonet,registered",
-      JSON.stringify(seen.map((p) => `${p.stage} ${JSON.stringify(p.antDraw)}`)));
-    ok(`gprs: ${name}: the pill's parts stay inside it, side by side`, seen.every((p) => p.inside && p.apart),
-      JSON.stringify(seen.filter((p) => !p.inside || !p.apart).map((p) => p.stage)));
-    // no network (also "connected, cell lost"): the whole antenna, muted
-    // (the registered colour differs), struck through over the pill's colour
-    const lit = seen.find((p) => p.net === "registered").antenna.color;
-    ok(`gprs: ${name}: the antenna is whole in every state, struck through and muted only without the cell`,
-      seen.every((p) => p.antenna.own && p.antenna.struck === (p.net === "nonet")
-        && (p.net !== "nonet" || (p.antenna.gapIsPill && p.antenna.color !== lit))),
-      JSON.stringify(seen.map((p) => `${p.stage} ${p.net} ${JSON.stringify(p.antenna)}`)));
-    if (size.width === 1770) {
-      ok("gprs: the status line names each state", JSON.stringify(seen.map((p) => p.status)) === JSON.stringify([
-        "No network", "Registered (local)", "GPRS attached", "GPRS attached · context active", "GPRS connecting…",
-        "GPRS reconnecting…", "GPRS Connected", "GPRS Connected", "GPRS Connected", "GPRS Connected",
-        "GPRS offline · unreachable · retry 9s", "GPRS offline · too many connections · retry 59s",
-        "GPRS offline · waiting for data", "GPRS refused · address banned",
-        "GPRS refused · daily traffic used up", "GPRS refused · page not allowed",
-        "GPRS Connected · no network"]), JSON.stringify(seen.map((p) => p.status)));
-      ok("gprs: the antenna follows the cell, the tag the link", seen.map((p) => `${p.net}/${p.gprs}`).join() === [
-        "nonet/none", "registered/none", "registered/attached", "registered/attached",
-        "registered/connecting", "registered/connecting", "registered/online", "registered/online",
-        "registered/online", "registered/online", "registered/offline", "registered/offline",
-        "registered/offline", "registered/refused", "registered/refused", "registered/refused",
-        "nonet/online"].join(), seen.map((p) => `${p.net}/${p.gprs}`).join());
-    } else {
-      // the 32px pill holds the badge at 3/4 inside its border, and the
-      // slot's arrows (10x8) at 3/4 too
-      await evaluate((st) => window.__stage(st), STAGES.find((s) => s[0] === "connected"));
-      const z = await evaluate(() => {
-        const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, r.bottom]; };
-        const [, pt, , ph, pb] = box(document.getElementById("status"));
-        const [, bt, bw, bh, bb] = box(document.getElementById("gprs"));
-        const [, , aw, ah] = box(document.querySelector(".gsm-slot .gsm-up"));
-        return { pill: ph, badge: [bw, bh], arrow: [aw, ah], inside: bt >= pt + 1 && bb <= pb - 1 };
-      });
-      ok(`gprs: ${name}: badge 24x27.75 and arrows 7.5x6 inside the 32px pill`,
-        z.pill === 32 && z.badge.join() === "24,27.75" && z.arrow.join() === "7.5,6" && z.inside, JSON.stringify(z));
-    }
-  }
-  await setViewportSize({ width: 1770, height: 1000 });
+  // the controls
+  await page.click(sel("open-controls"));
   await page.waitForTimeout(300);
-  // the tag's word is drawn, never typeset: system fonts differ
-  ok("gprs: the tag's letters are paths, no text and no font", await evaluate(() => {
-    const g = document.getElementById("gprs");
-    const use = g.querySelector(".gsm-tag-letters");
-    const sym = document.querySelector(use.getAttribute("href"));
-    const symbols = [...document.querySelectorAll('symbol[id^="gsm-bearer-"]')];
-    return g.querySelectorAll("text, tspan, foreignObject").length === 0 && g.textContent.trim() === ""
-      && use.tagName === "use" && sym?.tagName === "symbol" && symbols.length >= 2
-      && symbols.every((s) => s.children.length === 4 && [...s.children].every((c) => c.tagName === "path")
-        && s.textContent.trim() === "");
+  ok("4.7 the controls open from the status bar, Stop phone first", await ev(page, () => {
+    const c = document.getElementById("s75-controls");
+    const first = c?.querySelector(".sbi > *");
+    return !!c && first?.dataset.test === "stop";
   }));
-  // EDGE in data-bearer: the tag spells it and the status line says it;
-  // nothing else changes, not a box nor a name nor a title
-  const bearerDiff = await evaluate(() => {
-    const g = document.getElementById("gprs");
-    const snap = () => ({
-      // the letters' own box is their ink, which is the word: the tag's is not
-      boxes: [...document.querySelectorAll("#status, #status *:not(.gsm-tag-letters)")].map((e) => {
-        const r = e.getBoundingClientRect();
-        return [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10).join();
-      }),
-      attrs: [g.dataset.state, g.dataset.net, g.dataset.gprs, g.getAttribute("aria-label"), g.title, g.hidden,
-        document.getElementById("gsm-status").dataset.tone, document.getElementById("gsm-data").hidden,
-        document.getElementById("live-region").textContent],
-      status: document.getElementById("gsm-status").textContent,
-      letters: g.querySelector(".gsm-tag-letters").getAttribute("href"),
+  ok("4.7 the controls' close is labelled", await ev(page, () =>
+    document.querySelector('#s75-controls [aria-label="Close the controls"]') != null));
+  ok("4.11 the Screen zoom row reads Max", /Screen zoom\s*Max/.test(await rowLoc(page, "Screen zoom").innerText()));
+  await clickRow(page, "Screen zoom");
+  ok("6 zoom: Max names its percentage in device pixels", /\d+%/.test(await ev(page, () => document.getElementById("s75-zoom").innerText)));
+  await softKey(page, "Back");
+  await clickRow(page, "Export");
+  // what a run offers to download: the flash, no EFA sidecar on a Siemens
+  // phone (LG only), no card image without a card
+  const offered = () => ev(page, () => [...document.querySelectorAll('[data-test^="save-"]')]
+    .filter((e) => e.offsetParent).map((e) => e.dataset.test).sort().join());
+  const runOffers = await offered();
+  ok("export: a Siemens run without a card offers the flash only", runOffers === "save-flash", runOffers);
+  const dl = page.waitForEvent("download", { timeout: 10000 }).then((d) => d.suggestedFilename(), () => null);
+  await page.locator(sel("save-flash")).click();
+  const fname = await dl;
+  ok("4.7 the flash downloads while running: " + fname, /\.bin$/.test(fname ?? ""));
+  await softKey(page, "Back");
+
+  // the HUD with a live guest
+  await ev(page, () => window.__s75.B.setHud(true));
+  await page.waitForTimeout(1500);
+  ok("hud: with a live guest, line 1 is speed, MIPS, fps", await ev(page, () =>
+    !document.getElementById("hud").hidden && /\d+\.\d\d× .*MIPS.*fps/.test(document.getElementById("hud-metrics").textContent)));
+  const h0 = await ev(page, () => document.getElementById("hud-metrics").textContent);
+  await page.waitForTimeout(700);
+  const env = await ev(page, () => document.getElementById("hud-env").textContent.trim());
+  ok("hud: line 2 is the environment: " + env,
+    new RegExp(`^${UA_OS} · Chrome \\d+ · \\d+c( · \\d+ GB)?( · isolated)?$`).test(env));
+  ok("hud: it updates at 2 Hz", (await ev(page, () => document.getElementById("hud-metrics").textContent)) !== h0);
+  // the HUD is an overlay on the screen box: a screenshot is the canvas
+  // alone, at its own size, not the box with the HUD over it
+  {
+    const shotDl = page.waitForEvent("download", { timeout: 10000 }).catch(() => null);
+    await page.locator(`${sel("screenshot")}:visible`).first().click();
+    const d = await shotDl;
+    const png = d ? await readFile(await d.path()) : null;
+    const got = png && png.readUInt32BE(12) === 0x49484452 ? [png.readUInt32BE(16), png.readUInt32BE(20)] : null;
+    const want = await ev(page, () => {
+      const c = document.getElementById("lcd"), r = c.getBoundingClientRect();
+      return { canvas: [c.width, c.height], box: [Math.round(r.width * devicePixelRatio), Math.round(r.height * devicePixelRatio)] };
     });
-    const results = [];
-    for (const stage of [["attached", 3, "idle"], ["connected", 7, "online"], ["offline", 7, "offline", 4002, 30],
-      ["refused", 7, "offline", 4003, -1]]) {
-      g.dataset.bearer = "GPRS";
-      window.__stage(stage);
-      const a = snap();
-      g.dataset.bearer = "EDGE";
-      window.__gprsNet.onChange("gsm");
-      const b = snap();
-      const diff = [];
-      if (a.letters !== "#gsm-bearer-GPRS" || b.letters !== "#gsm-bearer-EDGE") diff.push(`letters ${a.letters} ${b.letters}`);
-      if (!a.status.startsWith("GPRS ") || b.status !== a.status.replace(/^GPRS/, "EDGE")) diff.push(`status ${a.status} / ${b.status}`);
-      a.boxes.forEach((box, i) => { if (box !== b.boxes[i]) diff.push(`box ${i}: ${box} / ${b.boxes[i]}`); });
-      a.attrs.forEach((v, i) => { if (v !== b.attrs[i]) diff.push(`attr ${i}: ${v} / ${b.attrs[i]}`); });
-      if (diff.length) results.push(`${stage[0]}: ${diff.join("; ")}`);
-    }
-    g.dataset.bearer = "GPRS";
-    window.__gprsNet.onChange("gsm");
-    return results;
-  });
-  ok("gprs: the bearer EDGE changes only the tag and the wording", bearerDiff.length === 0, bearerDiff.join(" | "));
-  // the run's own state back, as the relay and the cell had it
-  await evaluate(() => {
-    const g = window.__gprsNet, st = window.__badgeStaged;
-    window.__qemu._wasm_gsm_state = st.read;
-    Object.assign(g, { ...st.fields, bytes: st.fields.bytes, frames: st.fields.frames });
-    g.onChange("gsm");
-    window.__badgeStaged = null;
-  });
-  ok("gprs: the badge is back to the run's own state", await evaluate(() =>
-    window.__ui.gprs.state === "idle" && ["nonet", "registered", "attached"].includes(window.__ui.gprs.badge)
-    && document.getElementById("gsm-data").hidden && !document.getElementById("status").hasAttribute("data-gsm-tx")));
-  ok("2.2 exactly one action button", await evaluate(() =>
-    [...document.querySelectorAll("button")].filter((b) => /^(Start|Stop|Cancel)$/.test(b.textContent.trim())).length === 1));
-  ok("1.7 every firmware control is disabled", await evaluate(() => {
-    const all = [...document.querySelectorAll(
-      "#firmware-panel input, #firmware-panel select, #firmware-panel button")];
-    return all.length > 5 && all.every((e) => e.disabled && e.matches(":disabled"));
-  }));
-  ok("1.7 nothing in the panel is focusable", await evaluate(() => {
-    const f = document.querySelectorAll(
-      '#firmware-panel input:not(:disabled), #firmware-panel select:not(:disabled), ' +
-      '#firmware-panel button:not(:disabled), #firmware-panel summary:not([tabindex="-1"]), ' +
-      '#firmware-panel [tabindex]:not([tabindex="-1"])');
-    return f.length === 0;
-  }));
-  ok("1.7 lock note above the memory card and Advanced", await evaluate(() => {
-    const n = document.getElementById("ff-lock-note");
-    const next = n.nextElementSibling;
-    return !n.hidden && (next.id === "advanced"
-        || (next.id === "card-block" && next.nextElementSibling.id === "advanced"))
-      && n.textContent.trim() === "Locked while running. Stop to change firmware."
-      && !!n.querySelector("svg");
-  }), await text("#ff-lock-note"));
-  ok("3.2 exports enabled while running", await evaluate(() =>
-    !document.getElementById("btn-save-flash").disabled
-    && !document.getElementById("btn-save-efa").disabled
-    && document.getElementById("export-caption").hidden));
-
-  const t1 = await text("#status-text");
-  await page.waitForTimeout(2200);
-  ok("2.2 uptime ticks", (await text("#status-text")) !== t1, `${t1} -> ${await text("#status-text")}`);
-
-  /* ---------------- the strip with a live guest ------------- */
-  await page.check("#opt-hud");
-  await page.waitForTimeout(1600);   // 2 Hz — two samples make the first rate
-  ok("v4.3 line 1: speed, MIPS, fps, paint, lag, halts", await evaluate(() =>
-    /^\d+\.\d\d× · +\d+\.\d MIPS · +\d+ fps · +\d+ ms · lag +\d+\.\ds · +\d+ halt\/s$/
-      .test(document.getElementById("hud-metrics").textContent)), await text("#hud-metrics"));
-  ok("v4.3 the speed token is coloured by its value", await evaluate(() => {
-    const s = document.querySelector(".hud-speed");
-    const v = parseFloat(s.textContent);
-    return s.classList.contains(v >= 0.95 ? "good" : v >= 0.8 ? "warn" : "bad");
-  }), await text(".hud-speed"));
-  ok("v4.3 it updates at 2 Hz, not per frame", await evaluate(async () => {
-    let n = 0;
-    const o = new MutationObserver(() => n++);
-    o.observe(document.getElementById("hud-metrics"), { childList: true, subtree: true, characterData: true });
-    await new Promise((r) => setTimeout(r, 3000));
-    o.disconnect();
-    return n > 0 && n < 3000 / 100;   // ~6 redraws in 3 s, nowhere near 180
-  }));
-  ok("v4.3 neither line is clipped mid-token", await evaluate(() =>
-    [...document.querySelectorAll(".hud-line")]
-      .every((e) => e.scrollWidth <= e.clientWidth + 1)));
-
-  /* ---------------- the phone overlay ---------------- */
-  await setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(600);
-  ok("v4.4 the toggle governs the overlay too", await evaluate(async () => {
-    const c = document.getElementById("opt-hud");
-    const set = async (v) => {
-      c.checked = v; c.dispatchEvent(new Event("change", { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 200));
-      return document.getElementById("hud").hidden;
-    };
-    // left on for the phone overlay below
-    const off = await set(false), on = await set(true);
-    return off && !on;
-  }));
-  ok("v4.4 an overlay on the top edge of the screen box", await evaluate(() => {
-    const h = document.getElementById("hud"), wrap = document.querySelector(".lcd-wrap");
-    const s = getComputedStyle(h);
-    const a = h.getBoundingClientRect(), b = wrap.getBoundingClientRect();
-    return h.parentElement === wrap && s.position === "absolute"
-      && s.pointerEvents === "none" && s.backgroundColor === "rgba(0, 0, 0, 0.6)"
-      && s.padding === "3px 6px"
-      && Math.abs(a.top - b.top) < 0.5 && Math.abs(a.width - b.width) < 0.5;
-  }), await evaluate(() => {
-    const s = getComputedStyle(document.getElementById("hud"));
-    return `${s.position} ${s.backgroundColor} ${s.padding} ${s.pointerEvents}`;
-  }));
-  ok("v4.4 it costs the column no height", await evaluate(() => {
-    const h = document.getElementById("hud");
-    const geom = () => {
-      const b = document.querySelector(".lcd-wrap").getBoundingClientRect();
-      const k = document.getElementById("keypad").getBoundingClientRect();
-      return [Math.round(b.width), Math.round(b.height), Math.round(k.top), Math.round(k.height)];
-    };
-    const withStrip = geom();
-    h.style.display = "none";           // the same page with it taken out
-    const without = geom();
-    h.style.display = "";
-    return String(withStrip) === String(without) && withStrip[1] > 100;
-  }));
-
-  // the strip's fitting rule, at the three widths it is quoted for
-  for (const [w, want] of [[390, 6], [360, 5], [320, 4]]) {
-    await setViewportSize({ width: w, height: 844 });
-    await page.waitForTimeout(700);
-    const r = await evaluate(() => {
-      const m = document.getElementById("hud-metrics"), e = document.getElementById("hud-env");
-      return {
-        n: m.textContent.split(" · ").length, t: m.textContent, env: e.textContent,
-        box: Math.round(document.querySelector(".lcd-wrap").getBoundingClientRect().width),
-        fits: m.scrollWidth <= m.clientWidth + 1 && e.scrollWidth <= e.clientWidth + 1,
-        lines: [m, e].map((x) => Math.round(x.getBoundingClientRect().height)),
-      };
-    });
-    ok(`v4.3 ${w}px (box ${r.box}px) keeps ${want} of 6 tokens`,
-      r.n === want && r.fits && r.lines[0] === r.lines[1], `${r.n}: "${r.t}"`);
+    ok("hud: a screenshot with the HUD on is the LCD canvas alone: " + (d?.suggestedFilename() ?? "no download"),
+      /\.png$/.test(d?.suggestedFilename() ?? "") && JSON.stringify(got) === JSON.stringify(want.canvas),
+      `PNG ${got} vs canvas ${want.canvas} (box ${want.box})`);
   }
-  ok("v4.3 the narrowest line is speed, MIPS, fps, lag", await evaluate(() =>
-    /^\d+\.\d\d× · +\d+\.\d MIPS · +\d+ fps · lag +\d+\.\ds$/
-      .test(document.getElementById("hud-metrics").textContent)), await text("#hud-metrics"));
+  await ev(page, () => window.__s75.B.setHud(false));
+  ok("hud: off hides it", await ev(page, () => document.getElementById("hud").hidden));
 
-  await setViewportSize({ width: 390, height: 844 });
+  // recording: Record video in the controls, the bar while it runs, Stop
+  // recording hands over the file
+  const recSupported = await ev(page, () => window.__s75.B.s.recSupported);
+  if (!recSupported) ok("record: this browser can record the screen", false);
+  else {
+    const live = () => ev(page, () => document.getElementById("live-region").textContent);
+    await page.locator(`${sel("record")}:visible`).first().click();
+    const started = await page.waitForFunction(() => window.__s75.B.s.recording, null, { timeout: 5000 }).then(() => true, () => false);
+    await page.waitForTimeout(300);
+    ok("record: Record video starts a capture, the button turns into Stop recording", started && await ev(page, () =>
+      document.querySelector('#s75-controls [data-test="record"]')?.getAttribute("aria-label") === "Stop recording"),
+      await ev(page, () => document.querySelector('#s75-controls [data-test="record"]')?.outerHTML.slice(0, 200)));
+    ok("record: start is announced", (await live()) === "Recording started", await live());
+    // Esc only with a screen open over the phone: with none it is the
+    // phone's End key, which at the idle screen crashes the S75
+    const open = (await st(page)).layers;
+    if (open.length) {
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(700);
+      ok("6 Esc closes the controls", (await st(page)).layers.length === open.length - 1,
+        `${JSON.stringify(open)} -> ${JSON.stringify((await st(page)).layers)}`);
+    } else ok("6 the controls are open to close with Esc", false, "no layer open");
+    await toBase(page);
+    ok("record: while it records, the status bar is the recording bar: time and Stop recording", await ev(page, () => {
+      const bar = document.querySelector(".stbar.recbar");
+      return !!bar && /^\d+:\d\d$/.test(bar.querySelector(".rt")?.textContent ?? "")
+        && [...bar.querySelectorAll("button")].some((b) => b.textContent === "Stop recording");
+    }), await ev(page, () => document.querySelector(".stbar")?.innerText.replace(/\s+/g, " ")));
+    await page.waitForTimeout(1500);
+    const recDl = page.waitForEvent("download", { timeout: 15000 }).catch(() => null);
+    await page.locator(".stbar.recbar button", { hasText: /^Stop recording$/ }).click();
+    const d = await recDl;
+    const size = d ? (await stat(await d.path())).size : 0;
+    ok("record: Stop recording downloads the video: " + (d?.suggestedFilename() ?? "no download"),
+      /^pmb887x-siemens-[\w-]+-\d{8}-\d{6}\.(mp4|webm)$/.test(d?.suggestedFilename() ?? "") && size > 1000, `${size} bytes`);
+    await page.waitForTimeout(500);
+    ok("record: save is announced, the status bar is back", (await live()) === "Recording saved" && await ev(page, () =>
+      !window.__s75.B.s.recording && !!document.querySelector(".stbar") && !document.querySelector(".stbar.recbar")),
+      await live());
+  }
+  await toBase(page);
   await page.waitForTimeout(400);
-  {
-    const wait = page.waitForEvent("download", { timeout: 20000 });
-    await page.click("#btn-shot");
-    const png = await readFile(await (await wait).path());
-    const got = [png.readUInt32BE(16), png.readUInt32BE(20)];
-    const want = await evaluate(() => {
-      const c = document.getElementById("lcd");
-      return [c.width, c.height];
-    });
-    ok("v4.4 a canvas screenshot has none of the strip in it",
-      got[0] === want[0] && got[1] === want[1], `${got} vs ${want}`);
-  }
 
-  /* ---------------- the slow warning ---------------- */
-  {
-    const speed = () => evaluate(() => window.__hud.diagnostics().avg10s.vratio);
+  // desktop, mid-run
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(600);
+  ok("3 desktop while running: the two panels, the body and the top bar", await ev(page, () =>
+    !!document.querySelector(".topbar") && !!document.getElementById("s75-runpanel") && !!document.getElementById("s75-setup")
+    && !!document.querySelector(".deskbody .pbody")));
+  const tc = await barCentre(page, ".topbar");
+  ok("5 desktop: separator, run time with name and separator centred on the bar", tc && tc.off <= 1, JSON.stringify(tc));
+  ok("5 desktop: the bar is as wide as the body and at least 448px", await ev(page, () => {
+    const t = document.querySelector(".topbar").getBoundingClientRect(), b = document.querySelector(".deskbody .pbody").getBoundingClientRect();
+    return t.width >= 448 && Math.abs((t.left + t.right) / 2 - (b.left + b.right) / 2) <= 1;
+  }));
 
-    // the warning itself, which only applies once the bank is over
-    // (the boot section covers the banked half). Waiting on the
-    // phase rather than a timeout is what makes this deterministic — under an
-    // explicit ?bank=0 it resolves at once.
-    await page.waitForFunction(() => window.__ui.bank !== "banked", null,
-      { timeout: 180000 });
-    const recover = await slowHost();
-    const slow = await page.waitForFunction(() => window.__ui.slow, null, { timeout: 30000 })
-      .then(() => true).catch(() => false);
-    ok("v4.6 under 0.80x for 3 s turns the pill amber", slow && await evaluate(() =>
-      document.getElementById("status").classList.contains("warn")
-      && / · slow$/.test(document.getElementById("status-text").textContent)),
-      `v/wall ${await speed()}, pill "${await text("#status-text")}"`);
+  // the slow warning, once the clock is no longer banked (the boot covers the
+  // banked half): the run panel's title says it while the host keeps the
+  // guest under 0.80x for 3 s, and stops once it keeps up again
+  {
+    const runTitle = () => ev(page, () => document.querySelector("#s75-runpanel .tn")?.textContent ?? null);
+    const speed = () => ev(page, () => window.__hud.diagnostics().avg10s.vratio);
+    const unbanked = await page.waitForFunction(() => window.__ui.bank !== "banked", null, { timeout: 180000 })
+      .then(() => true, () => false);
+    const recover = await slowHost(page);
+    const slow = unbanked && await page.waitForFunction(() => window.__ui.slow, null, { timeout: 30000 })
+      .then(() => true, () => false);
+    await page.waitForTimeout(600);
+    const during = await runTitle();
+    ok("6 slow: under 0.80x for 3 s the title reads Running m:ss · slow",
+      slow && /^Running \d+:\d\d · slow$/.test(during ?? ""), `bank ${(await ui(page)).bank}, v/wall ${await speed()}, title "${during}"`);
     await recover();
     const back = await page.waitForFunction(() => !window.__ui.slow, null, { timeout: 40000 })
-      .then(() => true).catch(() => false);
-    ok("v4.6 and back to green once it recovers", back && await evaluate(() =>
-      !document.getElementById("status").classList.contains("warn")
-      && !/slow/.test(document.getElementById("status-text").textContent)),
-      `v/wall ${await speed()}, pill "${await text("#status-text")}"`);
+      .then(() => true, () => false);
+    await page.waitForTimeout(600);
+    const after = await runTitle();
+    ok("6 slow: and the warning clears once it keeps up again",
+      back && /^Running \d+:\d\d$/.test(after ?? ""), `v/wall ${await speed()}, title "${after}"`);
   }
-  await setViewportSize({ width: 1770, height: 1000 });
-  await page.waitForTimeout(400);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(600);
 
-  /* ---------------- recording, on the phone row ---------- */
-  await setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(400);
-  const geom = () => evaluate(() => {
-    const r = (s) => document.querySelector(s).getBoundingClientRect();
-    return {
-      row: Math.round(r(".status-row").height),
-      box: [Math.round(r(".lcd-wrap").width), Math.round(r(".lcd-wrap").height)],
-      keypad: Math.round(r("#keypad").top),
-    };
-  });
-  const before = await geom();
-  await page.click("#btn-settings");
+  // Stop: asked, then Phone stopped
+  await pressStop(page);
+  await page.waitForFunction(() => window.__ui.state === "idle", null, { timeout: 30000 });
+  await page.waitForTimeout(800);
+  ok("4.13 Stop asks, then Phone stopped with Restart and Launch another phone", await ev(page, () =>
+    window.__s75.phase() === "stopped" && !!document.querySelector('[data-test="restart"]') && !!document.querySelector('[data-test="launch-another"]')));
+  ok("4.13 the stopped run's flash is still there to save", await ev(page, () => window.__s75.B.flashSize() > 0));
+  const stoppedOffers = await offered();
+  ok("export: Phone stopped offers the flash and the last screen, no EFA, no card",
+    stoppedOffers === "save-flash,save-screen", stoppedOffers);
+  await page.click(sel("restart"));
+  const again = await page.waitForFunction(() => window.__ui.state === "running", null, { timeout: 180000 }).then(() => true, () => false);
+  ok("4.13 Restart runs the phone again from its own flash", again && await ev(page, () => window.__s75.phase() === "running"));
+  await pressStop(page);
+  await page.waitForFunction(() => window.__ui.state === "idle", null, { timeout: 30000 });
   await page.waitForTimeout(500);
-  ok("v3.1 enabled while running (Settings sheet)", await evaluate(() => {
-    const b = document.getElementById("btn-record-sheet");
-    return !b.disabled && b.textContent.trim() === "Record video" && b.offsetParent !== null;
-  }));
-  await page.click("#btn-record-sheet");
-  await page.waitForTimeout(1500);
-  ok("v3.1 the sheet closed for the capture", await evaluate(() =>
-    document.getElementById("sheet-settings").hidden
-    || !document.getElementById("sheet-settings").classList.contains("open")));
-
-  ok("v3.2 the pill took the button's place", await evaluate(() => {
-    const row = [...document.querySelector(".status-row").children]
-      .filter((e) => !e.hidden).map((e) => e.id);
-    return row.join() === "status,btn-shot,rec-pill,btn-settings"
-      && getComputedStyle(document.getElementById("rec-pill")).flexGrow === "0";
-  }), await evaluate(() => [...document.querySelector(".status-row").children].filter((e) => !e.hidden).map((e) => e.id).join()));
-  ok("v3.2 elapsed counter and a Finish button", await evaluate(() => {
-    const f = document.getElementById("btn-rec-finish");
-    return /^\d+:\d\d$/.test(document.getElementById("rec-pill-time").textContent)
-      && f.textContent.trim() === "Finish"
-      && f.getAttribute("aria-label") === "Finish recording"
-      && Math.round(f.getBoundingClientRect().height) === 24;
-  }));
-  ok("v3.2 two pills, different colours", await evaluate(() => {
-    const s = getComputedStyle(document.getElementById("status")).backgroundColor;
-    const r = getComputedStyle(document.getElementById("rec-pill")).backgroundColor;
-    return s !== r && s.includes("20, 83, 45") && r.includes("74, 20, 20");
-  }));
-  ok("v3.5 exactly one Stop and one Finish in the visible row", await evaluate(() => {
-    const words = [];
-    for (const e of document.querySelectorAll(".status-row button")) {
-      if (e.hidden || e.closest("[hidden]")) continue;
-      const s = `${e.textContent} ${e.getAttribute("aria-label") ?? ""} ${e.title ?? ""}`;
-      if (/\bstop\b/i.test(s)) words.push("stop");
-      if (/\bfinish\b/i.test(s)) words.push("finish");
-    }
-    return words.filter((w) => w === "stop").length === 1
-      && words.filter((w) => w === "finish").length === 1;
-  }));
-  ok("v3.3 status pill drops the Running prefix",
-    /^\d+:\d\d( · slow)?$/.test(await text("#status-text")), await text("#status-text"));
-  ok("v3.3 Stop is still there and still says Stop",
-    (await $eval("#btn-stop", (e) => e.textContent.trim())) === "Stop");
-  ok("v3.5 start was announced", (await text("#live-region")) === "Recording started");
-  const during = await geom();
-  ok("v3.4 no layout shift while recording",
-    during.row === 32 && before.row === 32
-    && during.box[0] === before.box[0] && during.box[1] === before.box[1]
-    && during.keypad === before.keypad,
-    JSON.stringify({ before, during }));
-  ok("v3.4 screenshot stays enabled", await $eval("#btn-shot", (e) => !e.disabled));
-
-  // verify: both pills plus the two icon buttons on one row at 320px
-  await setViewportSize({ width: 320, height: 568 });
-  await page.waitForTimeout(400);
-  ok("v3.3 everything fits one row at 320px", await evaluate(() => {
-    const row = document.querySelector(".status-row").getBoundingClientRect();
-    const kids = [...document.querySelector(".status-row").children].filter((e) => !e.hidden);
-    return Math.round(row.height) === 32
-      && kids.every((e) => {
-        const r = e.getBoundingClientRect();
-        return r.top >= row.top - 0.5 && r.bottom <= row.bottom + 0.5
-          && r.left >= row.left - 0.5 && r.right <= row.right + 0.5;
-      })
-      // the uptime is still legible: not ellipsised away
-      && document.getElementById("status-text").scrollWidth
-         <= document.getElementById("status-text").clientWidth + 1;
-  }), await evaluate(() => {
-    const t = document.getElementById("status-text");
-    return `text ${Math.round(t.getBoundingClientRect().width)}px "${t.textContent}"`;
-  }));
-  await setViewportSize({ width: 390, height: 844 });
+  await page.click(sel("launch-another"));
   await page.waitForTimeout(300);
+  ok("4.13 Launch another phone is back at Phone emulator", (await st(page)).phase === "idle"
+    && await page.locator(sel("start")).isVisible());
 
-  await page.click("#btn-rec-finish");
-  await page.waitForTimeout(1200);
-  ok("v3.2 the row is back, the sheet offers a new capture", await evaluate(() => {
-    const row = [...document.querySelector(".status-row").children]
-      .filter((e) => !e.hidden).map((e) => e.id);
-    // the speaker and fullscreen are back too: they stand down only while
-    // a capture runs (the mic stays where the run has the input)
-    return row.join().replace(",btn-mic", "") === "status,btn-shot,btn-sound,btn-fullscreen,btn-settings"
-      && document.getElementById("btn-record-sheet").textContent.trim() === "Record video";
-  }), await evaluate(() => [...document.querySelector(".status-row").children].filter((e) => !e.hidden).map((e) => e.id).join()));
-  ok("v3.5 save was announced", (await text("#live-region")) === "Recording saved");
-  ok("v3.3 the Running prefix comes back",
-    /^Running · \d+:\d\d( · slow)?$/.test(await text("#status-text")), await text("#status-text"));
-  await setViewportSize({ width: 1770, height: 1000 });
-  await page.waitForTimeout(300);
-
-  await page.click("#btn-stop");
-  await page.waitForFunction(() => window.__ui.state === "idle", null, { timeout: 60000 });
-  ok("1.7 controls come back with their values", await evaluate(() =>
-    !document.getElementById("firmware-panel").disabled
-    && document.getElementById("ff-lock-note").hidden
-    && !!document.getElementById("ff-bin-name").textContent));
-  ok("2.2 Start is back", await has("#btn-start"));
-  // the image the run left behind is still readable, so the exports stay
-  ok("exports stay available after Stop", await evaluate(() =>
-    !document.getElementById("btn-save-flash").disabled
-    && document.getElementById("export-caption").hidden));
-  ok("the stopped run's flash is still readable", await evaluate(() =>
-    !!window.__qemu?.FS?.analyzePath("/data/fullflash.bin")?.exists));
-  ok("EFA export stays hidden for the siemens run", await $eval("#btn-save-efa", (e) => e.hidden));
-  ok("gprs: hidden again after Stop", await evaluate(() =>
-    document.getElementById("gprs").hidden && window.__ui.gprs.state === "off"));
-  // the boot regression: the badge went to "connected" during boot with no
-  // GPRS frame from the phone (doc/gsm-network.md, "The badge")
-  ok("gprs: the run reached no link state without the phone's GPRS traffic", await evaluate(() => {
-    clearInterval(window.__badgeTimer);
-    return window.__badges.length > 1 && window.__badges.every(({ badge, phoneFrames }) =>
-      ["off", "nonet", "registered", "attached", "idle"].includes(badge) || phoneFrames > 0);
-  }), await evaluate(() => JSON.stringify(window.__badges)));
-
-  // the same image with the GSM network unticked: no indicator, the dot back
-  await evaluate(() => {
-    document.getElementById("advanced").open = true;
-    document.getElementById("gsm").checked = false;
+  // the same image with the GSM network off: the status bar says so. It runs
+  // with a memory card folder (an OPFS one, as tools/cardfoldercheck.mjs
+  // does), whose sync writes [card] lines into the serial log: the S75
+  // prints nothing there itself, so this is the run with lines to count.
+  await ev(page, async () => {
+    const root = await navigator.storage.getDirectory();
+    await root.removeEntry("uiacc-card", { recursive: true }).catch(() => {});
+    const dir = await root.getDirectoryHandle("uiacc-card", { create: true });
+    const w = await (await dir.getFileHandle("hello.txt", { create: true })).createWritable();
+    await w.write("on the card");
+    await w.close();
+    window.showDirectoryPicker = async () => dir;
   });
-  await page.click("#btn-start");
+  const picked = await ev(page, () => window.__s75.B.pickCardFolder());
+  await setSettings(page, { gsm: false });
+  await pressStart(page);
   await page.waitForFunction(() => window.__ui.state === "running", null, { timeout: 180000 });
-  ok("gprs: a run without the GSM network shows no indicator", await evaluate(() =>
-    document.getElementById("gprs").hidden && window.__ui.gprs.state === "off" && !window.__gprsNet
-    && getComputedStyle(document.querySelector(".status-dot")).display !== "none"));
-  // the dot keeps the badge's place, so the uptime starts where it does
-  // with the badge, in both layouts
-  for (const size of [{ width: 1770, height: 1000 }, { width: 390, height: 844 }]) {
-    await setViewportSize(size);
-    await page.waitForTimeout(300);
-    const name = `${size.width}x${size.height}`;
-    const x = await evaluate(() => Math.round(document.getElementById("status-text").getBoundingClientRect().left * 10) / 10);
-    ok(`gprs: ${name}: without the badge the uptime starts where it does with it`, x === uptimeAt[name].x,
-      `${x} vs ${uptimeAt[name].x}`);
-  }
-  await setViewportSize({ width: 1770, height: 1000 });
-  await page.waitForTimeout(300);
-  await page.click("#btn-stop");
-  await page.waitForFunction(() => window.__ui.state === "idle", null, { timeout: 60000 });
-  await evaluate(() => { document.getElementById("gsm").checked = true; });
+  await page.waitForTimeout(800);
+  ok("4.8 a run without the GSM network: Network off", await ev(page, () =>
+    !!document.querySelector('.stbar [aria-label="Network: off"]') && window.__ui.gprs.state === "off"));
+  await pressStop(page);
+  await page.waitForFunction(() => window.__ui.state === "idle", null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__s75.phase() === "stopped", null, { timeout: 10000 }).catch(() => {});
+  await page.waitForTimeout(800);
+  const serial = await ev(page, () => ({
+    row: document.querySelector('[data-test="serial-log"] .rv')?.textContent ?? null,
+    lines: window.__s75.B.s.serialLines,
+    card: window.__s75.B.serialAll().split("\n").filter((l) => /^\[card\]/.test(l)).length,
+  }));
+  ok("4.13 Phone stopped: the serial log row counts the run's lines (its [card] lines here)",
+    picked === "ok" && /^[1-9]\d* lines?$/.test(serial.row ?? "") && parseInt(serial.row) === serial.lines && serial.card > 0,
+    JSON.stringify({ picked, ...serial }));
+  await page.context().close();
 }
 
-console.log(`\n${count - fails}/${count} checks passed`);
+/* ---------------- an LG board fits too (its keypad differs) ---------------- */
+if (!process.env.SKIP_BOOT) {
+  let files = null;
+  try { files = flashFiles("ke800"); await stat(files[0]); } catch { files = null; }
+  if (!files) ok("6 KE800: the body fits (needs fullflashes/KE800-v11b.bin)", false, "no KE800 fullflash");
+  else {
+    const page = await open(DESK);
+    await bootOwnFlash(page, files);
+    const up = await page.waitForFunction(() => window.__s75.phase() === "running", null, { timeout: 180000 }).then(() => true, () => false);
+    if (!up) ok("6 KE800: the body fits", false, "it didn't reach Running");
+    else { await page.waitForTimeout(1500); await fitChecks(page, "KE800"); }
+    await page.context().close();
+  }
+}
+
 await browser.close();
+console.log(`\n${count - fails}/${count} checks passed`);
 process.exit(fails ? 1 : 0);

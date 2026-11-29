@@ -3,6 +3,7 @@
 //     node conlog.mjs <secs>
 import { chromium } from "playwright-core";
 import { files } from "./testflash.mjs";
+import { bootOwnFlash } from "./lib/page.mjs";
 const port = process.env.PORT || "8080";
 const secs = Number(process.argv[2] || 50);
 const match = process.env.MATCH || "";
@@ -15,9 +16,7 @@ p.on("console", m => {
     console.log(((Date.now() - t0) / 1000).toFixed(1) + "s " + t);
 });
 await p.goto(`http://127.0.0.1:${port}/?dist=${process.env.DIST || "dist"}${process.env.EXTRA_Q ? "&" + process.env.EXTRA_Q : ""}`, { waitUntil: "domcontentloaded" });
-await p.click("#ff-mode-own");
-await p.setInputFiles("#fullflash", files);
-await p.click("#btn-start");
+await bootOwnFlash(p, files);
 await p.addScriptTag({ content: `
     setInterval(() => {
       const m = window.__qemu; if (!m) return;

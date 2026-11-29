@@ -5,14 +5,14 @@
 //       [--boot 90] [--wait 120] [--port P (default $PORT, else 8080)]
 //
 // After --boot seconds a file is added to the folder, as an editor would, and
-// "Sync card" is pressed: the card must hold the new file and the phone must
+// "Refresh contents" is pressed: the card must hold the new file and the phone must
 // read it again (state "in") within --wait seconds.
 // PASS = that, no firmware exit, no abort and no page error.
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 import { parseArgs } from "./lib/argv.mjs";
 import { FULLFLASHES, flashFiles, withSidecar } from "./lib/boards.mjs";
-import { bootOwnFlash, pageCall } from "./lib/page.mjs";
+import { bootOwnFlash, clickControl, pageCall } from "./lib/page.mjs";
 
 const { opt } = parseArgs(process.argv.slice(2), {
   values: ["dist", "flash", "boot", "wait", "port"],
@@ -53,7 +53,10 @@ await call(async () => {
   window.showDirectoryPicker = async () => dir;
   window.__cardFolder = dir;
 }, null, "folder");
-await call(() => document.getElementById("card-folder").click(), null, "pick folder");
+// Memory card > Folder: the picker the UI calls, answered by the stub above
+await page.waitForFunction(() => window.__s75?.B, null, { timeout: 30000 });
+const picked = await call(() => window.__s75.B.pickCardFolder(), null, "pick folder");
+if (picked !== "ok") errors.push(`the folder was not taken (${picked})`);
 await bootOwnFlash(page, flash);
 
 const live = () => call(() => ({
@@ -75,7 +78,11 @@ const cardFiles = () => call(async () => {
   const { readImage } = await import("/sdcard.js");
   return readImage(window.__qemu.FS.readFile("/data/card.img")).map((e) => e.path);
 }, null, "card files");
-const cardText = () => call(() => document.getElementById("card-state").textContent, null, "card state");
+// as the controls' Memory card status line words it
+const cardText = () => call(() => {
+  const B = window.__s75.B, st = B.s.cardState;
+  return st < 0 ? "Card: reading…" : "Card: " + B.cardStates[st];
+}, null, "card state");
 
 if (!errors.length) {
   console.log("card at boot:", (await cardFiles()).join(", "));
@@ -85,7 +92,7 @@ if (!errors.length) {
     await w.close();
   }, null, "add file");
 
-  await call(() => document.getElementById("btn-sync-card").click(), null, "Sync card");
+  await clickControl(page, "refresh-card", { timeout: 10000 });
   const t = Date.now();
   let files = [], st = "";
   do {

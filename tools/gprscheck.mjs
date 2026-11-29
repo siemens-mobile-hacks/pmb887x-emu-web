@@ -47,6 +47,7 @@ import { startGateway } from "./gprs-gateway.mjs";
 import { startHostPage } from "./gprs-host.mjs";
 import { ppmFileToPng } from "./ppm2png.mjs";
 import { NATIVE_JIT_BIN } from "./lib/build-dirs.mjs";
+import { bootOwnFlash } from "./lib/page.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const argv = process.argv.slice(2);
@@ -293,12 +294,10 @@ async function webBackend() {
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
   page.on("crash", () => errors.push("page crashed"));
   await page.goto(`http://127.0.0.1:${PORT}/?dist=${DIST}`, { waitUntil: "domcontentloaded" });
-  if (!(await page.evaluate(() => document.querySelector("#gsm")?.checked)))
-    throw new Error("the page's GSM option is not ticked");
-  await page.selectOption("#startup", "ONLINE");
-  await page.click("#ff-mode-own");
-  await page.setInputFiles("#fullflash", FLASH);
-  await page.click("#btn-start");
+  await page.waitForFunction(() => window.__s75?.S, null, { timeout: 30000 });
+  if (!(await page.evaluate(() => window.__s75.S.set.gsm)))
+    throw new Error("the page's GSM option is not on");
+  await bootOwnFlash(page, FLASH, { startup: "ONLINE" });
   await page.waitForFunction(() => window.__qemu?._wasm_fb_updates, null, { timeout: 120000 });
   if (!(await page.evaluate(() => !!window.__gprsNet)))
     throw new Error("the page started no network (a dist without _wasm_net_attach?)");
@@ -314,7 +313,7 @@ async function webBackend() {
       window.__qemu._wasm_send_key(code, 0);
     }, [KEYCODE[name], hold]),
     lcd: () => page.evaluate(() => {
-      const c = document.querySelector("#lcd");
+      const c = document.querySelector('[data-test="lcd"]');
       const d = c.getContext("2d").getImageData(0, 0, c.width, c.height);
       return { width: d.width, height: d.height, data: Array.from(d.data) };
     }),
@@ -327,7 +326,7 @@ async function webBackend() {
     // the relay's frame counts and the gateway's log, for a failed run
     report: async () => ({
       frames: await page.evaluate(() => window.__gprsNet?.frames),
-      caption: await page.evaluate(() => document.querySelector("#gsm-caption")?.textContent),
+      gsm: await page.evaluate(() => JSON.stringify({ gsm: window.__ui.gsm, gprs: window.__ui.gprs, relay: window.__ui.relay })),
       gateway: fs.readFileSync(gwLog, "utf8").trim().split("\n").slice(-4),
     }),
     errors,

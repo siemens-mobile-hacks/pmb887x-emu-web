@@ -1,0 +1,1079 @@
+// Running (README 3, 4.7-4.12, 5, 6): the status bar or the desktop top bar
+// and panels, the phone body, the controls and their screens, and the
+// popups a run can open (Stop the phone?, Phone not responding, Stopping).
+
+import { h, raw } from "./vdom.js";
+import { U, store, saveSettings, fontSafe, nickFilter } from "./ctx.js";
+import { screen, row, lab, txt, infoBox, greenBtn, iconBtn, icon, fw, crop, cropSrc, field, sized } from "./widgets.js";
+import { fmtRun, spokenRun, fmtData, fmtSize } from "./format.js";
+import * as P from "./prestart.js";
+import { copyDiagBtn } from "./help.js";
+import { KBD_KEYBOARDS } from "../keyboards.js";
+import { gprsView } from "../gsm-badge.js";
+
+const STALL_POPUP_AFTER = 15000;
+const STOPPING_AFTER = 5000;
+
+/* ---------------- zoom (README 6, Zoom) ---------------- */
+
+export function loadZoom() {
+  const v = Number(store.get("s75-zoom"));
+  return v >= 50 ? v : null;
+}
+function saveZoom(z) {
+  U.S.zoom = z;
+  store.set("s75-zoom", z == null ? "" : String(z));
+  U.invalidate();
+}
+
+// the LCD's size in its own pixels: the running panel, else the board's
+function lcdSize() {
+  const { s, B } = U;
+  const c = B.canvas;
+  if (s.running && c.width > 0 && U.S.run?.firstFrame) return { w: c.width, h: c.height };
+  const p = B.panel(s.ranDevice ?? s.currentDevice);
+  return p ? { w: p.w, h: p.h } : { w: 132, h: 176 };
+}
+
+const sides = () => ({ l: U.B.auxLeft.childElementCount > 0, r: U.B.auxRight.childElementCount > 0 });
+
+// Everything the body is drawn from: the key height, the space the LCD may
+// take, Max's scale, the custom steps that fit and the scale in use.
+U.bodyGeom = () => bodyGeom();   // for the tools' fit checks
+
+// The widest word a side key prints in its narrow column (its .key-short,
+// when that is text, not a picture), at the column's smallest font size
+// (style.css: 0.7rem, the page's system font); 0 when there is none.
+const wordWidths = new Map();
+let measureCtx = null;
+function sideWordWidth() {
+  let w = 0;
+  for (const el of [...U.B.auxLeft.querySelectorAll(".key-short"), ...U.B.auxRight.querySelectorAll(".key-short")]) {
+    if (el.querySelector("svg, img")) continue;
+    const t = el.textContent.trim();
+    if ([...t].length < 2) continue;
+    if (!wordWidths.has(t)) {
+      measureCtx ??= document.createElement("canvas").getContext("2d");
+      measureCtx.font = `400 ${0.7 * parseFloat(getComputedStyle(document.documentElement).fontSize)}px system-ui, "Segoe UI", Roboto, sans-serif`;
+      wordWidths.set(t, measureCtx.measureText(t).width);
+    }
+    w = Math.max(w, wordWidths.get(t));
+  }
+  return w;
+}
+export function bodyGeom() {
+  const desk = U.layout === "desktop";
+  const dpr = devicePixelRatio || 1;
+  const lcd = lcdSize();
+  const W = innerWidth, H = innerHeight;
+  const g = { desk, dpr, lcd };
+  if (desk) {
+    g.kh = Math.max(30, Math.min(42, (H - 120) * 0.05));
+    g.tabW = 34;
+    g.side = 40;
+    g.bezel = 6;
+    g.padTop = 14; g.padBottom = 22; g.padX = 8; g.gap = 10;
+    g.shrinkX = g.padX; g.shrinkBottom = g.padBottom;
+    g.availW = W - 2 * (14 + 396) - 2 * 6 - 2 * g.padX - 2 * g.side - 2 * g.bezel;
+    // the keypad is under the screen: the whole body, its bottom included,
+    // fits below the top bar (README 6)
+    g.availH = H - 58 - 14 - g.padTop - g.padBottom - g.gap - (7 * g.kh + 36) - 2 * g.bezel;
+  } else if (U.land) {
+    g.kh = Math.max(26, Math.min(56, (H - 46 - 24 - 36) / 7));
+    g.tabW = 14;
+    g.side = 14;
+    g.bezel = 6;
+    g.padTop = 12; g.padBottom = 8; g.padX = 6; g.gap = 12;
+    g.shrinkX = g.padX; g.shrinkBottom = g.padBottom;   // as at Max, in landscape
+    const padW = g.kh * 7.2;
+    g.availW = W - 2 * g.padX - padW - g.gap - 2 * (g.side + 6) - 2 * g.bezel;
+    g.availH = H - 46 - g.padTop - g.padBottom - 2 * g.bezel;
+  } else {
+    const bw = Math.min(W, 480);
+    g.kh = Math.max(30, Math.min(72, 0.0508 * (H - 12), 0.131 * bw));
+    g.tabW = 12;
+    g.side = 12;
+    g.bezel = 6;
+    g.padTop = 13; g.padBottom = 8; g.padX = 6; g.gap = 8;
+    g.shrinkX = 8; g.shrinkBottom = 14;
+    g.availW = bw - 2 * g.padX - 2 * (g.side + 6) - 2 * g.bezel;
+    g.availH = H - 46 - g.padTop - g.padBottom - g.gap - (7 * g.kh + 36) - 2 * g.bezel;
+  }
+  // a side key that prints a word ("MP3" on the KE970) widens its columns
+  // to the word, as the old page's .tabs-wide did; the LCD pays for it
+  if (!desk) {
+    const w = sideWordWidth();
+    if (w) {
+      const col = Math.ceil(w) + 6;
+      if (col > g.side) {
+        g.availW -= 2 * (col - g.side);
+        g.side = g.tabW = col;
+      }
+    }
+  }
+  g.padH = 7 * g.kh + 36;
+  g.padW = U.land ? g.kh * 7.2 : g.kh * 7.6;
+  g.maxScale = Math.max(0.05, Math.min(g.availW / lcd.w, g.availH / lcd.h));
+  g.maxPct = Math.floor(g.maxScale * dpr * 100);
+  // a custom zoom's body is framed on all sides (.pbody.shrink: wider
+  // paddings on the phone layouts), so its steps stop that much sooner. The
+  // paddings reach the CSS from here (--pb-*), so the two can't drift.
+  const customMax = Math.min((g.availW - 2 * (g.shrinkX - g.padX)) / lcd.w,
+    (g.availH - (g.shrinkBottom - g.padBottom)) / lcd.h);
+  g.steps = [];
+  for (let z = 50; z / 100 / dpr <= customMax + 1e-9; z += 25) g.steps.push(z);
+  const want = U.S.zoom;
+  g.custom = want != null && g.steps.length > 0;
+  g.fits = g.custom && g.steps.includes(want);
+  g.scale = g.fits ? want / 100 / dpr : g.maxScale;
+  g.lw = Math.round(lcd.w * g.scale * 100) / 100;
+  g.lh = Math.round(lcd.h * g.scale * 100) / 100;
+  return g;
+}
+
+// the default custom step: 200% x devicePixelRatio, else the largest that fits
+function defaultCustom(g) {
+  const want = Math.floor((200 * g.dpr) / 25) * 25;
+  return g.steps.includes(want) ? want : g.steps.at(-1) ?? 100;
+}
+
+/* ---------------- the phone body ---------------- */
+
+export function phoneBody({ fullscreen = false } = {}) {
+  const { B } = U;
+  const g = bodyGeom();
+  if (fullscreen) {
+    // the whole window; in landscape the keypad is beside the screen, as on
+    // the landscape body, elsewhere under it
+    const fs = { ...g };
+    const W = innerWidth, H = innerHeight;
+    if (U.land) {
+      fs.availW = W - 2 * g.padX - g.padW - g.gap - 2 * (g.side + 6) - 2 * g.bezel;
+      fs.availH = H - g.padTop - g.padBottom - 2 * g.bezel;
+    } else {
+      fs.availW = W - 2 * g.padX - 2 * (g.side + 6) - 2 * g.bezel;
+      fs.availH = H - g.padTop - g.padBottom - g.gap - g.padH - 2 * g.bezel;
+    }
+    const max = Math.min(fs.availW / g.lcd.w, fs.availH / g.lcd.h);
+    const scale = g.custom && g.fits && g.scale <= max ? g.scale : max;
+    g.lw = g.lcd.w * scale;
+    g.lh = g.lcd.h * scale;
+  }
+  U.phoneDrawn = true;
+  const model = B.boardLabel(U.s.ranDevice ?? U.s.currentDevice ?? "").replace(/^\S+\s+/, "");
+  const lcdLabel = `${model || "Phone"} screen`;
+  if (B.canvas.getAttribute("aria-label") !== lcdLabel) {
+    B.canvas.setAttribute("role", "img");
+    B.canvas.setAttribute("aria-label", lcdLabel);
+  }
+  const sd = sides();
+  const style = {
+    "--key-h": g.kh + "px", "--pad-h": g.padH + "px", "--pad-w": g.padW + "px", "--kgap": "6px",
+    "--tab-w": g.tabW + "px", "--box-h": g.lh + "px", "--box-w": g.lw + "px", "--side": g.side + "px",
+    "--lw": g.lw + "px", "--lh": g.lh + "px", "--bezel": g.bezel + "px",
+    "--pb-t": g.padTop + "px", "--pb-x": g.padX + "px", "--pb-b": g.padBottom + "px",
+    "--pb-sx": g.shrinkX + "px", "--pb-sb": g.shrinkBottom + "px",
+  };
+  const shrink = g.custom && g.fits;
+  return h("div", { class: ["pbody", shrink ? "shrink" : "", fullscreen ? "fsbody" : "", sd.l ? "" : "noleft", sd.r ? "" : "noright"],
+    key: "pbody", style, role: "group", "aria-label": "Phone" },
+  h("i", { class: "slot", "aria-hidden": "true" }),
+  h("div", { class: "srow" },
+    raw(B.auxLeft),
+    h("div", { class: "lcdbox" }, raw(B.lcdWrap)),
+    raw(B.auxRight)),
+  raw(B.keypad));
+}
+
+/* ---------------- network state (README 6, Network box values) ---------------- */
+
+function host() { return location.host; }
+
+function retryIn(at) {
+  return Math.max(0, Math.ceil((at - Date.now()) / 1000));
+}
+
+// the run's settings: those it started with
+const runSet = () => U.S.run?.set ?? U.S.set;
+
+export function netState() {
+  const { s, S } = U;
+  const set = runSet();
+  const run = S.run;
+  const g = s.gprs;
+  const relay = s.relay;
+  const st = { relay: null, number: null };
+  if (!set.gsm) return { ...st, kind: "off", sig: { fw: "0345" }, text: "off", label: "Network: off", gprs: { fw: "0095", text: "off", label: "GPRS off" }, number: "–", hideGprsIcon: true };
+  if (set.sim === "none") return { ...st, kind: "nosim", sig: { fw: "0568" }, text: "no SIM", label: "Network: no SIM", gprs: gprsView(null), number: "–" };
+  const registered = !!(g && (g.registered || g.gprsAttached));
+  const relayOn = !!relay && relay.state !== "off";
+  const parts = [];
+  let kind, sig, label;
+  // the mode the run got: Online where its board lacks the remembered one
+  const startup = P.startupFor(set, s.ranDevice ?? s.currentDevice);
+  if (startup !== "ONLINE" && !registered) {
+    const mode = startup === "OFFLINE" ? "Offline mode" : "Test mode";
+    kind = "mode"; sig = { fw: "0589" }; label = `Network: ${mode.toLowerCase()}`;
+    parts.push({ text: mode });
+  } else if (registered) {
+    kind = "registered"; sig = { crop: "sb_signal_full" }; label = "Network: registered, full signal";
+  } else if (run?.everRegistered) {
+    kind = "nonet"; sig = { fw: "0589" }; label = "Network: no network";
+    parts.push({ pic: { fw: "0589" }, text: "no network" });
+  } else {
+    kind = "searching"; sig = { fw: "0629" }; label = "Network: searching";
+    parts.push({ pic: { fw: "0629" }, text: "searching…" });
+  }
+  if (registered) {
+    const reg = { crop: "sb_signal_full", alt: "Registered:" };
+    if (relayOn && relay.state === "online") parts.push({ pic: reg, text: host() });
+    else parts.push({ pic: reg, text: "local" });
+  }
+  if (relayOn && relay.state === "connecting") {
+    parts.push({ pic: { fw: "1728", alt: "Connecting to:" }, text: host() + "…" });
+  } else if (relayOn && relay.state === "offline") {
+    const n = retryIn(relay.retryAt);
+    parts.push({ pic: { fw: "0451", alt: "Not reachable:" }, text: host(), retry: n > 0 ? `retry in ${n} s` : null });
+    if (registered) label = "Network: registered, relay not reachable";
+  }
+  // the number: the relay's, kept while it is down
+  let number;
+  if (!relayOn) number = "–";
+  else number = relay.number || run?.lastNumber || "waiting…";
+  return { kind, sig, label, parts, registered, relayOn, relayState: relay?.state, number,
+    numberDim: relayOn && relay.state !== "online" && number !== "waiting…" && number !== "–",
+    gprs: gprsState() };
+}
+
+const gprsState = () => gprsView(U.s.gprs, { retryIn: U.s.gprsRetryIn, lit: U.s.gprsLit, host: host() });
+
+function pic(p, cls) {
+  if (!p) return null;
+  if (p.fw) return fw(p.fw, { alt: p.alt ?? "", cls });
+  return crop(p.crop, { alt: p.alt ?? "", cls });
+}
+
+// A value of parts, "local, [0451] host, retry in 6 s" (README 6): it wraps
+// only between parts, each picture stays with its text, a host name never
+// breaks, and ", retry in N s" takes a line of its own when it doesn't fit
+function netValue(parts) {
+  const out = [];
+  parts.forEach((p, i) => {
+    const comma = i < parts.length - 1 ? "," : "";
+    if (i) out.push(" ");
+    out.push(h("span", { class: "nobr" }, p.pic ? pic(p.pic, "ki") : null,
+      h("span", { class: "nw" }, p.text + (p.retry ? "," : comma))));
+    if (p.retry) out.push(" ", h("span", { class: "nw nobr" }, p.retry + comma));
+  });
+  return out;
+}
+
+// what the run remembers of the network (net events): whether the phone
+// ever registered (no network vs searching), and the relay's last number
+export function onNet() {
+  const run = U.S.run;
+  if (!run) return;
+  const { gprs: g, relay } = U.B.s;
+  if (g && (g.registered || g.gprsAttached)) run.everRegistered = true;
+  if (relay?.number) run.lastNumber = relay.number;
+}
+
+export function networkBox() {
+  const n = netState();
+  const { s } = U;
+  const rows = [];
+  if (n.kind === "off") {
+    rows.push(["Network", [pic({ fw: "0345" }, "ki"), h("span", { class: "nw" }, "off")]]);
+    rows.push(["GPRS", [pic({ fw: "0095" }, "ki"), h("span", { class: "nw" }, "off")]]);
+  } else if (n.kind === "nosim") {
+    rows.push(["Network", [pic({ fw: "0568" }, "ki"), h("span", { class: "nw" }, "no SIM")]]);
+    rows.push(["GPRS", gprsValue(n.gprs)]);
+  } else {
+    rows.push(["Network", netValue(n.parts)]);
+    rows.push(["GPRS", gprsValue(n.gprs)]);
+    const g = s.gprs;
+    if (g && (n.gprs.data || g.gprsAttached)) {
+      rows.push(["Data", h("span", { class: "nobr" },
+        h("span", { role: "img", "aria-label": "sent" }, icon("px9-data-up")), " " + fmtData(g.bytes?.out ?? 0) + " ",
+        h("span", { role: "img", "aria-label": "received" }, icon("px9-data-down")), " " + fmtData(g.bytes?.in ?? 0))]);
+    }
+  }
+  // full strength here with the relay down (028); only the status bars dim it
+  rows.push(["Phone number", n.number]);
+  return infoBox(rows);
+}
+
+function gprsValue(gp) {
+  return [h("span", { class: "nobr" },
+    gp.fw ? fw(gp.fw, { alt: gp.alt ?? "", cls: "ki" }) : crop(gp.crop, { alt: gp.alt ?? "", cls: ["ki", gp.dim ? "dim" : ""] }),
+    h("span", { class: "nw" }, gp.text + (gp.retry ? "," : ""))),
+  gp.retry ? [" ", h("span", { class: "nw nobr" }, gp.retry)] : null];
+}
+
+/* ---------------- run time and titles ---------------- */
+
+export function tickRun() {
+  const { S, B } = U;
+  const run = S.run;
+  if (!run?.firstFrame || run.v0 == null) return;
+  const v = B.vclock();
+  if (v != null) run.secs = Math.max(0, Math.floor((v - run.v0) / 1e9));
+  watchStall();
+  watchStopping();
+  closeCardFailed();
+}
+
+export const runTime = () => fmtRun(U.S.run?.secs ?? 0);
+
+// "Running 3:12", or "Booting" before the first frame
+export function runTitle() {
+  const run = U.S.run;
+  if (!run?.firstFrame) return "Booting";
+  return `Running ${runTime()}${U.s?.slow ? " · slow" : ""}`;
+}
+const runLabel = () => U.S.run?.firstFrame ? `Running, ${spokenRun(U.S.run.secs ?? 0)}` : "Booting";
+
+/* ---------------- Stop, Stopping, Phone not responding ---------------- */
+
+export function askStop() {
+  const { S, s } = U;
+  if (!S.run) return;
+  if (!S.run.firstFrame) { U.stopPressed(); return; }
+  if (S.run.stopAt) return;
+  U.popup({
+    id: "ask-stop", kind: "q", title: runTitle, titleLabel: runLabel, run: true,
+    text: "Stop the phone?", small: "You can still download the flash after it stops.",
+    buttons: "stop-cancel", onStop: () => doStop(),
+  });
+}
+
+function doStop() {
+  const { S, s, B } = U;
+  if (!S.run) return;
+  S.run.userStop = true;
+  S.run.stopAt = performance.now();
+  if (s.stalled) { S.run.forceFrom = "stall"; B.forceStop(); return; }
+  B.stop();
+  U.invalidate();
+}
+
+function watchStopping() {
+  const { S } = U;
+  const run = S.run;
+  if (!run?.stopAt || !U.B.s.running) return;
+  const now = performance.now();
+  if (now - run.stopAt < STOPPING_AFTER || now < (run.stoppingWaitUntil ?? 0)) return;
+  if (S.popups.some((p) => p.id === "stopping")) return;
+  U.popup({
+    id: "stopping", kind: "bang", title: runTitle, titleLabel: runLabel, run: true,
+    text: "The phone is still stopping.",
+    small: () => `It has been trying to stop for ${Math.round((performance.now() - run.stopAt) / 1000)} s.`,
+    buttons: "force-wait",
+    onForce: () => { run.forceFrom = "stopping"; U.B.forceStop(); },
+    onWait: () => { run.stoppingWaitUntil = performance.now() + STOPPING_AFTER; },
+  });
+}
+
+function watchStall() {
+  const { S, s } = U;
+  const run = S.run;
+  const open = S.popups.find((p) => p.id === "stall");
+  if (!s.stalled || run?.stopAt) {
+    if (open) U.closePopup(open);
+    return;
+  }
+  if (open) return;
+  if (performance.now() < (run.stallWaitUntil ?? 0)) return;
+  // from the draw's snapshot, one read: no stall time is no count since page load
+  const since = () => {
+    const t = U.s.stallSince;
+    return t != null ? Math.round((performance.now() - t) / 1000) : 15;
+  };
+  U.popup({
+    id: "stall", kind: "bang", title: runTitle, titleLabel: runLabel, run: true,
+    text: "The phone isn't responding.",
+    small: () => {
+      const n = since();
+      run.stallSecs = n;
+      const why = U.s.fatalMsg ? " " + fontSafe(U.s.fatalMsg, true) : "";
+      return `It has done nothing for ${n} s.${why}`;
+    },
+    buttons: "force-wait",
+    onForce: () => { run.forceFrom = "stall"; run.stallSecs = since(); U.B.forceStop(); },
+    onWait: () => { run.stallWaitUntil = performance.now() + STALL_POPUP_AFTER; },
+  });
+}
+
+// the stall popup also guards Booting
+export function watchBooting() {
+  const run = U.S.run;
+  if (!run || run.firstFrame || !U.B.s.running) return;
+  watchStall();
+  watchStopping();
+}
+
+/* ---------------- recording, fullscreen ---------------- */
+
+function toggleRecord() {
+  const { S, B, s } = U;
+  // Stop recording on the recording bar (or the fullscreen view) goes with
+  // the bar: the focus moves to ⌄ in the restored status bar (or the view's ✕)
+  const a = document.activeElement;
+  if (s.recording && a?.closest?.(".recbar")) S.focusAfter = '[data-test="open-controls"]';
+  else if (s.recording && a?.closest?.(".fsx")) S.focusAfter = 'button[aria-label="Leave fullscreen"]';
+  S.recAt = s.recording ? null : performance.now();
+  B.record();
+}
+const recTime = () => fmtRun(Math.floor((performance.now() - (U.S.recAt ?? performance.now())) / 1000));
+
+const fsApi = () => !!document.documentElement.requestFullscreen;
+function enterFullscreen() {
+  U.S.fullscreen = true;
+  // the view replaces the screen it was opened from, Fullscreen button and
+  // all: its way back is found again (focusRef)
+  U.S.fsReturn = U.focusRef();
+  document.documentElement.requestFullscreen?.().catch(() => {});
+  U.invalidate();
+}
+export function leaveFullscreen() {
+  U.S.fullscreen = false;
+  U.S.focusAfter = U.S.fsReturn;
+  U.S.fsReturn = null;
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  U.invalidate();
+}
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement && U.S?.fullscreen) { U.S.fullscreen = false; U.invalidate(); }
+});
+
+/* ---------------- sections shared by the controls and the panels ---------------- */
+
+function stopBtn() {
+  const run = U.S.run;
+  const stopping = !!run?.stopAt;
+  return greenBtn({ text: stopping ? "Stopping…" : "Stop phone", disabled: stopping, test: "stop",
+    iconEl: stopping ? null : h("i", { class: "stq" }), onClick: askStop });
+}
+
+function iconRow() {
+  const { s } = U;
+  return h("div", { class: "icr" },
+    iconBtn({ name: "px12-cam", label: "Screenshot", test: "screenshot", onClick: () => U.B.screenshot() }),
+    s.recSupported ? (s.recording
+      ? iconBtn({ label: "Stop recording", cls: "rec", test: "record", onClick: toggleRecord,
+        children: [h("i", { class: "stq" }), h("span", null, recTime())] })
+      : iconBtn({ name: "px12-rec", label: "Record video", test: "record", onClick: toggleRecord })) : null,
+    fsApi() ? iconBtn({ name: "px12-full", label: "Fullscreen", onClick: enterFullscreen }) : null);
+}
+
+function soundValue() {
+  const { s } = U;
+  if (s.soundOn && s.audioState === "suspended") return "Tap to start";
+  return s.soundOn ? "On" : "Off";
+}
+
+function audioSection() {
+  const { s, B, S } = U;
+  return [
+    lab("Audio:"),
+    row({ kind: "check", on: s.soundOn, label: "Sound", test: "sound", value: soundValue(),
+      onClick: () => { if (s.soundOn && s.audioState === "suspended") B.wakeAudio(); else B.setSound(!s.soundOn); } }),
+    s.micSupported ? row({ kind: "check", on: s.micOn || !!s.micPending, label: "Mic", test: "mic", value: s.micOn ? "On" : "Off",
+      onClick: async () => {
+        if (s.micOn) { B.micStop(); S.set.mic = false; saveSettings(S.set); }
+        else { S.set.mic = true; saveSettings(S.set); const err = await B.micStart(); if (err) U.micRefused(err); }
+        U.invalidate();
+      } }) : null,
+  ];
+}
+
+// the relay's Online now and Show my number (README 4.7, section 7):
+// shown only where the relay is offered and the phone can have a number
+function onlineSection() {
+  const { s, S } = U;
+  // the relay's presence frames (README 7) are not in the protocol yet:
+  // nothing of this is drawn or computed until a relay offers them
+  if (!s.relayAvail || !s.relay?.setPresence) return null;
+  if (!netState().relayOn) return null;
+  const set = S.set;
+  const relay = s.relay;
+  const list = relay?.online;
+  let box;
+  if (relay?.state === "connecting" && !list) box = h("p", { class: "nums note" }, `Connecting to ${host()}…`);
+  else if (relay?.state === "offline") box = h("p", { class: "nums note" }, "The relay is not reachable; retrying.");
+  else if (!list) box = null;
+  else if (!list.numbers.length) {
+    box = h("p", { class: "nums note" }, list.others ? "Nobody else shows their number." : "Nobody else is online. Open this page in another tab for a second phone to call.");
+  } else {
+    const entries = [...list.numbers].sort((a, b) => String(a.number).localeCompare(String(b.number), "en", { numeric: true }))
+      .map((e) => e.nick ? `${e.number} (${fontSafe(e.nick)})` : String(e.number));
+    box = onlineBox(entries);
+  }
+  return [
+    lab(list ? `Online now · ${list.numbers.length}:` : "Online now:"),
+    box,
+    row({ kind: "check", on: set.showNum, label: "Show my number",
+      onClick: () => { set.showNum = !set.showNum; saveSettings(set); U.pushSettings(); sendPresence(); U.invalidate(); } }),
+    lab("Nickname (optional):"),
+    field({ id: "s75-nick-run", value: set.nick, placeholder: "Shown with your number", aria: "Nickname (optional)",
+      disabled: !set.showNum,
+      filter: nickFilter,
+      onInput: (v) => { set.nick = v; saveSettings(set); },
+      onCommit: () => sendPresence() }),
+  ];
+}
+
+function sendPresence() {
+  const relay = U.B.s.relay;
+  relay?.setPresence?.({ show: U.S.set.showNum, nick: U.S.set.nick });
+}
+
+// at most two lines of whole entries, then ", …" and Show more
+function onlineBox(entries) {
+  const S = U.S;
+  const open = S.onlineOpen;
+  const id = "s75-online";
+  // each entry unbroken with its comma; the space after it, outside, is
+  // where a line may break (025)
+  const box = h("p", { class: "nums", id, ref: (el) => (open ? showAll(el, entries) : fitTwoLines(el, entries)) },
+    entries.flatMap((e, i) => [h("span", { class: "n" }, e + (i < entries.length - 1 ? "," : "")), i < entries.length - 1 ? " " : null]));
+  const more = S.onlineCut || open;
+  return [box, more ? h("div", { style: "display:flex;justify-content:center" },
+    h("button", { class: "gbs", type: "button", onClick: () => { S.onlineOpen = !open; U.invalidate(); } }, open ? "Show less" : "Show more")) : null];
+}
+
+// every entry back as drawn; one wider than the box may break inside after all
+function showAll(el, entries) {
+  const spans = [...el.querySelectorAll(".n")];
+  spans.forEach((sp, i) => { sp.hidden = false; sp.textContent = entries[i] + (i < entries.length - 1 ? "," : ""); });
+  const w = el.clientWidth;
+  for (const sp of spans) sp.classList.toggle("wide", sp.getBoundingClientRect().width > w);
+  return spans;
+}
+
+function fitTwoLines(el, entries) {
+  requestAnimationFrame(() => {
+    const spans = showAll(el, entries);
+    const line = parseFloat(getComputedStyle(el).lineHeight) || 32;
+    const top = el.getBoundingClientRect().top + parseFloat(getComputedStyle(el).paddingTop);
+    let cut = -1;
+    for (let i = 0; i < spans.length; i++) {
+      const r = spans[i].getBoundingClientRect();
+      if (r.bottom - top > 2 * line + 1) { cut = i; break; }
+    }
+    const was = !!U.S.onlineCut;
+    U.S.onlineCut = cut >= 0;
+    if (cut >= 0) {
+      for (let i = cut; i < spans.length; i++) spans[i].hidden = true;
+      let k = cut - 1;
+      spans[k].textContent = entries[k] + ", …";
+      while (k > 0 && spans[k].getBoundingClientRect().bottom - top > 2 * line + 1) {
+        spans[k].hidden = true;
+        k--;
+        spans[k].textContent = entries[k] + ", …";
+      }
+    }
+    if (was !== U.S.onlineCut) U.invalidate();
+  });
+}
+
+function cardName() {
+  const { s } = U;
+  return s.cardDir ?? s.cardImage?.name ?? "";
+}
+
+// a sync failed and nothing has made up for it yet: a read failure lasts
+// until a whole refresh succeeds, a save failure until a save does
+function cardFailed() {
+  return !!U.s.cardStep;
+}
+
+export function cardRetrySecs() {
+  const at = U.s.cardRetryAt;
+  return Math.max(0, Math.ceil((at - performance.now()) / 1000));
+}
+
+// "Card: reading… 9 s, waiting for the phone to check its card." (041, 057)
+function cardStatusText() {
+  const { s } = U;
+  if (s.cardState < 0) return "Card: reading…";
+  let t = "Card: " + U.B.cardStates[s.cardState];
+  if (s.cardState === 2 || s.cardState === 3) {
+    t += `… ${Math.round((performance.now() - U.B.cardStateSince()) / 1000)} s, waiting for the phone to check its card.`;
+  }
+  return t;
+}
+const cardStatusLine = () => U.s.cardBusy && U.s.cardState >= 0 ? txt(cardStatusText()) : null;
+
+function cardSection({ desk } = {}) {
+  const { s } = U;
+  if (!s.cardRun) return [lab("Memory card:"), infoBox([["Card", "None"]])];
+  const rows = [[s.cardDir ? "Folder" : "Image file", P.fname(s.cardDir ?? s.cardImage?.name ?? "")]];
+  // while a retry runs, the box shows the sync under way, as for any sync
+  // shown once the failure popup is closed (106/107 draw the panel idle);
+  // after the last full retry it has no countdown: the save-only retry
+  // goes on unshown (README 11)
+  const lastTry = s.cardStep === "read" && !s.cardManual;
+  if (cardFailed() && !s.cardBusy && !U.S.popups.some((p) => p.id === "card-failed")) {
+    rows.push(["Sync", s.cardRetryAt > 0 && !lastTry ? `failed, retry in ${cardRetrySecs()} s` : "failed", "warn"]);
+  }
+  return [
+    lab("Memory card:"),
+    infoBox(rows),
+    desk ? cardStatusLine() : null,
+    s.cardDir ? refreshBtn() : null,
+  ];
+}
+
+function refreshBtn() {
+  const { s } = U;
+  return greenBtn({ text: "Refresh contents", test: "refresh-card", iconEl: crop("sync", { cls: "bi" }),
+    disabled: !!s.cardBusy || U.S.cardSyncing, onClick: refreshCard });
+}
+
+async function refreshCard() {
+  const { S, B } = U;
+  S.cardSyncing = true;
+  const name = cardName();
+  const pop = {
+    id: "card-sync", kind: "i", pic: "1203", title: "Memory card", run: true, buttons: "back", cls: "csync",
+    // 041/106: the folder and the sync picture on green, the state below
+    body: () => [
+      h("div", { class: "csp" }, h("p", null, P.fname(name)), h("img", { src: cropSrc("xch"), width: 240, height: 102, alt: "" })),
+      h("div", { class: "csl" }, h("p", null, "Syncing card"), h("p", { class: "txt" }, cardStatusText())),
+    ],
+  };
+  U.popup(pop);
+  const run = S.run;
+  const err = await B.syncCard();
+  S.cardSyncing = false;
+  if (S.popups.includes(pop)) U.closePopup(pop);
+  if (S.run !== run || !run) return;   // the run ended under it
+  // app.js retries a failed refresh on its schedule (README 4.4); the
+  // popup counts down to the next try and follows what the last one did
+  if (err) U.popup({ id: "card-failed", kind: "x", pic: "1203", title: "Memory card", run: true, text: "Card sync failed", small: cardFailText });
+  U.invalidate();
+}
+
+// 042: where the last try stopped, and when the next comes. "Press Refresh
+// contents" once the last retry has failed, not while it runs.
+function cardFailText() {
+  const s = U.s;
+  const n = cardRetrySecs();
+  const when = s.cardBusy || n <= 0 ? "Trying again now." : `Trying again in ${n} s.`;
+  if (s.cardStep === "read") {
+    return s.cardManual > 0 || s.cardBusy ? `The folder's new files didn't reach the phone. ${when}`
+      : "The folder's new files didn't reach the phone. Press Refresh contents to try again.";
+  }
+  return `The phone's changes stay on the card. ${when}`;
+}
+
+// a sync that succeeded closes the failure popup (README 4.4, 11)
+function closeCardFailed() {
+  const pop = U.S.popups.find((p) => p.id === "card-failed");
+  if (pop && !U.s.cardStep) U.closePopup(pop);
+}
+
+function zoomValue() {
+  return U.S.zoom == null ? "Max" : `${U.S.zoom}%`;
+}
+
+function zoomSection({ desk } = {}) {
+  const { S } = U;
+  const g = bodyGeom();
+  const custom = S.zoom != null;
+  const noCustom = g.steps.length === 0;
+  const cur = custom ? S.zoom : defaultCustom(g);
+  return [
+    lab("Screen:"),
+    row({ kind: "radio", on: !custom || noCustom, label: "Max size possible", value: `${g.maxPct}%`,
+      onClick: () => saveZoom(null) }),
+    row({ kind: "radio", on: custom && !noCustom, label: "Custom zoom", disabled: noCustom,
+      onClick: () => saveZoom(cur) }),
+    U.dropdown({ id: "zoom", label: "Custom zoom", value: cur, disabled: !custom || noCustom,
+      options: (g.steps.includes(cur) ? g.steps : [...g.steps, cur].sort((a, b) => a - b)).map((z) => ({ v: z, t: `${z}%` })),
+      onPick: (v) => saveZoom(v) }),
+  ];
+}
+
+// The run's downloads (057 Export, Phone stopped): Flash, an LG phone's EFA
+// sidecar, the MMCard image; captions: their second lines
+function exportButtons({ captions = true, device = U.s.ranDevice } = {}) {
+  const { B } = U;
+  const cardSize = B.cardSize();
+  return [
+    greenBtn({ text: sized("Flash", fmtSize(B.flashSize())), test: "save-flash", line2: captions ? ".bin file with phone writes" : null,
+      onClick: () => saveFlash() }),
+    (device ?? "").startsWith("lg-") ? greenBtn({ text: "EFA sidecar", test: "save-efa", line2: captions ? ".cfi-efa, LG's EEPROM" : null,
+      onClick: saveEfa }) : null,
+    cardSize ? greenBtn({ text: sized("MMCard image", fmtSize(cardSize)), test: "save-card", onClick: () => B.saveCard() }) : null,
+  ];
+}
+
+export function saveFlash() {
+  U.B.saveFlash();
+  if (U.S.stopped) U.S.stopped.flashSaved = true;
+}
+function saveEfa() {
+  if (!U.B.hasEfa()) {
+    U.popup({ kind: "i", title: U.screenTitle(), text: "The firmware has not written an EFA block yet." });
+    return;
+  }
+  U.B.saveEfa();
+}
+export { exportButtons };
+
+// the log's lines since Start, card lines among them (app.js counts them as
+// they arrive)
+const serialLines = () => U.s.serialLines ?? 0;
+const linesText = (n = serialLines()) => `${n} ${n === 1 ? "line" : "lines"}`;
+export { serialLines, linesText };
+
+function diagSection({ desk } = {}) {
+  const { s, B } = U;
+  return [
+    desk ? lab("Diagnostics:") : lab("On screen:"),
+    row({ kind: "check", on: s.hudOn, label: "Performance HUD", line2: desk ? null : "Guest speed metrics",
+      onClick: () => B.setHud(!s.hudOn) }),
+    desk ? null : lab("Report:"),
+    copyDiagBtn({ line2: desk ? null : "Last 60 s, as JSON" }),
+    row({ label: "Serial log", test: "serial-log", value: linesText(), chev: true, onClick: () => U.open("serial") }),
+  ];
+}
+
+/* ---------------- serial log (059, 102) ---------------- */
+
+// The log view, built only while it shows. The lines already drawn stay:
+// each draw adds what came since, and only the line the guest is still
+// printing is drawn again. A log whose start changed (its tail cut, a new
+// run) is drawn afresh.
+const TS = /^(\[?\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?\]?)(\s.*)?$/;
+const slog = { pre: null, text: "", tail: null };
+
+function appendLines(pre, text) {
+  const frag = document.createDocumentFragment();
+  for (const l of text.split(/(?<=\n)/)) {
+    const m = TS.exec(l.replace(/\n$/, ""));
+    if (!m) { frag.append(l); continue; }
+    const ts = document.createElement("span");
+    ts.className = "ts";
+    ts.textContent = m[1];
+    frag.append(ts, (m[2] ?? "") + (l.endsWith("\n") ? "\n" : ""));
+  }
+  pre.append(frag);
+}
+
+function serialBody() {
+  const { s, B } = U;
+  const pre = slog.pre ??= document.createElement("pre");
+  pre.className = s.serWrap ? "slog" : "slog nowrap";
+  const text = B.serialView();
+  const done = text.lastIndexOf("\n") + 1;
+  const grew = text.length !== slog.text.length + (slog.tail?.data.length ?? 0);
+  if (!text.startsWith(slog.text)) {
+    pre.textContent = "";
+    slog.text = "";
+    slog.tail = null;
+  }
+  if (done > slog.text.length) {
+    slog.tail?.remove();
+    slog.tail = null;
+    appendLines(pre, text.slice(slog.text.length, done));
+    slog.text = text.slice(0, done);
+  }
+  const rest = text.slice(done);
+  if (rest !== (slog.tail?.data ?? "")) {
+    if (!slog.tail) pre.append(slog.tail = document.createTextNode(""));
+    slog.tail.data = rest;
+  }
+  if (grew && s.serTail) requestAnimationFrame(() => { const sb = pre.closest(".sb"); if (sb) sb.scrollTop = 1e9; });
+  return raw(pre);
+}
+
+function serialMenu() {
+  const { s, B, S } = U;
+  const item = (text, on, fn) => row({ kind: on == null ? null : "check", on, label: text, attrs: { role: "menuitem" }, onClick: fn });
+  return [
+    // "Copied", or "Clipboard blocked" when the browser refuses, for 1.2 s,
+    // then the menu closes (060, README 11), if it is still this one
+    item(S.serialCopied === "ok" ? "Copied" : S.serialCopied === "blocked" ? "Clipboard blocked" : "Copy", null, async () => {
+      try { await navigator.clipboard.writeText(B.serialAll()); S.serialCopied = "ok"; } catch { S.serialCopied = "blocked"; }
+      U.invalidate();
+      const menu = S.menu;
+      clearTimeout(S.serialCopiedTimer);
+      S.serialCopiedTimer = setTimeout(() => {
+        S.serialCopied = null;
+        if (S.menu === menu) U.closeMenu();
+        U.invalidate();
+      }, 1200);
+    }),
+    item("Download", null, () => { S.menu = null; B.serialDownload(); U.invalidate(); }),
+    item("Wrap lines", s.serWrap, () => { S.menu = null; B.setSerial("wrap", !s.serWrap); U.invalidate(); }),
+    item("Follow", s.serTail, () => { S.menu = null; B.setSerial("tail", !s.serTail); U.invalidate(); }),
+  ];
+}
+
+/* ---------------- screens while running ---------------- */
+
+export function screenDef(layer) {
+  const desk = U.layout === "desktop";
+  const back1 = { text: "Back", nav: "back", onClick: () => U.back() };
+  switch (layer.id) {
+    case "controls":
+      return { pic: "0061", title: runTitle(), titleLabel: runLabel(), kind: "full", right: back1, body: controlsBody(),
+        closeLabel: "Close the controls" };
+    case "zoom":
+      return { pic: "0310", title: "Screen zoom", kind: "full", right: back1, body: zoomSection() };
+    case "export": {
+      const s = U.s;
+      return { pic: "1215", title: "Export", kind: "full", right: back1, body: [
+        lab("Save to your computer:"),
+        exportButtons(),
+        s.cardDir && s.cardRun ? [lab("Memory card folder:"), refreshBtn(), cardStatusLine()] : null,
+      ] };
+    }
+    case "diag":
+      return { pic: "1546", title: "Diagnostics", kind: "full", right: back1, body: diagSection() };
+    case "serial": {
+      const n = serialLines();
+      return { pic: "0065", title: desk ? `Serial log · ${linesText(n)}` : "Serial log", kind: desk ? "wide" : "full",
+        bodyCls: "slogsb", body: serialBody(), menu: serialMenu,
+        left: { text: "Options", test: "options", onClick: () => U.menu({ id: "serial" }) }, right: back1 };
+    }
+    default: return null;
+  }
+}
+
+function setupRows() {
+  const { s, B } = U;
+  const acc = B.accessory();
+  const kbdName = KBD_KEYBOARDS[s.kbd]?.name ?? "";
+  return [
+    lab("Setup:"),
+    row({ label: "Screen zoom", value: zoomValue(), chev: true, onClick: () => U.open("zoom") }),
+    row({ label: "Keyboard", value: kbdName, chev: true, onClick: () => U.open("kbd") }),
+    acc?.names?.length && B.canPlug() ? row({ label: "Accessory", value: acc.names.includes(acc.plugged) ? B.accessoryLabel(acc.plugged) : "None",
+      chev: true, onClick: () => U.open("acc") }) : null,
+    row({ label: "Export", chev: true, onClick: () => U.open("export") }),
+    row({ label: "Diagnostics", value: s.hudOn ? "HUD on" : "HUD off", chev: true, onClick: () => U.open("diag") }),
+    row({ label: "Help", chev: true, onClick: () => U.open("help") }),
+  ];
+}
+
+function controlsBody() {
+  return [
+    stopBtn(),
+    iconRow(),
+    lab("Network:"),
+    networkBox(),
+    onlineSection(),
+    audioSection(),
+    cardSection(),
+    setupRows(),
+  ];
+}
+
+/* ---------------- the views ---------------- */
+
+function statusIcons() {
+  const { s } = U;
+  const dev = s.ranDevice;
+  const card = s.cardRun && (!dev || U.B.boardHasSdSlot(dev));
+  const name = s.cardDir ?? s.cardImage?.name ?? "";
+  const ic = (cls, label, name) => h("span", { class: cls, role: "img", "aria-label": label }, icon(name));
+  return h("span", { class: "ics" },
+    s.micSupported ? ic(s.micOn ? "" : "off", s.micOn ? "Mic on" : "Mic off", s.micOn ? "px9-mic" : "px9-micoff") : null,
+    ic(s.soundOn ? "" : "off", s.soundOn ? "Sound on" : "Sound off", "px9-spk"),
+    card ? ic(cardFailed() ? "amber" : "", `Memory card: ${name}${cardFailed() ? ", sync failed" : ""}`, "px9-card") : null);
+}
+
+function sigPic(n) {
+  return n.sig.fw ? fw(n.sig.fw, { cls: "sig" }) : crop(n.sig.crop, { cls: "sig" });
+}
+
+function gprsSlot(n) {
+  if (n.hideGprsIcon) return h("span", { class: "gslot" });
+  const gp = n.gprs;
+  const ic = gp.icon ?? (gp.fw ? { fw: gp.fw } : { crop: gp.crop });
+  return h("span", { class: "gslot", "aria-label": gp.label, role: "img" },
+    ic.fw ? fw(ic.fw) : crop(ic.crop, { cls: gp.dim || gp.none ? "dim" : "" }));
+}
+
+// The bar's three zones (README 5, "Alignment"): the left group starts at
+// the left edge, the right group ends at the right edge, and the middle is
+// centred on the bar. Each side zone also holds the other side's group,
+// hidden, so the two are as wide as the wider one needs and the middle
+// stays centred whatever either side shows. side(ghost) builds a group.
+function zones(left, mid, right) {
+  const ghost = (kids) => h("span", { class: "zg", "aria-hidden": "true" }, kids);
+  return [
+    h("span", { class: "zs zl" }, h("span", { class: "zc" }, left(false)), ghost(right(true))),
+    h("span", { class: "zm" }, mid),
+    h("span", { class: "zs zr" }, ghost(left(true)), h("span", { class: "zc" }, right(false))),
+  ];
+}
+
+function statusBar() {
+  const { s, S } = U;
+  const n = netState();
+  const open = () => U.open("controls");
+  if (s.recording) {
+    return h("div", { class: "stbar recbar", key: "stbar", onClick: open },
+      h("i", { class: "rsq", "aria-hidden": "true" }),
+      h("b", { class: "rt", style: "text-align:left;flex:none", "aria-label": `Recording, ${spokenRun(Math.floor((performance.now() - (S.recAt ?? performance.now())) / 1000))}` }, recTime()),
+      h("span", { style: "flex:1" }),
+      h("button", { class: "wbtn", type: "button", onClick: (e) => { e.stopPropagation(); toggleRecord(); } }, "Stop recording"),
+      h("button", { class: "open", type: "button", "aria-label": "Open the controls", "data-test": "open-controls", onClick: (e) => { e.stopPropagation(); open(); } }, icon("px9-chevd")));
+  }
+  const left = barLeft(n, "stbar");
+  const right = (ghost) => [
+    ghost ? h("span", { class: "ics" }, statusIcons().children) : statusIcons(),
+    ghost ? h("span", { class: "open" })
+      : h("button", { class: "open", type: "button", "aria-label": "Open the controls", "data-test": "open-controls", onClick: (e) => { e.stopPropagation(); open(); } }, icon("px9-chevd"))];
+  // centred on the bar where it fits there whole, else in the room between
+  // the two groups (afterDraw)
+  return h("div", { class: ["stbar", S.barFree?.stbar ? "zfree" : ""], key: "stbar", onClick: open },
+    zones(left, h("b", { class: "rt", "aria-label": `Run time, ${spokenRun(S.run?.secs ?? 0)}` }, runTime()), right));
+}
+
+// Both bars' left group: the signal, the number, the GPRS picture. Notes
+// what the bars' widths depend on, for afterDraw.
+function barLeft(n, bar) {
+  const { s, S } = U;
+  const showNum = n.number && n.number !== "–" && n.number !== "waiting…";
+  S.barIn ??= {};
+  S.barIn[bar] = [n.sig.fw ?? n.sig.crop, showNum ? n.number : "", !!(s.cardRun), s.micSupported, s.micOn, s.soundOn, S.run?.name ?? "", n.hideGprsIcon].join("|");
+  return (ghost) => [
+    h("span", { role: ghost ? null : "img", "aria-label": ghost ? null : n.label, style: "display:flex" }, sigPic(n)),
+    showNum ? h("b", { class: ["num", n.numberDim ? "dim" : ""] }, n.number) : null,
+    gprsSlot(n)];
+}
+
+function topBar(width) {
+  const { S } = U;
+  const n = netState();
+  const left = barLeft(n, "topbar");
+  const right = (ghost) => ghost ? h("span", { class: "ics" }, statusIcons().children) : statusIcons();
+  return h("div", { class: ["topbar", S.barFree?.topbar ? "zfree" : ""], key: "topbar", style: { width: Math.max(448, width) + "px" } },
+    zones(left, [
+      h("i", { class: "sep" }),
+      h("b", { class: "rt", "aria-label": `Run time, ${spokenRun(S.run?.secs ?? 0)}` }, runTime()),
+      h("span", { class: "fw" }, fontSafe(S.run?.name ?? "", true)),
+      h("i", { class: "sep" })], right));
+}
+
+function runPanel() {
+  return screen({ pic: "0061", title: runTitle(), titleLabel: runLabel(), id: "s75-runpanel", key: "runpanel",
+    body: [stopBtn(), iconRow(), lab("Network:"), networkBox(), onlineSection(), audioSection(), cardSection({ desk: true })] });
+}
+
+function setupPanel() {
+  return screen({ pic: "1530", title: "Setup", id: "s75-setup", key: "setuppanel",
+    body: [
+      zoomSection({ desk: true }),
+      P.kbdSections(),
+      P.accSections({ desk: true }),
+      lab("Export:"),
+      exportButtons({ captions: false }),
+      diagSection({ desk: true }),
+      lab("Help:"),
+      row({ label: "Help", chev: true, onClick: () => U.open("help") }),
+    ] });
+}
+
+export function runningView() {
+  const { S } = U;
+  const desk = U.layout === "desktop";
+  U.tickFor("sec");   // the run time
+  if (S.fullscreen) {
+    return h("div", { class: "fsview", key: "fs" },
+      phoneBody({ fullscreen: true }),
+      h("div", { class: "fsx" },
+        U.s.recording ? h("button", { class: "rect", type: "button", "aria-label": "Stop recording", onClick: toggleRecord },
+          h("i", { class: "rsq" }), recTime()) : null,
+        h("button", { class: "xbtn", type: "button", "aria-label": "Leave fullscreen", onClick: leaveFullscreen }, icon("px9-close"))));
+  }
+  if (desk) {
+    const body = phoneBody();
+    const g = bodyGeom();
+    const bodyW = 2 * g.padX + 2 * g.side + 2 * g.bezel + g.lw + 8;
+    return h("div", { class: "runv", key: "run" },
+      topBar(U.S.deskBodyW ?? bodyW),
+      h("div", { class: "panel left", key: "pl" }, runPanel()),
+      h("div", { class: "deskbody", key: "db" }, body),
+      h("div", { class: "panel right", key: "pr" }, setupPanel()),
+      S.layers.map((l, i) => U.layerView(l, i)));
+  }
+  return h("div", { class: "runv page", key: "run" },
+    statusBar(),
+    phoneBody(),
+    S.layers.map((l, i) => U.layerView(l, i)));
+}
+
+// The bars' middle (README 5, "Alignment"): centred on the bar when it
+// fits there whole (the run time at its widest, "00h00", and the firmware
+// name uncut) beside the wider side group, else centred in the room between
+// the groups, where only then is the name cut. Measured from what is shown,
+// never from the time, so nothing moves as it passes.
+function barFree(bar) {
+  const width = (el) => {
+    const kids = [...(el?.children ?? [])].filter((k) => k.getClientRects().length);
+    if (!kids.length) return 0;
+    return kids.at(-1).getBoundingClientRect().right - kids[0].getBoundingClientRect().left
+      + parseFloat(getComputedStyle(el).paddingLeft);
+  };
+  const cs = getComputedStyle(bar);
+  const inner = bar.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const gap = parseFloat(cs.columnGap) || 0;
+  const side = Math.max(width(bar.querySelector(".zl > .zc")), width(bar.querySelector(".zr > .zc")));
+  const zm = bar.querySelector(".zm");
+  const kids = [...zm.children];
+  const mgap = parseFloat(getComputedStyle(zm).columnGap) || 0;
+  // each child at its full width: the name's scrollWidth is its uncut width
+  const mid = kids.reduce((w, k) => w + Math.max(k.getBoundingClientRect().width, k.scrollWidth), 0)
+    + mgap * Math.max(0, kids.length - 1);
+  return 2 * side + 2 * gap + mid > inner + 0.5;
+}
+
+// The run time's slot: "00h00" in its own font (README 11, "Status bar
+// slots"), measured once the font is in
+let rtSlot = 0;
+function measureRtSlot() {
+  if (rtSlot || !document.fonts?.check?.('700 30px "S75 Medium"')) return;
+  const c = document.createElement("canvas").getContext("2d");
+  c.font = '700 30px "S75 Medium"';
+  rtSlot = Math.ceil(c.measureText("00h00").width);
+  document.documentElement.style.setProperty("--rt-w", rtSlot + "px");
+}
+
+// what each bar was last measured for
+const barMeasured = {};
+
+export function afterDraw() {
+  measureRtSlot();
+  const S = U.S;
+  S.barFree ??= {};
+  const common = `${innerWidth}|${innerHeight}|${S.zoom}|${rtSlot}|${document.fonts?.status}|${U.layout}|${U.land}`;
+  // the top bar is as wide as the body, measured
+  const body = document.querySelector(".s75 .deskbody .pbody");
+  if (body && barMeasured.body !== common + "|" + lcdSize().w) {
+    barMeasured.body = common + "|" + lcdSize().w;
+    const w = Math.round(body.getBoundingClientRect().width * 100) / 100;
+    if (w && w !== S.deskBodyW) {
+      S.deskBodyW = w;
+      U.invalidate();
+    }
+  }
+  for (const [key, q] of [["stbar", ".s75 .stbar:not(.recbar)"], ["topbar", ".s75 .topbar"]]) {
+    const bar = document.querySelector(q);
+    if (!bar) { barMeasured[key] = null; continue; }
+    const inputs = `${S.barIn?.[key]}|${common}|${S.deskBodyW}`;
+    if (barMeasured[key] === inputs) continue;
+    barMeasured[key] = inputs;
+    const free = barFree(bar);
+    if (free !== !!S.barFree[key]) {
+      S.barFree[key] = free;
+      U.invalidate();
+    }
+  }
+}

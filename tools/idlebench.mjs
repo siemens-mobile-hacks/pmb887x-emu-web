@@ -101,7 +101,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { median } from "./lib/stats.mjs";
-import { guestGone, pageCall } from "./lib/page.mjs";
+import { bootOwnFlash, guestGone, pageCall } from "./lib/page.mjs";
 import { runStamp } from "./lib/results.mjs";
 
 const argv = process.argv.slice(2);
@@ -266,7 +266,7 @@ const SAMPLER = async (cfg) => {
   const m = window.__qemu;
   if (!m || !m._wasm_vclock) return null;
   const v = Number(m._wasm_vclock()) / 1e9;
-  const c = document.getElementById("lcd");
+  const c = document.querySelector('[data-test="lcd"]');
   let pct = 100;
   if (cmp) try {
     const live = c.getContext("2d").getImageData(0, 0, c.width, c.height);
@@ -336,7 +336,7 @@ async function shoot(p, tag) {
   try { await p.screenshot({ path: `${base}.png` }); } catch { return null; }
   const shots = { page: `${base}.png` };
   try {
-    const url = await p.evaluate(() => document.getElementById("lcd").toDataURL("image/png"));
+    const url = await p.evaluate(() => document.querySelector('[data-test="lcd"]').toDataURL("image/png"));
     writeFileSync(`${base}-lcd.png`, Buffer.from(url.split(",")[1], "base64"));
     shots.lcd = `${base}-lcd.png`;
   } catch {}
@@ -369,17 +369,11 @@ async function runOne(dist, hashes, r) {
       console.log(`  [${tag}] [pageerror] ${crashed}`);
     });
 
+    let t0;
     try {
       await p.goto(`http://127.0.0.1:${port}/?dist=${distDir(dist)}${distQuery(dist) ? "&" + distQuery(dist) : ""}${bankQuery}${extraQ ? "&" + extraQ : ""}`, { waitUntil: "domcontentloaded", timeout: 120000 });
       // measured without the GSM network, as scenebench.mjs measures
-      await p.evaluate(() => {
-        const gsm = document.querySelector("#gsm");
-        gsm.checked = false;
-        for (const type of ["input", "change"]) gsm.dispatchEvent(new Event(type, { bubbles: true }));
-      });
-      await p.selectOption("#startup", "ONLINE");
-      await p.click("#ff-mode-own");
-      await p.setInputFiles("#fullflash", [FLASH, ...SIDECARS]);
+      t0 = await bootOwnFlash(p, [FLASH, ...SIDECARS], { startup: "ONLINE", gsm: false });
     } catch (e) {
       rec.cls = "CRASH"; rec.why = "setup: " + String(e).slice(0, 120);
       console.log(`  [${tag}] CRASH ${rec.why}`);
@@ -387,8 +381,6 @@ async function runOne(dist, hashes, r) {
       await b.close(); return rec;
     }
 
-    const t0 = Date.now();
-    await p.click("#btn-start");
     // the ~12 MB module is fetched + compiled only on Start
     try {
       // Playwright's own timeout does not hold on a frozen page

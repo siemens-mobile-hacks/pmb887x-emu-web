@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { startGateway } from "./gprs-gateway.mjs";
-import { bounded, pageCall } from "./lib/page.mjs";
+import { bootOwnFlash, bounded, pageCall } from "./lib/page.mjs";
 import { parseArgs } from "./lib/argv.mjs";
 import { flashFiles } from "./lib/boards.mjs";
 
@@ -64,11 +64,7 @@ p.on("pageerror", (e) => { errs.push("pageerror " + String(e).slice(0, 200)); co
 p.on("crash", () => { errs.push("PAGE CRASH"); console.log("  [crash] page crashed"); });
 
 await p.goto(`http://127.0.0.1:${port}/?dist=${dist}${extraQ ? "&" + extraQ : ""}`, { waitUntil: "domcontentloaded", timeout: 120000 });
-await p.selectOption("#startup", "ONLINE");
-await p.click("#ff-mode-own");
-await p.setInputFiles("#fullflash", fullflash);
-const t0 = Date.now();
-await p.click("#btn-start");
+const t0 = await bootOwnFlash(p, fullflash, { startup: "ONLINE" });
 await p.waitForFunction(() => !!window.__qemu, null, { timeout: 240000 });
 console.log(`${which}/${dist}: module ready ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 const samples = [];

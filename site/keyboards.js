@@ -287,7 +287,6 @@ const SIEMENS_VARIANTS = {
       7: "pqrs", 8: "tuv", 9: "wxyz",
       0: "+", star: KBD_ICONS.bell, hash: KBD_ICONS.key,
     },
-    taps: SIEMENS_TAPS_EN,
   },
   ru: {
     name: "Russian",
@@ -297,7 +296,6 @@ const SIEMENS_VARIANTS = {
       6: "mno прс", 7: "pqrs туфх", 8: "tuv цчшщъ", 9: "wxyz ыьэюя",
       0: "+", star: KBD_ICONS.bell, hash: KBD_ICONS.key,
     },
-    taps: SIEMENS_TAPS_RU,
   },
 };
 
@@ -338,7 +336,6 @@ const LG_VARIANTS = {
       7: "pqrs", 8: "tuv", 9: "wxyz",
       0: LG_ZERO_SUB, star: LG_STAR_SUB, hash: LG_HASH_SUB,
     },
-    taps: LG_TAPS_EN,
   },
   ru: {
     name: "Russian",
@@ -348,7 +345,6 @@ const LG_VARIANTS = {
       6: "mno рсту", 7: "pqrs фхцч", 8: "tuv шщъы", 9: "wxyz ьэюя",
       0: LG_ZERO_SUB, star: LG_STAR_SUB, hash: LG_HASH_SUB,
     },
-    taps: LG_TAPS_RU,
   },
 };
 
@@ -483,8 +479,8 @@ const KE970_UPPER = { before: ["hash"], after: Array(7).fill("hash") };
 
 // a "keyboard" = a board + one variant per letter set engraved on it; a
 // variant carries the sub-labels (keyed by data-key) printed under the
-// digits, and the multi-tap table (taps, see tapTable()) its firmware types
-// with. Add a variant here — or a whole new keyboard, with its own board
+// digits. What typing presses is the keyboard's (TYPING_TAPS, typingTable()),
+// whatever variant is shown. Add a variant here — or a whole new keyboard, with its own board
 // when the phone's keys/arrangement differ — and the two dropdowns pick it
 // up automatically. The first variant of a keyboard is its default.
 export const KBD_KEYBOARDS = {
@@ -537,7 +533,6 @@ export const KBD_KEYBOARDS = {
       en: {
         name: "English",
         subs: { ...LG_VARIANTS.en.subs, star: ".,", hash: KBD_ICONS.arrow_up },
-        taps: LG_TAPS_EN,
       },
     },
   },
@@ -553,8 +548,8 @@ export function pickVariant(keyboardId, variantId) {
 }
 
 // What typing a character on the computer's keyboard presses on the phone,
-// for a keyboard + variant: char -> { key, count } (press `key` `count`
-// times), plus the keyboard's timing. A variant's taps maps a key to the
+// for a keyboard: char -> { key, count } (press `key` `count` times), plus
+// the keyboard's timing. A taps table maps a key to the
 // characters it cycles through, in the firmware's order; a key whose cycle
 // depends on the phone's input language gives one string per language, and
 // a character counts from the one it comes earliest in — the language it is
@@ -567,10 +562,17 @@ export function pickVariant(keyboardId, variantId) {
 // device or one per device with a default (forDevice), and upper the
 // presses around a capital letter's taps. The lookup is by lower
 // case; a capital is a letter whose lower case is on a cycle.
-export function tapTable(keyboardId, variantId) {
+// Every keyboard types English and Russian, whatever its letters are printed
+// in: the Russian tables carry the Latin cycles too. The KE970, which has no
+// Russian legend, types the KE800's with its own timing and capitals (its
+// entry in KBD_KEYBOARDS).
+const TYPING_TAPS = { siemens: SIEMENS_TAPS_RU, s75: SIEMENS_TAPS_RU, ke800: LG_TAPS_RU, ke970: LG_TAPS_RU };
+export function typingTable(keyboardId) {
   const id = keyboardId in KBD_KEYBOARDS ? keyboardId : DEFAULT_KEYBOARD;
-  const kbd = KBD_KEYBOARDS[id];
-  const taps = kbd.variants[pickVariant(id, variantId)].taps ?? {};
+  return buildTapTable(KBD_KEYBOARDS[id], TYPING_TAPS[id]);
+}
+
+function buildTapTable(kbd, taps = {}) {
   const chars = new Map();
   for (const [key, cycles] of Object.entries(taps)) {
     for (const cycle of [cycles].flat()) {
@@ -649,15 +651,5 @@ export function applyKbdLayout(keyboardId, variantId, onRender) {
     document.getElementById(elId)
       .replaceChildren(...(defs ?? []).map((def) => keyButton(def)));
   }
-  // A tab is one glyph wide by default, and on a phone that floor is what it
-  // gets. A board that writes a word on a side key instead (the KE970's MP3)
-  // needs more than a glyph's worth, so it says so and style.css raises the
-  // floor for it — at the cost of a little screen width, which is the trade
-  // the board asked for. An icon short is markup with no text in it, so the
-  // rendered text is what the test reads.
-  const wideTab = [...document.querySelectorAll(
-    ".aux-keys-left .key-short, .aux-keys-right .key-short")]
-    .some((el) => el.textContent.trim().length > 1);
-  document.querySelector(".phone-panel")?.classList.toggle("tabs-wide", wideTab);
   onRender?.();
 }

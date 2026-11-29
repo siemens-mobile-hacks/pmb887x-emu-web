@@ -8,7 +8,7 @@
 // A short write is how the backend paces the guest, so `used` (write - read)
 // sitting near capacity means the worklet stalled, not that qemu is fast.
 //
-// TOGGLE_AT=<s>[,<s>...] clicks the sound button at those times. Muted, the
+// TOGGLE_AT=<s>[,<s>...] clicks the Sound control at those times. Muted, the
 // ring stops being filled on purpose (active=0 is "nobody is listening"), so
 // what to watch there is the guest clock, not `write`: if v stalls, mute has
 // back-pressured the guest's PCM pipeline instead of draining it. A second
@@ -18,7 +18,7 @@
 //        [TOGGLE_AT=20,30] node audioprobe.mjs [extraQuery]
 import { chromium } from "playwright-core";
 import { files as fullflashFiles } from "./testflash.mjs";
-import { QEMULOG_COUNT, QEMULOG_SINCE } from "./lib/page.mjs";
+import { bootOwnFlash, clickControl, QEMULOG_COUNT, QEMULOG_SINCE } from "./lib/page.mjs";
 
 const dist = process.env.DIST || "dist";
 const port = process.env.PORT || "8080";
@@ -81,11 +81,7 @@ p.on("pageerror", (e) => console.log("  [pageerror]", String(e).slice(0, 300)));
 const url = `http://127.0.0.1:${port}/?dist=${dist}${extraQ ? "&" + extraQ : ""}`;
 await p.addInitScript(QEMULOG_COUNT);
 await p.goto(url, { waitUntil: "domcontentloaded", timeout: 120000 });
-await p.selectOption("#startup", "ONLINE");
-await p.click("#ff-mode-own");
-await p.setInputFiles("#fullflash", fullflashFiles);
-const t0 = Date.now();
-await p.click("#btn-start");
+const t0 = await bootOwnFlash(p, fullflashFiles, { startup: "ONLINE" });
 await p.waitForFunction(() => !!window.__qemu, null, { timeout: 240000 });
 console.log(`module ready ${((Date.now() - t0) / 1000).toFixed(1)}s  ${url}`);
 
@@ -94,14 +90,14 @@ while ((Date.now() - t0) / 1000 < maxSecs) {
   await new Promise((r) => setTimeout(r, 1000));
   if (toggleAt.length && (Date.now() - t0) / 1000 >= toggleAt[0]) {
     toggleAt.shift();
-    // the page hides the button while a recording runs — a mute cannot
-    // be clicked then, so say so instead of failing
-    if (await p.locator("#btn-sound").isVisible()) {
-      await p.click("#btn-sound");
-      const on = await p.getAttribute("#btn-sound", "aria-pressed");
-      console.log(`  -- sound ${on === "true" ? "muted" : "unmuted"} --`);
-    } else {
-      console.log("  -- sound button hidden; not toggled --");
+    // the controls are not up until the first LCD frame: say so instead of
+    // failing
+    try {
+      await clickControl(p, "sound", { timeout: 5000 });
+      const on = await p.evaluate(() => window.__s75.B.s.soundOn);
+      console.log(`  -- sound ${on ? "unmuted" : "muted"} --`);
+    } catch (e) {
+      console.log(`  -- sound control not reachable; not toggled (${String(e.message || e).split("\n")[0].slice(0, 100)}) --`);
     }
   }
   let s;

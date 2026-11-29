@@ -1,0 +1,607 @@
+// Everything before Start (README 4.1-4.4): Phone emulator, Phones, Own
+// fullflash, Device, SIM & network, Advanced, Memory card, Keyboard and
+// Accessory, on both layouts.
+
+import { h } from "./vdom.js";
+import { U, RX, BAD, saveSettings, nickFilter, fontSafe } from "./ctx.js";
+import { row, lab, txt, infoBox, greenBtn, smallBtn, iconBtn, field } from "./widgets.js";
+import { fmtSize } from "./format.js";
+import { KBD_KEYBOARDS } from "../keyboards.js";
+
+export const SUGGESTED = ["s75v40lg1", "cx70v56lg3", "el71v41lg91"];
+
+// "Siemens", "LG": the brand family a preset or board belongs to
+export function familyOf(label) {
+  const w = String(label ?? "").split(" ")[0];
+  return w === "BenQ-Siemens" ? "Siemens" : w;
+}
+const presetFamily = (p) => familyOf(p.label);
+const byShort = (a, b) => (a.short ?? a.label).localeCompare(b.short ?? b.label, "en", { numeric: true });
+
+// the phones above the divider: recently used, then the suggested ones, three at most
+export function topPresets() {
+  const { B, S } = U;
+  const ids = [...S.recent, ...SUGGESTED].filter((id, i, a) => a.indexOf(id) === i);
+  return ids.map((id) => B.presets.find((p) => p.id === id)).filter(Boolean).slice(0, 3);
+}
+
+export function cacheLine(p) {
+  const st = U.S.cache[p.id];
+  if (st?.complete) return "Cached in this browser";
+  if (!U.B.cacheAvailable()) return `Browser cache unavailable · fetches ${fmtSize(p.size)} on every Start`;
+  if (st?.count) return "Partly downloaded · fetches the rest on Start";
+  return `${presetFamily(p)} · download`;
+}
+
+const modelLabel = (dev) => (dev ? U.B.boardLabel(dev) : "");
+
+// the selected phone's name, as titles and Please wait write it
+export function pickedName() {
+  const { s, B } = U;
+  if (s.ffMode === "own") return String(s.ownBin?.name ?? "").replace(/\.bin$/i, "");
+  return B.presets.find((p) => p.id === s.presetId)?.short ?? "";
+}
+
+function ownRow() {
+  const { s, B } = U;
+  if (!s.ownBin) return null;
+  const on = s.ffMode === "own";
+  const dev = s.device;
+  return row({
+    kind: "radio", on, key: "own", test: "own-row",
+    label: fname(s.ownBin.name), value: fmtSize(s.ownBin.size),
+    line2: on ? `Own fullflash${dev ? " · " + modelLabel(dev) : ""}` : null,
+    onClick: () => { B.useOwn(); U.invalidate(); },
+  });
+}
+
+function presetRow(p, { desk, onClick } = {}) {
+  const { s, B, S } = U;
+  const on = s.ffMode === "preset" && s.presetId === p.id;
+  const clearBtn = on && desk && S.cache[p.id]?.complete;
+  const r = row({
+    kind: "radio", on, key: "p-" + p.id, test: "preset:" + p.id, label: p.short ?? p.label, value: fmtSize(p.size),
+    line2: on ? (clearBtn ? "Cached in this browser" : cacheLine(p)) : null,
+    onClick: onClick ?? (() => { B.selectPreset(p.id); U.invalidate(); }),
+  });
+  if (!clearBtn) return r;
+  // Clear cache sits on the row, beside it in the document: not a button in a button
+  return h("div", { class: "prow", key: "pw-" + p.id }, r,
+    smallBtn({ text: "Clear cache", test: "clear-cache", onClick: () => clearCache(p) }));
+}
+
+// a cache that can't be cleared says why, rather than failing unseen
+async function cacheWork(fn) {
+  try {
+    await fn();
+  } catch (e) {
+    U.popup({ kind: "x", title: U.screenTitle(), text: "The cache couldn't be cleared.", small: fontSafe(String(e?.message ?? e), true) });
+  }
+  await refreshCache();
+}
+
+export const clearCache = (p) => cacheWork(() => U.B.deletePreset(p));
+
+export const clearAllCached = () => cacheWork(async () => {
+  for (const p of U.B.presets) if (U.S.cache[p.id]?.count) await U.B.deletePreset(p);
+});
+
+export async function refreshCache() {
+  const { B, S } = U;
+  for (const p of B.presets) {
+    try { S.cache[p.id] = await B.presetCacheState(p); } catch { /* unreadable: shown as not cached */ }
+  }
+  U.invalidate();
+}
+
+export function cachedTotal() {
+  return U.B.presets.reduce((n, p) => n + (U.S.cache[p.id]?.totalSize || (U.S.cache[p.id]?.complete ? p.size : 0)), 0);
+}
+
+// Own fullflash…: the picker, or the screen for the file already picked
+export function ownFullflash() {
+  if (U.s.ownBin) {
+    U.B.useOwn();
+    U.open("own");
+    return;
+  }
+  pickBin();
+}
+
+let binInput = null, efaInput = null, cardInput = null;
+function fileInput(accept, multiple, onPick, test) {
+  const el = document.createElement("input");
+  el.type = "file";
+  if (test) el.dataset.test = test;
+  el.accept = accept;
+  el.multiple = multiple;
+  el.hidden = true;
+  el.addEventListener("change", () => { const f = [...el.files]; el.value = ""; if (f.length) onPick(f); });
+  document.body.appendChild(el);
+  return el;
+}
+const binPicker = () => binInput ??= fileInput(".bin,.cfi-efa", true, (files) => picked(files), "fullflash-input");
+export function pickBin() {
+  binPicker().click();
+}
+export function pickEfa() {
+  efaInput ??= fileInput(".cfi-efa", false, (files) => { U.B.pickEfa(files); U.invalidate(); });
+  efaInput.click();
+}
+
+// a .bin (and its .cfi-efa) picked or dropped
+export function picked(files) {
+  const { B } = U;
+  // Own fullflash opens only for a selection the rules took
+  if (B.pickFiles(files) && U.S.layers.at(-1)?.id !== "own") U.open("own");
+  U.invalidate();
+}
+
+// ---- rows shared by Phone emulator (both layouts) ----
+
+function cardValue() {
+  const { s, B } = U;
+  const dev = s.currentDevice;
+  if (dev && B.boardKnown(dev) && !B.boardHasSdSlot(dev)) return "No slot";
+  if (s.cardDir) return fontSafe(s.cardDir);
+  if (s.cardImage) return fontSafe(s.cardImage.name);
+  return "None";
+}
+
+export function simValue() {
+  const { set, def } = U.S;
+  if (set.sim === "none") return "No SIM";
+  if (!set.gsm) return "Off";
+  const same = ["mcc", "mnc", "relay", "showNum"].every((k) => set[k] === def[k]);
+  return same ? "Virtual" : "Changed";
+}
+
+// the startup mode a run of this board gets: the remembered one, or Online
+// where the board doesn't define it (README 4.3)
+export function startupFor(set, dev) {
+  return U.B.boardStartups(dev).includes(set.startup) ? set.startup : "ONLINE";
+}
+
+// only the modes the picked board defines; the others disabled, "Not on
+// this phone". The remembered choice shows where the board has it, else Online.
+function startupRows(set, change) {
+  const have = U.B.boardStartups(U.s.currentDevice);
+  const cur = startupFor(set, U.s.currentDevice);
+  return [["ONLINE", "Online"], ["PTEST", "Test mode", "PTEST"], ["OFFLINE", "Offline"]].map(([m, label, value]) => {
+    const ok = have.includes(m);
+    return row({ kind: "radio", on: cur === m && ok, label, value: ok ? value : null, disabled: !ok,
+      line2: ok ? null : "Not on this phone", onClick: () => change("startup", m) });
+  });
+}
+
+export function advChanged() {
+  const { set, def } = U.S;
+  return startupFor(set, U.s.currentDevice) !== def.startup || set.imei.trim() !== def.imei
+    || set.esn.trim().toLowerCase() !== def.esn.toLowerCase();
+}
+
+export function setupRows({ running = false } = {}) {
+  const { s, S, B } = U;
+  const dev = s.currentDevice;
+  const noSlot = dev && B.boardKnown(dev) && !B.boardHasSdSlot(dev);
+  const acc = B.accessory();
+  const plugged = acc?.names?.includes(acc.plugged) ? acc.plugged : null;
+  const kbdName = KBD_KEYBOARDS[s.kbd]?.name ?? "";
+  return [
+    row({ label: "Memory card", test: "row-card", value: cardValue(), chev: true, disabled: !!noSlot, onClick: () => U.open("card") }),
+    row({ label: "SIM & network", test: "row-sim", value: simValue(), chev: true, onClick: () => U.open(U.layout === "desktop" ? "simadv" : "sim") }),
+    row({ label: "Advanced", test: "row-adv", value: advChanged() ? "Changed" : "Default", chev: true,
+      onClick: () => U.open(U.layout === "desktop" ? "simadv" : "adv", { focus: "adv" }) }),
+    row({ kind: "check", on: s.soundOn, label: "Sound", test: "sound", value: s.soundOn ? "On" : "Off",
+      onClick: () => B.setSound(!s.soundOn) }),
+    row({ kind: "check", on: S.set.mic, label: "Mic", test: "mic", value: S.set.mic ? "On" : "Off",
+      onClick: () => { S.set.mic = !S.set.mic; saveSettings(S.set); U.invalidate(); } }),
+    row({ label: "Keyboard", test: "row-kbd", value: kbdName, chev: true, onClick: () => U.open("kbd") }),
+    acc?.names?.length ? row({ label: "Accessory", test: "row-acc", value: plugged ? B.accessoryLabel(plugged) : "None",
+      chev: true, onClick: () => U.open("acc") }) : null,
+  ];
+}
+
+const EXPECT = [
+  "GPRS, Java, sound, mic, memory card, typing on your keyboard. Calls and SMS.",
+  "First start downloads 32–128 MiB, then boots for about 30 s.",
+  "Not emulated yet: camera, vibration, key clicks, SRT, IrDA, Bluetooth, FM radio on the EL71, MP3 on the S75.",
+  "To keep your changes outside the memory card, export the flash file.",
+];
+
+// ---- Phone emulator ----
+
+export function emulatorBody() {
+  const { s, B, S } = U;
+  let top = topPresets();
+  const sel = s.ffMode === "preset" ? B.presets.find((p) => p.id === s.presetId) : null;
+  // a phone picked from the full list stands in for the third row until Start
+  if (sel && !top.includes(sel)) top = [...top.slice(0, 2), sel];
+  const rows = top.map((p) => presetRow(p));
+  return [
+    txt("Run real Siemens and compatible firmware in your browser."),
+    lab("Pick a phone:"),
+    ownRow(),
+    rows,
+    row({ label: "All phones", value: String(B.presets.length), chev: true, onClick: () => U.open("phones") }),
+    lab("Or your own firmware dump (never uploaded):"),
+    greenBtn({ text: "Own fullflash…", test: "own-fullflash", onClick: ownFullflash }),
+    h("p", { class: "bcap" }, ".bin in V_Klay format"),
+    lab("Setup:"),
+    setupRows(),
+    lab("What to expect:"),
+    EXPECT.map((t) => txt(t)),
+  ];
+}
+
+// desktop 005: the list inline, Own fullflash and Setup on the right
+export function emulatorBodyDesk() {
+  const { S } = U;
+  return [
+    txt("Run real Siemens and compatible firmware in your browser."),
+    h("div", { class: "cols" },
+      h("div", null,
+        lab("Pick a phone:"),
+        phoneList({ desk: true }),
+        clearAllBtn()),
+      h("div", null,
+        lab("Or your own firmware dump (never uploaded):"),
+        greenBtn({ text: "Own fullflash…", test: "own-fullflash", onClick: ownFullflash }),
+        h("p", { class: "bcap" }, ".bin in V_Klay format"),
+        lab("Setup:"),
+        setupRows())),
+    lab("What to expect:"),
+    h("div", { class: "cols flow" },
+      h("div", null, txt(EXPECT[0]), txt(EXPECT[1])),
+      h("div", null, txt(EXPECT[2]), txt(EXPECT[3]))),
+  ];
+}
+
+function clearAllBtn() {
+  const total = cachedTotal();
+  return h("button", { class: "gb split", type: "button", disabled: !total, onClick: clearAllCached },
+    h("span", { class: "g1" }, h("span", null, "Clear all cached"), total ? h("span", null, fmtSize(total)) : null));
+}
+
+// ---- the phone list: tabs, search, recent first ----
+
+export function brands() {
+  const fams = [];
+  for (const p of U.B.presets) if (!fams.includes(presetFamily(p))) fams.push(presetFamily(p));
+  return fams;
+}
+
+export function filteredPresets() {
+  const { S, B } = U;
+  const q = S.search.trim().toLowerCase();
+  return B.presets.filter((p) => (S.tab === "All" || presetFamily(p) === S.tab)
+    && (!q || (p.label + " " + (p.short ?? "")).toLowerCase().includes(q)));
+}
+
+export function brandTabs() {
+  const { S } = U;
+  return h("div", { class: "btabs", role: "tablist", "aria-label": "Brands" },
+    ["All", ...brands()].map((b) => h("button", {
+      class: ["btab", S.tab === b ? "on" : ""], type: "button", role: "tab",
+      "aria-selected": String(S.tab === b), onClick: () => { S.tab = b; U.invalidate(); },
+    }, b)));
+}
+
+// the list under the tabs: search, the phones above the divider, the rest
+export function phoneList({ desk = false, onPicked } = {}) {
+  const { S, s, B } = U;
+  const shown = filteredPresets();
+  const top = topPresets().filter((p) => shown.includes(p));
+  const rest = shown.filter((p) => !top.includes(p)).sort(byShort);
+  const pick = (p) => { B.selectPreset(p.id); onPicked?.(); U.invalidate(); };
+  const r = (p) => presetRow(p, { desk, onClick: () => pick(p) });
+  const list = [
+    lab("Search:"),
+    field({ id: "s75-search", value: S.search, aria: "Search phones",
+      onInput: (v) => { S.search = v; U.invalidate(); } }),
+    // the own file is pinned above the phones, on both layouts (README 11)
+    s.ownBin ? (() => {
+      const v = ownRow();
+      v.props.onClick = () => { B.useOwn(); onPicked?.(); U.invalidate(); };
+      return v;
+    })() : null,
+    top.map(r),
+    top.length && rest.length ? h("div", { class: "dots", role: "separator" }) : null,
+    rest.map(r),
+  ];
+  if (!desk) return list;
+  return h("div", { class: "plist" }, brandTabs(), h("div", { class: "pl plbox" }, list));
+}
+
+// ---- Own fullflash ----
+
+// a file or folder name: never broken at its own hyphens ("cfi-" / "efa");
+// one too long for the line breaks at any character instead
+export const fname = (name) => h("span", { class: "fname" }, fontSafe(name));
+
+function detectedText() {
+  const d = U.s.detect;
+  if (d?.state === "detecting") return "Detecting device…";
+  // what detection found, never the pick: that is the Device row's (4.2)
+  if (d?.state === "substitute") return `${familyOf(modelLabel(d.device))} ${fontSafe(d.model)}`;
+  if (d?.device) return modelLabel(d.device);
+  if (d?.state === "nomodel") return fontSafe(d.model);
+  return "–";
+}
+
+export function ownSections() {
+  const { s, B } = U;
+  const bin = s.ownBin;
+  const dev = s.device;
+  const lg = dev?.startsWith("lg-");
+  const siemens = dev?.startsWith("siemens-");
+  const d = s.detect;
+  const sub = d?.state === "substitute" && d.device === dev
+    ? `Detected ${fontSafe(d.model)}, running it as ${B.boardLabel(dev).replace(/^\S+\s/, "")}` : null;
+  const fullflash = [
+    lab("Fullflash:"),
+    bin ? infoBox([["File", fname(bin.name)], ["Size", fmtSize(bin.size)], ["Detected", detectedText()]]) : null,
+    greenBtn({ text: "Choose another…", aria: "Choose another fullflash…", onClick: pickBin }),
+    greenBtn({ text: "Remove", aria: "Remove the fullflash", onClick: () => { B.clearBin(); B.usePreset(); U.back(); } }),
+  ];
+  const phone = [
+    lab("Phone:"),
+    row({ label: "Device", value: dev ? modelLabel(dev) : "", line2: sub, chev: true,
+      onClick: () => U.open("device", { from: "own" }) }),
+  ];
+  const keys = siemens ? [
+    lab("Siemens keys:"),
+    row({ kind: "radio", on: s.siemensMode === "recalc", label: "Recalculate keys", line2: "Match IMEI and ESN",
+      onClick: () => { B.setSiemensMode("recalc"); U.invalidate(); } }),
+    row({ kind: "radio", on: s.siemensMode === "recover-esn", label: "Brute-force ESN", line2: "Find the ESN in the keys",
+      onClick: () => { B.setSiemensMode("recover-esn"); U.invalidate(); } }),
+    row({ kind: "radio", on: s.siemensMode === "as-is", label: "Run as is",
+      onClick: () => { B.setSiemensMode("as-is"); U.invalidate(); } }),
+    s.esnCached ? greenBtn({ text: "Clear ESN cache", onClick: () => { B.clearEsnCache(); U.invalidate(); } }) : null,
+  ] : lg ? [
+    lab("EFA sidecar (.cfi-efa):"),
+    s.ownEfa ? [
+      infoBox([["File", fname(s.ownEfa.name)]]),
+      greenBtn({ text: "Choose another…", aria: "Choose another EFA…", onClick: pickEfa }),
+      greenBtn({ text: "Remove", aria: "Remove the EFA", onClick: () => { B.clearEfa(); U.invalidate(); } }),
+    ] : [
+      greenBtn({ text: "Choose EFA…", line2: "LG's EEPROM", onClick: pickEfa }),
+      txt("Without it the phone may factory-reset.", "warn"),
+    ],
+  ] : [];
+  return { fullflash, phone, keys };
+}
+
+// ---- Device (011) ----
+
+function scrollOnce(el, p) {
+  if (!p || p.scrolled) return;
+  p.scrolled = true;
+  requestAnimationFrame(() => el.isConnected && el.scrollIntoView({ block: "center" }));
+}
+
+export function deviceBody(p, { split = false } = {}) {
+  const { s, B, S } = U;
+  const d = s.detect;
+  const intro = d?.state === "nomodel" ? `Detected ${fontSafe(d.model, true)}, which has no board yet. Choose the closest phone:`
+    : d?.device ? `Detected ${modelLabel(d.device)}. Choose another only if that's wrong:`
+    : "Couldn't tell which phone this is. Choose it:";
+  const q = S.devSearch.trim().toLowerCase();
+  const list = B.boards()
+    .map((b) => ({ ...b, fam: familyOf(b.label) }))
+    .filter((b) => !q || b.label.toLowerCase().includes(q))
+    .sort((a, b) => a.fam.localeCompare(b.fam) || a.label.replace(/^\S+\s/, "").localeCompare(b.label.replace(/^\S+\s/, ""), "en", { numeric: true }));
+  const head = [
+    txt(intro),
+    lab("Search:"),
+    field({ id: "s75-devsearch", value: S.devSearch, aria: "Search phones", onInput: (v) => { S.devSearch = v; U.invalidate(); } }),
+  ];
+  const rows = list.map((b) => row({ kind: "radio", on: s.device === b.id, label: b.label, key: "d-" + b.id,
+    // the list opens scrolled to the selected board
+    attrs: s.device === b.id ? { ref: (el) => scrollOnce(el, p) } : null,
+    onClick: () => { B.setDevice(b.id); S.devSearch = ""; U.back(); } }));
+  // the desktop popup keeps its intro and Search in view: only the list scrolls
+  return split ? { head, rows } : [...head, rows];
+}
+
+// ---- SIM & network, Advanced ----
+
+const bruteForce = () => U.s.ffMode === "own" && U.s.siemensKeys && U.s.siemensMode === "recover-esn";
+
+export function validField(name, value, screenTitle) {
+  if (RX[name].test(String(value).trim())) return true;
+  U.popup({ kind: "bang", title: screenTitle, text: BAD[name], field: name, buttons: "ok" });
+  return false;
+}
+
+function settingField(name, { title, disabled, inputmode, maxlength, filter, placeholder, aria }) {
+  const { S } = U;
+  return field({
+    id: "s75-" + name, value: S.set[name], disabled, inputmode, maxlength, filter, placeholder, aria,
+    onInput: (v) => { S.set[name] = v; saveSettings(S.set); U.pushSettings(); U.invalidate(); },
+    onCommit: (v) => {
+      if (S.leaving || disabled || !RX[name]) return;
+      if (U.S.popups.some((p) => p.field === name)) return;
+      validField(name, v, title);
+    },
+  });
+}
+
+export function simSections() {
+  const { S, s } = U;
+  const set = S.set;
+  const relay = s.relayAvail;
+  const title = "SIM & network";
+  const noSim = set.sim === "none";
+  const callsWhy = noSim ? "Needs a virtual SIM" : !set.gsm ? "Needs the GSM network" : null;
+  const showWhy = callsWhy ?? (!set.relay ? "Needs Calls, SMS, USSD" : null);
+  const change = (k, v) => { set[k] = v; saveSettings(set); U.pushSettings(); U.invalidate(); };
+  const sim = [
+    lab("SIM:"),
+    row({ kind: "radio", on: !noSim, label: "Virtual SIM", onClick: () => change("sim", "virtual") }),
+    row({ kind: "radio", on: noSim, label: "No SIM", onClick: () => change("sim", "none") }),
+    lab("MCC (3 digits):", { id: "s75-l-mcc" }),
+    settingField("mcc", { title, disabled: noSim, inputmode: "numeric", maxlength: 3, aria: "MCC (3 digits)" }),
+    lab("MNC (2 or 3 digits):", { id: "s75-l-mnc" }),
+    settingField("mnc", { title, disabled: noSim, inputmode: "numeric", maxlength: 3, aria: "MNC (2 or 3 digits)" }),
+  ];
+  const net = [
+    lab("Network:"),
+    row({ kind: "check", on: set.gsm, label: "GSM network", line2: "Signal and GPRS", onClick: () => change("gsm", !set.gsm) }),
+    relay ? [
+      row({ kind: "check", on: set.relay, label: "Calls, SMS, USSD", line2: callsWhy ?? "Connects to an online gateway",
+        disabled: !!callsWhy, onClick: () => change("relay", !set.relay) }),
+      !callsWhy && set.relay ? txt("7777 answers SMS, 300 is an echo call, *100# to check your balance.") : null,
+      row({ kind: "check", on: set.showNum, label: "Show my number", line2: showWhy,
+        disabled: !!showWhy, onClick: () => change("showNum", !set.showNum) }),
+      lab("Nickname (optional):"),
+      settingField("nick", { title, disabled: !!showWhy || !set.showNum, placeholder: "Shown with your number",
+        filter: nickFilter, aria: "Nickname (optional)" }),
+    ] : null,
+  ];
+  return { sim, net };
+}
+
+export function advSections() {
+  const { S, s } = U;
+  const set = S.set;
+  const brute = bruteForce();
+  const title = "Advanced";
+  const change = (k, v) => { set[k] = v; saveSettings(set); U.pushSettings(); U.invalidate(); };
+  return [
+    lab("Startup:"),
+    startupRows(set, change),
+    lab("IMEI (15 digits):", { id: "s75-l-imei" }),
+    // Brute-force ESN: the fullflash's own (README 11), "–" when unreadable
+    brute ? field({ id: "s75-imei", value: s.ownImei ?? "–", disabled: true, aria: "IMEI (15 digits)" })
+      : settingField("imei", { title, inputmode: "numeric", maxlength: 15, aria: "IMEI (15 digits)" }),
+    lab("ESN (8 hex):", { id: "s75-l-esn" }),
+    brute ? field({ id: "s75-esn", value: s.ownEsn ?? "–", disabled: true, aria: "ESN (8 hex)" })
+      : settingField("esn", { title, maxlength: 8, aria: "ESN (8 hex)" }),
+    txt(brute ? "Brute-force ESN is selected, IMEI and ESN come from the fullflash."
+      : "IMEI and ESN are written to the phone's memory at Start."),
+    advChanged() ? greenBtn({ text: "Restore defaults", onClick: () => {
+      for (const k of ["startup", "imei", "esn"]) set[k] = S.def[k];
+      saveSettings(set); U.pushSettings(); U.invalidate();
+    } }) : null,
+  ];
+}
+
+// ---- Memory card ----
+
+export function cardSections() {
+  const { s, B } = U;
+  const folderApi = B.folderApi();
+  const coarse = matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches;
+  const mode = s.cardDir ? "folder" : s.cardImage ? "image" : "none";
+  const desk = U.layout === "desktop";
+  const radios = [
+    row({ kind: "radio", on: mode === "none", label: "None", onClick: () => { B.cardNone(); U.invalidate(); } }),
+    row({ kind: "radio", on: mode === "folder", label: "Folder on your disk",
+      line2: !folderApi ? (coarse ? "Chrome, Edge (PC only)" : "Chrome, Edge") : (!desk && s.cardDir ? fname(s.cardDir) : null),
+      disabled: !folderApi, onClick: () => { if (mode !== "folder") pickFolder(); } }),
+    row({ kind: "radio", on: mode === "image", label: "Image file",
+      // desktop: the info box under the radios has the name (105, 696)
+      line2: s.cardImage && !desk ? [fname(s.cardImage.name), ` · ${fmtSize(s.cardImage.size)}`] : ".img or .bin, up to 2 GB",
+      onClick: () => { if (mode !== "image") pickImage(); } }),
+  ];
+  const folder = mode === "folder" ? [
+    desk ? infoBox([["Name", fname(s.cardDir)]]) : null,
+    greenBtn({ text: "Change Memory card folder…", onClick: pickFolder }),
+  ] : mode === "image" ? [
+    desk && s.cardImage ? infoBox([["Name", fname(s.cardImage.name)], ["Size", fmtSize(s.cardImage.size)]]) : null,
+    greenBtn({ text: "Other image…", onClick: pickImage }),
+  ] : [];
+  const how = mode === "folder"
+    ? "Phone writes reach the folder a few seconds after the phone stops writing. For new files in the folder to reach the phone, use the \"Refresh contents\" button."
+    : mode === "image" ? "Your file is never changed. The phone writes to a copy that lasts until you close this page. Export to update your copy."
+    : null;
+  return { radios, folder, how, mode };
+}
+
+export async function pickFolder() {
+  const { B } = U;
+  try {
+    await B.pickCardFolder();
+  } catch (e) {
+    const name = e.folder ?? "the folder";
+    U.popup({ kind: "x", title: "Memory card", text: "Can't use the folder",
+      small: `No permission to write to ${fontSafe(name, true)}. Allow it when the browser asks, or in this site's settings.`,
+      buttons: "retry-ok", onRetry: pickFolder });
+  }
+  U.invalidate();
+}
+
+const cardPicker = () => cardInput ??= fileInput(".img,.bin,application/octet-stream", false, async ([f]) => {
+  try {
+    await U.B.pickCardImage(f);
+  } catch (e) {
+    U.popup({ kind: "x", title: "Memory card", text: fontSafe(String(e.message)) });
+  }
+  U.invalidate();
+}, "card-image-input");
+export function pickImage() {
+  cardPicker().click();
+}
+
+// The pickers are in the document from the start, so tools can hand them
+// files (data-test="fullflash-input", "card-image-input") as a user does
+export function filePickers() {
+  binPicker();
+  cardPicker();
+}
+
+// ---- Keyboard and Accessory (also while running) ----
+
+export function kbdSections() {
+  const { s, B } = U;
+  const kbd = KBD_KEYBOARDS[s.kbd];
+  const variants = Object.entries(kbd?.variants ?? {});
+  return [
+    lab("Keyboard layout:"),
+    U.dropdown({ id: "kbd", label: "Keyboard layout", value: s.kbd,
+      options: Object.entries(KBD_KEYBOARDS).map(([id, k]) => ({ v: id, t: k.name })),
+      onPick: (v) => B.setKeyboard(v) }),
+    lab("Language:"),
+    U.dropdown({ id: "lang", label: "Language", value: s.variant, disabled: variants.length < 2,
+      options: variants.map(([id, v]) => ({ v: id, t: v.name })),
+      onPick: (v) => B.setVariant(v) }),
+    lab("Typing:"),
+    row({ kind: "check", on: s.hints, label: "Show shortcuts on keys", onClick: () => B.setHints(!s.hints) }),
+    row({ kind: "check", on: s.typing, label: "Type letters", disabled: s.typingDisabled,
+      line2: s.typingDisabled ? s.typingWhy : "From your keyboard", onClick: () => B.setTyping(!s.typing) }),
+  ];
+}
+
+export function accSections({ desk = false } = {}) {
+  const { B, S } = U;
+  const acc = B.accessory();
+  if (!acc?.names?.length) return [];
+  const plugged = acc.names.includes(acc.plugged) ? acc.plugged : null;
+  const label = plugged ? B.accessoryLabel(plugged) : "None";
+  const can = B.canPlug();
+  // keyed: the swap button stays the same element when Disconnect appears
+  // beside it, so the focus a keyboard pick returns to it stays there
+  const eject = plugged ? iconBtn({ name: "px12-eject", label: "Disconnect", cls: "sq", disabled: !can, attrs: { key: "eject" },
+    // the button goes with what it ejected: the focus moves to the field
+    onClick: () => { if (document.activeElement?.getAttribute("aria-label") === "Disconnect") S.focusAfter = desk ? "#dd-acc" : "[aria-checked]"; B.plug(acc.unplugged); } }) : null;
+  const fieldBox = h("div", { style: "display:flex;gap:6px;align-items:center;margin:2px 0 4px 4px;position:relative" },
+    h("div", { class: "ib", style: "flex:1;margin:0;min-height:44px;display:flex;align-items:center;padding:0 8px;font:30px/34px 'S75 Medium'" }, label),
+    eject,
+    // the swap button is the list's field: the list's keys return the focus to it
+    desk ? iconBtn({ name: "px12-swap", label: "Plug in another accessory", cls: "sq", disabled: !can,
+      attrs: { id: "dd-acc", key: "swap", "aria-haspopup": "listbox", "aria-expanded": String(S.dd === "acc") },
+      onClick: () => { S.dd = S.dd === "acc" ? null : "acc"; S.ddActive = plugged; U.invalidate(); } }) : null,
+    desk && S.dd === "acc" ? U.listbox({ id: "acc", value: plugged,
+      options: acc.names.map((n) => ({ v: n, t: B.accessoryLabel(n) })), onPick: (v) => B.plug(v) }) : null);
+  if (desk) return [lab("Accessory:"), fieldBox];
+  return [
+    lab("Accessory:"),
+    fieldBox,
+    lab("Plug in:"),
+    acc.names.map((n) => row({ kind: "radio", on: plugged === n, label: B.accessoryLabel(n), key: "a-" + n,
+      disabled: !can, onClick: () => { B.plug(n); U.invalidate(); } })),
+  ];
+}
+
+export { bruteForce };

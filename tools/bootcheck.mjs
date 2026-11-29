@@ -26,7 +26,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "./lib/argv.mjs";
 import { flashFiles } from "./lib/boards.mjs";
-import { bootOwnFlash, bounded, pageCall } from "./lib/page.mjs";
+import { bootOwnFlash, bounded, pageCall, sel } from "./lib/page.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 fs.mkdirSync(path.join(ROOT, "tests", "results"), { recursive: true });
@@ -190,7 +190,7 @@ for (const board of BOARDS) {
   results.push({ id: board.id, pass: !why, why, fb: last.fb, insns: last.insns, vclock: last.vclock });
 
   const shot = path.join(ROOT, "tests", "results", `bootcheck-${DIST}-${board.id}.png`);
-  const lcd = await bounded(page.$("#lcd"), null);
+  const lcd = await bounded(page.$(sel("lcd")), null);
   if (lcd) await bounded(lcd.screenshot({ path: shot, timeout: 15000 }), null);
   await bounded(page.close(), null);
 }

@@ -1,13 +1,12 @@
 // WASM-mode screenshot: boot until the splash renders, then capture.
 import { chromium } from "playwright-core";
 import { files as fullflashFiles } from "./testflash.mjs";
+import { bootOwnFlash, sel } from "./lib/page.mjs";
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 page.on("pageerror", (e) => console.log("[pageerror]", String(e).slice(0, 150)));
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8080}/`, { waitUntil: "networkidle" });
-await page.click("#ff-mode-own");
-await page.setInputFiles("#fullflash", fullflashFiles);
-await page.click("#btn-start");
+await bootOwnFlash(page, fullflashFiles);
 console.log("booted; waiting for LCD content…");
 for (let t = 0; t < 240; t += 10) {
   await new Promise((r) => setTimeout(r, 10000));
@@ -17,7 +16,7 @@ for (let t = 0; t < 240; t += 10) {
 }
 await new Promise((r) => setTimeout(r, 5000));
 await page.screenshot({ path: "wasm-shot.png" });
-const lcd = await page.$("#lcd");
+const lcd = await page.$(sel("lcd"));
 if (lcd) await lcd.screenshot({ path: "wasm-shot-lcd.png" });
-console.log("status:", await page.$eval("#status-text", (e) => e.textContent));
+console.log("state:", await page.evaluate(() => window.__ui.state));
 await browser.close();
