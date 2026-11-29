@@ -33,6 +33,7 @@ fi
 
 cat > "$conf" <<EOF
 listen 443 ssl;
+http2 on;
 ssl_certificate $dir/cert.pem;
 ssl_certificate_key $dir/key.pem;
 # the published port differs from 443, so redirects must not name one
