@@ -16,7 +16,7 @@ FROM node:24.22.1-trixie-slim@sha256:89c5244bc22a9bc3287d89ebc7e49b9cb5bb84cd40e
 FROM base AS build
 RUN apt-get update \
 	&& apt-get install --no-install-recommends -y \
-		gcc=4:14.2.0-1 libc6-dev=2.41-12+deb13u4 pkg-config=1.8.1-4 \
+		gcc=4:14.2.0-1 libc6-dev=2.41-12+deb13u5 pkg-config=1.8.1-4 \
 		meson=1.7.0-1 ninja-build=1.12.1-1 libglib2.0-dev=2.84.4-3~deb13u5 xz-utils=5.8.1-1+deb13u2 \
 	&& rm -rf /var/lib/apt/lists/*
 ADD https://gitlab.freedesktop.org/-/project/2767/uploads/128da958c5bca62a4b7eae695abff645/libslirp-4.9.7.tar.xz /src/
