@@ -158,6 +158,15 @@ A byte stream both ways (TCP natively), frames `[type u8][len u8][payload]`.
 One call per phone. The relay paces `V` by wall-clock time; the cell plays
 50 frames a second of guest time (see Limits).
 
+Keys pressed in a call between two phones: the cell acknowledges CC START
+DTMF and STOP DTMF itself, and the relay, which sees both in the `T` trace,
+plays the key's tone (ITU-T Q.23 pair, encoded at start like its other
+sounds) into the other phone's `V` frames in place of the presser's speech,
+as a network does. The tone lasts until STOP DTMF, at least 100 ms and at
+most 3 s; with the relay's 0.5 s send-ahead a short press is heard for about
+that long. In calls the relay answers (300, 400), keys drive its menu
+instead.
+
 ### Online now
 
 The page's Online now (doc/s75-ui-handoff, 4.7) lists the other phones on
