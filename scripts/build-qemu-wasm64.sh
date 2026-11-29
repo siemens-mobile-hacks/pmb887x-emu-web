@@ -30,7 +30,7 @@ export PKG_CONFIG_PATH="$DEPS_ROOT/target/lib/pkgconfig"
 # invisible to configure on its own.
 export EM_PKG_CONFIG_PATH="$PKG_CONFIG_PATH"
 
-SRC="$ROOT/qemu"
+SRC="$QEMU_SRC_DIR"
 
 # clang/lld still emit wasm64 with i64 pointers, Binaryen lowers the memory
 # to wasm32 at link (-sMEMORY64=2), and the JIT backend wraps the addresses
@@ -44,7 +44,7 @@ SRC="$ROOT/qemu"
 # The build dir is never reconfigured once it exists (the configure guard
 # below), so a flags change means wiping build/qemu-wasm64 first.
 BUILD_DIR="$BUILD/qemu-wasm64"
-DIST="site/dist"
+DIST="${WEB_DIST:-site/dist}"
 
 if [ ! -f "$BUILD_DIR/build.ninja" ] || [ ! -f "$BUILD_DIR/meson-private/coredata.dat" ]; then
   echo "== configuring $BUILD_DIR"
@@ -80,7 +80,7 @@ bash scripts/check-wasm-eh.sh "$BUILD_DIR"
 # CPU and DSP state TB code addresses as constants, which arm64 reaches for
 # nothing down there (qemu/include/qemu/w64-low.h).  A build linked without
 # it runs, with that state in the heap.
-ONLY="$ROOT/qemu/configs/meson/asyncify-only.txt"
+ONLY="$SRC/configs/meson/asyncify-only.txt"
 LA="['-O3','-pthread','-sGLOBAL_BASE=262144','--emit-symbol-map','-sASYNCIFY=1','-sPROXY_TO_PTHREAD=1','-sFORCE_FILESYSTEM','-sALLOW_TABLE_GROWTH','-sTOTAL_MEMORY=2GB','-sWASM_BIGINT','-sEXPORT_ES6=1','-sASYNCIFY_IMPORTS=ffi_call_js','-sASYNCIFY_ONLY=@$ONLY','-sEXPORTED_RUNTIME_METHODS=addFunction,removeFunction,TTY,FS,ENV,HEAPU8','-sEXIT_RUNTIME=1']"
 # qom_cast_debug: OBJECT_CHECK() casts assert the QOM type on every call —
 # the display path (lcd_transfer, the LCD/SSI pin handlers) does that per

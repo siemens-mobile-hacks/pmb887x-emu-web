@@ -12,6 +12,10 @@
 #                    $WEB_BUILD/test-plugins)
 #   PMB887X_BSP_DIR  the bsp checkout (default the bsp/ submodule); every
 #                    native boot reads it through run-native.sh
+#   QEMU_SRC         the qemu source the native and wasm builds compile
+#                    (default the qemu/ submodule): a worktree of it builds
+#                    apart, with WEB_BUILD (and WEB_DIST for the wasm deploy)
+#                    pointing elsewhere too
 # The node tools take the native ones from tools/lib/build-dirs.mjs, with the
 # same defaults. QEMU_BIN, QEMU_JIT/QEMU_TCI or --a-bin/--b-bin still point
 # a single run at another binary.
@@ -19,7 +23,7 @@
 # absolute and exported, so the scripts this one runs, which may cd, see the
 # same directory.
 # Expects WEB_DIR, the repository root.
-for _v in WEB_BUILD WASM_DEPS QEMU_NATIVE_BUILD QEMU_NATIVE_TCI_BUILD TEST_PLUGINS_DIR PMB887X_BSP_DIR; do
+for _v in WEB_BUILD WASM_DEPS QEMU_NATIVE_BUILD QEMU_NATIVE_TCI_BUILD TEST_PLUGINS_DIR PMB887X_BSP_DIR QEMU_SRC; do
   if [ -n "${!_v:-}" ]; then export "$_v=$(realpath -m -- "${!_v}")"; fi
 done
 unset _v
@@ -29,6 +33,7 @@ NATIVE_BUILD="${QEMU_NATIVE_BUILD:-$BUILD/qemu-native-build}"
 NATIVE_TCI_BUILD="${QEMU_NATIVE_TCI_BUILD:-$BUILD/qemu-native-tci-build}"
 PLUGINS_DIR="${TEST_PLUGINS_DIR:-$BUILD/test-plugins}"
 BSP_DIR="${PMB887X_BSP_DIR:-$WEB_DIR/bsp}"
+QEMU_SRC_DIR="${QEMU_SRC:-$WEB_DIR/qemu}"
 
 # the pinned emsdk's environment, quietly, or what to run to get it
 use_emsdk() {

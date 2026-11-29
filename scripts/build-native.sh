@@ -29,9 +29,9 @@ set -euo pipefail
 
 MODE="${1:-jit}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SRC="$ROOT/qemu"
 WEB_DIR="$ROOT"
 source "$ROOT/scripts/build-dirs.sh"
+SRC="$QEMU_SRC_DIR"
 case "$MODE" in
   jit) OUT="$NATIVE_BUILD" ;;
   tci) OUT="$NATIVE_TCI_BUILD" ;;

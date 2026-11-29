@@ -9,7 +9,7 @@
 set -euo pipefail
 WEB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="$1"
-if grep -q -- "-wasm-use-legacy-eh=0" "$WEB_DIR/qemu/configure" &&
+if grep -q -- "-wasm-use-legacy-eh=0" "${QEMU_SRC:-$WEB_DIR/qemu}/configure" &&
    ! grep -q -- "-wasm-use-legacy-eh=0" "$BUILD_DIR/config-meson.cross"; then
   echo "$BUILD_DIR predates wasm-EH setjmp (configure CPU_CFLAGS);" \
        "remove it and run scripts/build-qemu-wasm64.sh" >&2
