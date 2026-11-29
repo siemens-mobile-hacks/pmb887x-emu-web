@@ -121,16 +121,16 @@ body { background: linear-gradient(#addb39, #adeb42 25%, #c6f76b 45%, #c6f76b 65
 
 /* ---------- info box ---------- */
 .ib { margin: 2px 4px 6px; border: 2px solid var(--olive); background: rgba(255,255,240,.6); }
-/* a value too wide to sit beside its label takes the next line, right-aligned;
-   only if it is still too wide there does its text break (a long host in
-   the Network row), its picture staying with the first piece */
+/* a value stays beside its label while its widest unbreakable piece fits
+   there, wrapping inside its own space (the Network row's picture on the
+   label's line, the host under it); otherwise it takes the next line, and
+   breaks inside a word only if that is still too narrow */
 .ibr { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 6px; padding: 1px 3px 0 6px; min-height: 31px; }
 .ibr + .ibr { border-top: 1px dotted #7d8a22; }
 .ibl { flex: none; font: 20px/24px "S75 Tiny"; color: #5b5208; padding-top: 6px; }
 .fname { word-break: break-all; }
 .devhead { flex: none; background: #fffff7; padding-bottom: 4px; }
-.ibv { flex: 1 0 auto; max-width: 100%; text-align: right; font: 30px/30px "S75 Medium"; overflow-wrap: anywhere; }
-.ibv .nobr .nw { white-space: normal; }
+.ibv { flex: 1 1 0; min-width: min-content; max-width: 100%; text-align: right; font: 30px/30px "S75 Medium"; overflow-wrap: break-word; }
 .ibv .nw { font: 24px/30px "S75 Small"; }
 .ibv .ki { vertical-align: -3px; margin-right: 4px; }
 .ibv .nobr { white-space: nowrap; }

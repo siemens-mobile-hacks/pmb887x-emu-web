@@ -299,15 +299,17 @@ function pic(p, cls) {
 }
 
 // A value of parts, "local, [0451] host, retry in 6 s" (README 6): it wraps
-// only between parts, each picture stays with its text, a host name never
-// breaks, and ", retry in N s" takes a line of its own when it doesn't fit
+// between parts, and between a picture and its text, so a host too wide to
+// sit beside the label leaves its picture on the label's line (owner); a
+// host name never breaks, and ", retry in N s" takes a line of its own when
+// it doesn't fit
 function netValue(parts) {
   const out = [];
   parts.forEach((p, i) => {
     const comma = i < parts.length - 1 ? "," : "";
     if (i) out.push(" ");
-    out.push(h("span", { class: "nobr" }, p.pic ? pic(p.pic, "ki") : null,
-      h("span", { class: "nw" }, p.text + (p.retry ? "," : comma))));
+    if (p.pic) out.push(pic(p.pic, "ki"));
+    out.push(h("span", { class: "nw" }, p.text + (p.retry ? "," : comma)));
     if (p.retry) out.push(" ", h("span", { class: "nw nobr" }, p.retry + comma));
   });
   return out;
