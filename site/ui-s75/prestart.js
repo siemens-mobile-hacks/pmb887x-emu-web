@@ -4,7 +4,7 @@
 
 import { h } from "./vdom.js";
 import { U, RX, BAD, saveSettings, nickFilter, fontSafe } from "./ctx.js";
-import { row, lab, txt, infoBox, greenBtn, smallBtn, iconBtn, field } from "./widgets.js";
+import { row, lab, txt, infoBox, greenBtn, smallBtn, iconBtn, field, fw } from "./widgets.js";
 import { fmtSize } from "./format.js";
 import { KBD_KEYBOARDS } from "../keyboards.js";
 
@@ -229,6 +229,7 @@ export function emulatorBody() {
     h("p", { class: "bcap" }, ".bin in V_Klay format"),
     lab("Setup:"),
     setupRows(),
+    startPhoneBtn(),
     lab("What to expect:"),
     EXPECT.map((t) => txt(t)),
   ];
@@ -249,12 +250,20 @@ export function emulatorBodyDesk() {
         greenBtn({ text: "Own fullflash…", test: "own-fullflash", onClick: ownFullflash }),
         h("p", { class: "bcap" }, ".bin in V_Klay format"),
         lab("Setup:"),
-        setupRows())),
+        setupRows(),
+        startPhoneBtn())),
     lab("What to expect:"),
     h("div", { class: "cols flow" },
       h("div", null, txt(EXPECT[0]), txt(EXPECT[1])),
       h("div", null, txt(EXPECT[2]), txt(EXPECT[3]))),
   ];
+}
+
+// Start's soft key as a button, the counterpart of the running controls'
+// Stop phone, with the firmware's play picture (1130)
+function startPhoneBtn() {
+  return greenBtn({ text: "Start phone", test: "start-phone", disabled: !U.s.ready,
+    iconEl: fw("1130", { cls: "bi" }), onClick: () => U.startPressed() });
 }
 
 function clearAllBtn() {

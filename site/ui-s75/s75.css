@@ -246,9 +246,6 @@ body { background: linear-gradient(#addb39, #adeb42 25%, #c6f76b 45%, #c6f76b 65
 .pwc { flex: 0 1 auto; background: #f7f3ef; }
 /* landscape: a short window gets the compact animation (1×) and less air;
    what still doesn't fit scrolls above the soft keys */
-.lay-phone.land .pwz { padding-bottom: 8px; }
-.lay-phone.land .pwd { width: max-content; height: 96px; padding: 0 28px 0 20px; gap: 18px; }
-.lay-phone.land .pwd img { width: 17px; height: 77px; }
 .lay-phone.land .ptx { margin-top: 8px; }
 .lay-phone.land .pbar { margin-top: 8px; }
 .lay-phone.land .pnote { margin: 6px 16px 8px; }

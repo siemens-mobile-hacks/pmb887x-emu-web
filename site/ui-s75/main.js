@@ -51,6 +51,7 @@ export function mount(B) {
   U.phase = phase;
   U.pushSettings = pushSettings;
   U.dropdown = dropdown;
+  U.startPressed = () => startPressed();
   U.listbox = listbox;
   U.layerView = layerView;
   // a menu remembers its opener (Options) to give the focus back on close,
