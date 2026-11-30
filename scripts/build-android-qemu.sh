@@ -1,0 +1,176 @@
+#!/bin/bash
+# The Android app's qemu (doc/android.md § 3): this fork's qemu-system-arm
+# with -display page, cross-built with the NDK for each ABI and linked
+# statically against glib, pixman and libslirp, so the one file the app runs
+# needs nothing but the system's libc.
+#
+#   scripts/build-android-qemu.sh [arm64-v8a] [x86_64]     (default: both)
+#     -> $WEB_BUILD/android-qemu/<abi>/libqemu-system-arm.so
+#
+# The app ships that file in jniLibs: Android extracts it into the app's
+# native library directory, the one place an app may execute a file from
+# (android/app/build.gradle.kts). QEMU_SRC builds another qemu tree, as for
+# the native builds (scripts/build-dirs.sh).
+#
+# What Android needs beyond a Linux build:
+# - libslirp reads the host's DNS servers from /etc/resolv.conf, which
+#   Android lacks: scripts/android/libslirp-resolv-conf.patch takes the file
+#   from SLIRP_RESOLV_CONF, which the app writes.
+# - On arm64, bionic's longjmp checks a cookie that qemu's sigaltstack
+#   coroutines (bionic has no ucontext) trip over: qemu links the checks-free
+#   setjmp in scripts/android/setjmp-aarch64, as Termux's qemu does.
+# - The bionic fixes in qemu's own sources are commits on the fork's branch.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WEB_DIR="$ROOT"
+source "$ROOT/scripts/build-dirs.sh"
+source "$ROOT/scripts/android-sdk.sh"
+SRC="$QEMU_SRC_DIR"
+
+API=28   # minSdk (android/app/build.gradle.kts): bionic has iconv from 28 on
+GLIB_VER=2.90.2
+GLIB_SHA=edf473b4f5ee70a31d2410622ee605dc4a2c8c46dbc0ec53c9abbaf3960232fd
+PIXMAN_VER=0.46.4
+PIXMAN_SHA=a098c33924754ad43f981b740f6d576c70f9ed1006e12221b1845431ebce1239
+SLIRP_VER=4.9.7
+SLIRP_SHA=d2567fa06a6357c7755d61c67293b2c0bf069b3f2173bde6b76cf768529a1938
+
+DEPS="$BUILD/android-deps"
+OUT="$BUILD/android-qemu"
+ABIS=("$@")
+[ ${#ABIS[@]} -gt 0 ] || ABIS=(arm64-v8a x86_64)
+
+[ -e "$SRC/.git" ] || git -C "$ROOT" submodule update --init qemu
+android_sdk_install
+
+DL="$DEPS/downloads"
+android_fetch "https://download.gnome.org/sources/glib/${GLIB_VER%.*}/glib-$GLIB_VER.tar.xz" \
+  "$DL/glib-$GLIB_VER.tar.xz" "$GLIB_SHA"
+android_fetch "https://www.cairographics.org/releases/pixman-$PIXMAN_VER.tar.xz" \
+  "$DL/pixman-$PIXMAN_VER.tar.xz" "$PIXMAN_SHA"
+android_fetch "https://gitlab.freedesktop.org/slirp/libslirp/-/archive/v$SLIRP_VER/libslirp-v$SLIRP_VER.tar.gz" \
+  "$DL/libslirp-v$SLIRP_VER.tar.gz" "$SLIRP_SHA"
+
+# a source tree per tarball, patched once
+unpack_src() {  # unpack_src <tarball> <dir it creates> [patch]
+  local tar=$1 dir=$2 patch=${3:-} stamp
+  stamp="$(basename "$tar")"
+  [ -z "$patch" ] || stamp+=" $(basename "$patch") $(sha256sum "$patch" | cut -c1-16)"
+  if [ "$(cat "$DEPS/src/$dir/.from" 2>/dev/null)" != "$stamp" ]; then
+    rm -rf "${DEPS:?}/src/$dir"
+    mkdir -p "$DEPS/src"
+    tar -xf "$tar" -C "$DEPS/src"
+    [ -z "$patch" ] || patch -d "$DEPS/src/$dir" -p1 -s < "$patch"
+    echo "$stamp" > "$DEPS/src/$dir/.from"
+  fi
+}
+unpack_src "$DL/glib-$GLIB_VER.tar.xz" "glib-$GLIB_VER"
+unpack_src "$DL/pixman-$PIXMAN_VER.tar.xz" "pixman-$PIXMAN_VER"
+unpack_src "$DL/libslirp-v$SLIRP_VER.tar.gz" "libslirp-v$SLIRP_VER" "$ROOT/scripts/android/libslirp-resolv-conf.patch"
+
+LDFLAGS_ANDROID="-Wl,-z,max-page-size=16384"   # devices with 16 KB pages
+
+build_abi() {
+  local abi=$1 triple cpu
+  case "$abi" in
+    arm64-v8a) triple=aarch64-linux-android; cpu=aarch64 ;;
+    x86_64) triple=x86_64-linux-android; cpu=x86_64 ;;
+    *) echo "$(basename "$0"): no ABI $abi (arm64-v8a, x86_64)" >&2; exit 2 ;;
+  esac
+  local dir="$DEPS/$abi" prefix="$DEPS/$abi/prefix"
+  local cc="$NDK_TC/bin/$triple$API-clang" cxx="$NDK_TC/bin/$triple$API-clang++"
+  mkdir -p "$dir" "$prefix"
+  # The prefix holds static libraries only, and their private dependencies
+  # must be on qemu's link line: pkg-config answers --static always. (qemu's
+  # own prefer_static links bionic's libc statically too, which it must not.)
+  printf '#!/bin/sh\nexec pkg-config --static "$@"\n' > "$dir/pkg-config"
+  chmod +x "$dir/pkg-config"
+  export PKG_CONFIG="$dir/pkg-config" PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" PKG_CONFIG_PATH=
+
+  local cross="$dir/cross.ini"
+  cat > "$cross" <<EOF
+[binaries]
+c = '$cc'
+cpp = '$cxx'
+ar = '$NDK_TC/bin/llvm-ar'
+nm = '$NDK_TC/bin/llvm-nm'
+ranlib = '$NDK_TC/bin/llvm-ranlib'
+strip = '$NDK_TC/bin/llvm-strip'
+pkg-config = 'pkg-config'
+
+[built-in options]
+c_args = ['-fPIC']
+cpp_args = ['-fPIC']
+c_link_args = ['$LDFLAGS_ANDROID']
+cpp_link_args = ['$LDFLAGS_ANDROID']
+
+[properties]
+pkg_config_libdir = '$prefix/lib/pkgconfig'
+
+[host_machine]
+system = 'android'
+cpu_family = '$cpu'
+cpu = '$cpu'
+endian = 'little'
+EOF
+
+  # meson_dep <name> <source dir> <options...>: built once per pin and ABI
+  meson_dep() {
+    local name=$1 src=$2
+    shift 2
+    local b="$dir/build-$name" stamp="$(cat "$src/.from") $*"
+    if [ "$(cat "$b/.done" 2>/dev/null)" != "$stamp" ]; then
+      rm -rf "$b"
+      meson setup "$b" "$src" --cross-file "$cross" --prefix "$prefix" --libdir lib \
+        -Dbuildtype=release -Ddefault_library=static --wrap-mode=default "$@"
+      meson install -C "$b" --quiet
+      echo "$stamp" > "$b/.done"
+    fi
+  }
+  meson_dep glib "$DEPS/src/glib-$GLIB_VER" \
+    -Dtests=false -Dintrospection=disabled -Dnls=disabled -Dselinux=disabled \
+    -Dxattr=false -Dlibmount=disabled -Dman-pages=disabled -Ddocumentation=false \
+    -Dsysprof=disabled -Dlibelf=disabled -Dglib_debug=disabled \
+    --force-fallback-for=libffi,libpcre2-8,zlib
+  meson_dep pixman "$DEPS/src/pixman-$PIXMAN_VER" \
+    -Dtests=disabled -Ddemos=disabled -Dgtk=disabled -Dlibpng=disabled -Dopenmp=disabled
+  meson_dep slirp "$DEPS/src/libslirp-v$SLIRP_VER"
+
+  local extra_ld="$LDFLAGS_ANDROID"
+  if [ "$abi" = arm64-v8a ]; then
+    local sj="$dir/setjmp"
+    mkdir -p "$sj/private"
+    for f in "$ROOT"/scripts/android/setjmp-aarch64/private-*.h; do
+      cp "$f" "$sj/private/$(basename "${f#*/private-}")"
+    done
+    "$cc" -fPIC -I"$sj" -c "$ROOT/scripts/android/setjmp-aarch64/setjmp.S" -o "$sj/setjmp.o"
+    "$NDK_TC/bin/llvm-ar" rcs "$sj/libandroid-setjmp.a" "$sj/setjmp.o"
+    extra_ld+=" -L$sj -l:libandroid-setjmp.a"
+  fi
+
+  local qb="$dir/qemu-build" conf
+  mkdir -p "$qb"
+  # one configure per tree, ABI and option set, as build-native.sh keeps its dir
+  conf="$(realpath "$SRC") $(sha256sum "$0" | cut -c1-16)"
+  if [ ! -f "$qb/build.ninja" ] || [ "$(cat "$qb/.src" 2>/dev/null)" != "$conf" ]; then
+    rm -rf "$qb"
+    mkdir -p "$qb"
+    (cd "$qb" && "$SRC/configure" \
+      --cross-prefix="$NDK_TC/bin/llvm-" --cc="$cc" --cxx="$cxx" --objcc="$cc" --host-cc=cc \
+      --target-list=arm-softmmu --without-default-features -Dbuildtype=release \
+      --disable-werror --disable-docs --disable-install-blobs --disable-qom-cast-debug \
+      --disable-tools --enable-trace-backends=nop --audio-drv-list= \
+      --enable-tcg --enable-pixman --enable-slirp \
+      --extra-ldflags="$extra_ld")
+    echo "$conf" > "$qb/.src"
+  fi
+  ninja -C "$qb" qemu-system-arm
+  mkdir -p "$OUT/$abi"
+  "$NDK_TC/bin/llvm-strip" -o "$OUT/$abi/libqemu-system-arm.so" "$qb/qemu-system-arm"
+  echo "$abi: $OUT/$abi/libqemu-system-arm.so ($(stat -c %s "$OUT/$abi/libqemu-system-arm.so") bytes)"
+}
+
+for abi in "${ABIS[@]}"; do
+  build_abi "$abi"
+done

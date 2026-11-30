@@ -1,0 +1,16 @@
+--- a/src/slirp.c
++++ b/src/slirp.c
+@@ -385,7 +385,12 @@
+ 
+ #else // !defined(_WIN32) && !defined(__APPLE__)
+ 
+-#if defined(__HAIKU__)
++#if defined(__ANDROID__)
++/* Android has no /etc/resolv.conf: the app that runs qemu writes its
++   network's servers into a file of its own and names it here */
++#define RESOLV_CONF_PATH \
++    (getenv("SLIRP_RESOLV_CONF") ? getenv("SLIRP_RESOLV_CONF") : "/etc/resolv.conf")
++#elif defined(__HAIKU__)
+ #define RESOLV_CONF_PATH "/boot/system/settings/network/resolv.conf"
+ #else
+ #define RESOLV_CONF_PATH "/etc/resolv.conf"

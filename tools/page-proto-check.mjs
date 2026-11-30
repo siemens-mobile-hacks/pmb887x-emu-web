@@ -7,7 +7,7 @@
 //
 //   node tools/page-proto-check.mjs [--qemu PATH] [--flash PATH]
 //       [--board siemens-s75] [--exit-flash PATH] [--exit-board siemens-s65]
-//       [--caps 0x37f] [--secs 90] [--mute] [--verbose]
+//       [--caps 0x77f] [--secs 90] [--mute] [--verbose]
 //
 //   --qemu     the binary (default build/qemu-native-build/qemu-system-arm)
 //   --exit-flash, --exit-board
@@ -27,7 +27,9 @@
 // KEY sequence spaced in guest time reaches key_seq_done with the spacing
 // kept; ACCESSORY changes the connector's
 // profile (cmd_seq_done, and the QOM property over QMP); CHAN_OPEN on the
-// relay brings the cell's keepalive on CHAN 1; REC brings REC_AUDIO; QUIT
+// relay brings the cell's keepalive on CHAN 1; PAUSE holds the guest clock
+// and PAUSE off starts it again; REC brings REC_AUDIO, and an END once the
+// jingle's voice stops; QUIT
 // exits 0; closing the socket ends a booted qemu too; the crashing image's
 // EXIT dump arrives on CHAN 0.
 import { spawn } from "node:child_process";
@@ -46,7 +48,7 @@ const { values: opt } = parseArgs({
     board: { type: "string", default: "siemens-s75" },
     "exit-flash": { type: "string", default: path.join(ROOT, "fullflashes/BROKEN)S66_no_recalc.bin") },
     "exit-board": { type: "string", default: "siemens-s65" },
-    caps: { type: "string", default: "0x37f" },
+    caps: { type: "string", default: "0x77f" },
     secs: { type: "string", default: "90" },
     mute: { type: "boolean", default: false },
     verbose: { type: "boolean", default: false },
@@ -60,9 +62,9 @@ const BOARDS = process.env.PMB887X_BSP_DIR
 
 const T = { HELLO: 0x01, FB: 0x02, STATUS: 0x03, CHAN: 0x04, REC_AUDIO: 0x05,
   KEY: 0x81, FB_CREDIT: 0x82, QUIT: 0x83, ACCESSORY: 0x84, CARD: 0x85, MIC: 0x86,
-  MUTE: 0x87, CHAN_IN: 0x88, CHAN_OPEN: 0x89, REC: 0x8a };
+  MUTE: 0x87, CHAN_IN: 0x88, CHAN_OPEN: 0x89, REC: 0x8a, PAUSE: 0x8b };
 const CAP_NAMES = ["KEYS_TIMED", "ACCESSORY", "CARD", "MIC", "RELAY", "GSM_STATE",
-  "BANKED", "HALTS", "MUTE", "REC_AUDIO"];
+  "BANKED", "HALTS", "MUTE", "REC_AUDIO", "PAUSE"];
 const capsText = (c) => CAP_NAMES.filter((_, i) => c & (1 << i)).join("|") || "-";
 const KEY_DOWN = 108; // linux KEY_DOWN: the S75's NAV_DOWN
 
@@ -363,8 +365,9 @@ async function main() {
     else if (p[0] === 1) st.relay += p.length - 1;
   });
   L.on(T.REC_AUDIO, (p) => {
-    st.rec.push({ freq: p.readUInt32LE(0), ch: p.readUInt16LE(4) });
-    st.recBytes += p.length - 8;
+    const r = { freq: p.readUInt32LE(0), ch: p.readUInt16LE(4), flags: p.readUInt16LE(6), bytes: p.length - 8 };
+    st.rec.push(r);
+    st.recBytes += r.bytes;
     for (let o = 8; o + 2 <= p.length; o += 2) {
       const v = p.readInt16LE(o);
       st.recEnergy += v * v;
@@ -452,6 +455,21 @@ async function main() {
   check("CHAN 1: relay opened by CHAN_OPEN", st.relay > 0, `${st.relay} bytes`);
   L.send(T.CHAN_OPEN, Buffer.from([1, 0]));
 
+  // PAUSE: the guest clock holds while paused and goes on after
+  if (WANT_CAPS & 0x400) {
+    L.send(T.PAUSE, Buffer.from([1]));
+    await sleep(300);
+    const v0 = st.last.vclock;
+    await sleep(1000);
+    const v1 = st.last.vclock;
+    L.send(T.PAUSE, Buffer.from([0]));
+    await L.until(() => st.last.vclock > v1, 10000);
+    const v2 = st.last.vclock;
+    check("PAUSE: guest time holds, and goes on after", v1 === v0 && v2 > v1,
+      `${(Number(v1 - v0) / 1e6).toFixed(1)} ms of guest time in 1 s paused, ` +
+      `${(Number(v2 - v1) / 1e6).toFixed(1)} ms after PAUSE off`);
+  }
+
   // REC: on since HELLO, so the jingle came as REC_AUDIO; nothing once off
   if (WANT_CAPS & 0x200) {
     L.send(T.REC, Buffer.from([0]));
@@ -464,6 +482,12 @@ async function main() {
       n > 0 && rms > 0 && st.recBytes === n && f && f.freq > 0 && f.ch >= 1,
       f ? `${n} bytes (${(n / (f.freq * f.ch * 2)).toFixed(2)} s at ${f.freq} Hz x${f.ch}), rms ${rms.toFixed(0)}, ` +
         `${st.rec.length} messages, ${st.recBytes - n} after off` : "none");
+    // the jingle's voice stopped: an END with no frames, after frames
+    const end = st.rec.findIndex((r) => r.flags & 1);
+    check("REC_AUDIO: END once the voice stops", end > 0 && st.rec[end].bytes === 0 &&
+      st.rec.slice(0, end).some((r) => r.bytes > 0),
+      end >= 0 ? `message ${end + 1} of ${st.rec.length}, ${st.rec[end].bytes} bytes, ` +
+        `${st.rec.slice(0, end).reduce((a, r) => a + r.bytes, 0)} bytes before it` : "no END");
   }
 
   check("FB: never more than the credits", st.overdraw === 0 && st.badFb === 0,

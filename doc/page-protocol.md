@@ -85,7 +85,7 @@ write waits for the host instead.
 | 0x02 | `FB` | `u16 width`, `u16 height` (the console's size), `u16 x`, `u16 y`, `u16 w`, `u16 h` (the rectangle that follows), then `w*h` pixels XRGB8888 (`u32` `0x00RRGGBB`, little-endian), rows packed with no padding |
 | 0x03 | `STATUS` | the 64-byte record below |
 | 0x04 | `CHAN` | `u8 channel` (0 serial, 1 relay), then the bytes |
-| 0x05 | `REC_AUDIO` | `u32 frequency`, `u16 channels`, `u16 0`, then S16LE interleaved frames of the mixed output (44100 Hz stereo). Frames come only while the guest's output voice runs; a gap is silence. |
+| 0x05 | `REC_AUDIO` | `u32 frequency`, `u16 channels`, `u16 flags`, then S16LE interleaved frames of the mixed output (44100 Hz stereo). Frames come only while the guest's output voice runs; a gap is silence. Flag 0x1 `END`: the output voice stopped once its queue played out (the moment the wasm ring's `streaming` drops), sent with no frames; a page that plays the stream (the Android app, [android.md](android.md)) plays a short sound out whole on it instead of waiting for its cushion. |
 
 ### caps (`HELLO`)
 
@@ -101,6 +101,7 @@ write waits for the host instead.
 | 0x0080 | `HALTS` | `STATUS.halts` counts idle halts. Never set by a native qemu: the counter exists only in the wasm build. |
 | 0x0100 | `MUTE` | `MUTE` silences the audio output without stopping it |
 | 0x0200 | `REC_AUDIO` | `REC` turns the `REC_AUDIO` stream on and off |
+| 0x0400 | `PAUSE` | `PAUSE` stops and starts the guest |
 
 A bit is set only when the qemu was built with the feature. Upstream's qemu
 has no card assist, afe-mic, gsm-relay, `ms-state`, bank or halt counter.
@@ -170,6 +171,7 @@ a command has been applied, so that nothing waits a full period for those.
 | 0x88 | `CHAN` | `u8 channel`, then the bytes (relay input); bytes the relay's input ring has no room for are dropped |
 | 0x89 | `CHAN_OPEN` | `u8 channel`, `u8 open`, as `wasm_gsmrelay_open` |
 | 0x8A | `REC` | `u8 on`: a capture on the default audio backend, the one the board's sound plays through |
+| 0x8B | `PAUSE` | `u8 on`: QMP's `stop` (`vm_stop(RUN_STATE_PAUSED)`): guest time stops with the guest, so keys, sound and the cell hold too; off restarts a guest this message stopped and nothing else. The Android app's host sends it while the app is off screen. |
 
 **Keys.**
 - `seq` increases by one per `KEY`.
