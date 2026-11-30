@@ -150,6 +150,7 @@ export class NativeEngine {
     this.readId = 0;
     this.incoming = new Map();  // "id:path" -> the file its pieces fill
     this.killing = false;
+    this.startSent = false;
     this.startedP = new Promise((resolve, reject) => { this.startedOk = resolve; this.startedFail = reject; });
     this.exitedP = new Promise((resolve) => { this.exitedOk = resolve; });
     this.defineMembers();
@@ -349,14 +350,19 @@ export class NativeEngine {
     while (this.outQ.length && this.putsOut < PUTS_IN_FLIGHT) {
       const m = this.outQ.shift()();
       if (m.t === "put") this.putsOut++;
+      else if (m.t === "start") this.startSent = true;
       this.port.postMessage(m);
     }
   }
 
+  // ahead of the pieces still to go (a card image's can be GiBs): the run is
+  // over. One whose start never went has no qemu to answer with its exit.
   kill() {
     if (!this.running) return;
     this.killing = true;
-    this.later({ t: "kill" });
+    this.outQ.length = 0;
+    this.port.postMessage({ t: "kill" });
+    if (!this.startSent) this.onExit(-1);
   }
 
   // a start that failed: whatever the host started anyway is killed, and

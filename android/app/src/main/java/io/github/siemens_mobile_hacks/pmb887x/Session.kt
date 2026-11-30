@@ -58,6 +58,9 @@ fun qemuProcess(cmd: List<String>, dir: File, qenv: Map<String, String>, extra: 
 
 class Session(val runDir: File, private val events: SessionEvents) {
     private val lock = Object()
+    // the link's writes, in order: a qemu that stopped reading (hung) blocks
+    // one, under this alone, so kill(), which takes lock, still goes through
+    private val writeLock = Object()
     private var process: Process? = null
     private var sock: LocalSocket? = null
     private var out: OutputStream? = null
@@ -99,7 +102,7 @@ class Session(val runDir: File, private val events: SessionEvents) {
         val p = qemuProcess(prefix + listOf(qemu.path) + built.args, runDir, built.env, extraEnv).start()
         synchronized(lock) {
             process = p
-            if (disposed) p.destroyForcibly()
+            if (disposed || killed) p.destroyForcibly()
         }
         val output = Thread({ readOutput(p) }, "qemu-output").apply { start() }
         val link = Thread({ readLink(p, sockFile) }, "qemu-link").apply { start() }
@@ -131,17 +134,19 @@ class Session(val runDir: File, private val events: SessionEvents) {
 
     private fun readLink(p: Process, sockFile: File) {
         val s = connectLink(sockFile) { p.isAlive } ?: return
-        synchronized(lock) {
-            if (exited || disposed) {
-                s.close()
-                return
+        synchronized(writeLock) {
+            val queued = synchronized(lock) {
+                if (exited || disposed) {
+                    s.close()
+                    return
+                }
+                sock = s
+                out = s.outputStream
+                pending.toList().also { pending.clear() }
             }
-            sock = s
-            out = s.outputStream
             try {
-                for (b in pending) out!!.write(b)
+                for (b in queued) s.outputStream.write(b)
             } catch (_: IOException) {}
-            pending.clear()
         }
         val d = Deframer(events::message)
         val buf = ByteArray(256 * 1024)
@@ -167,12 +172,13 @@ class Session(val runDir: File, private val events: SessionEvents) {
     }
 
     private fun write(b: ByteArray) {
-        synchronized(lock) {
-            if (exited) return
-            val o = out
-            if (o == null) {
-                pending += b
-                return
+        synchronized(writeLock) {
+            val o = synchronized(lock) {
+                if (exited) return
+                out ?: run {
+                    pending += b
+                    return
+                }
             }
             try {
                 o.write(b)
@@ -212,12 +218,12 @@ class Session(val runDir: File, private val events: SessionEvents) {
         }
     }
 
+    // before the launch too: qemu is killed as soon as it is started
     fun kill() {
         synchronized(lock) {
-            val p = process ?: return
             if (exited) return
             killed = true
-            p.destroyForcibly()
+            process?.destroyForcibly()
         }
     }
 

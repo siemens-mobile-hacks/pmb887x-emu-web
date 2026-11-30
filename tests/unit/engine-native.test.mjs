@@ -248,3 +248,30 @@ test("native engine: a start abandoned with its pieces still out kills at once a
   mod.abandon();
   assert.deepEqual(port.sent.map((m) => m.t), ["put", "put", "kill"]);
 });
+
+test("native engine: a kill goes ahead of the pieces still to go, and none follow it", () => {
+  const { port, mod } = live();
+  mod.writeFile("/data/card.img", new Uint8Array(40 << 20));   // 5 pieces
+  mod.cardInsert("/data/card.img");
+  assert.deepEqual(port.sent.map((m) => m.t), ["put", "put"]);
+  mod.kill();
+  port.onmessage({ data: { t: "took" } });
+  port.onmessage({ data: { t: "took" } });
+  assert.deepEqual(port.sent.map((m) => m.t), ["put", "put", "kill"]);
+  assert.equal(mod.running, true);   // until the host's exit
+});
+
+test("native engine: a kill before the start went ends the run at once", async () => {
+  const port = fakePort();
+  let code = null;
+  const mod = new NativeEngine(port, ALL, { onExit: (c) => (code = c) });
+  mod.writeFile("/data/card.img", new Uint8Array(40 << 20));
+  mod.start([]);
+  mod.kill();
+  assert.deepEqual(port.sent.map((m) => m.t), ["put", "put", "kill"]);
+  assert.equal(code, -1);
+  assert.equal(mod.running, false);
+  assert.equal(port.closed, true);
+  await mod.settled();
+  await mod.startedP;
+});

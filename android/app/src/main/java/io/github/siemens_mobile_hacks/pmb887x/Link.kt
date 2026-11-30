@@ -43,7 +43,8 @@ class Link(
     // the page's messages in order, off the main thread: a piece is on disk
     // before the message after it
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
-    private var session: Session? = null   // worker thread only
+    // made and dropped on the worker thread; a kill reaches it from the main thread too
+    @Volatile private var session: Session? = null
     private var started = false            // worker thread: one start per port
     private var lost: String? = null       // worker thread: a run file not written before the start
     private val inFlight = Semaphore(PIECES_IN_FLIGHT)
@@ -84,7 +85,12 @@ class Link(
             return
         }
         if (m.has("bin")) pending = m
-        else later { handle(m, null) }
+        else {
+            // at once as well: the worker may be stuck writing to a qemu
+            // that stopped reading, the very one Force stop is for
+            if (m.optString("t") == "kill") session?.kill()
+            later { handle(m, null) }
+        }
     }
 
     private fun session(): Session = session ?: Session(host.newRunDir(), events).also { session = it }
@@ -139,7 +145,8 @@ class Link(
                         post(JSONObject().put("t", "missing").put("id", id).put("path", path))
                     }
                 }
-                "kill" -> session?.kill()
+                // one whose start never came: the page has ended it itself
+                "kill" -> if (started) session?.kill() else drop()
             }
         } catch (e: Exception) {
             postError(e.message ?: e.toString())
@@ -248,6 +255,7 @@ class Link(
     // the run directory once it has
     fun pageGone() {
         closed = true
+        session?.kill()
         later {
             val s = session
             if (s == null) drop()
