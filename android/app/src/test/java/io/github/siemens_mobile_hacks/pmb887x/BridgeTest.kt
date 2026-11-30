@@ -110,4 +110,16 @@ class BridgeTest {
             }
         }
     }
+
+    @Test
+    fun aSaveKeepsThePagesName() {
+        val types = mapOf("png" to "image/png", "mp4" to "video/mp4", "bin" to "application/octet-stream")
+        val type = { name: String, page: String -> saveType(name, page) { types[it] } }
+        assertEquals("application/octet-stream", type("pmb887x-siemens-s75-20261129-221339-serial.log", "text/plain"))
+        assertEquals("image/png", type("pmb887x-siemens-s75-20261129-221327.png", "image/png"))
+        assertEquals("video/mp4", type("pmb887x-siemens-s75-20261129-221321.MP4", "video/mp4"))
+        assertEquals("application/octet-stream", type("s75 modified.bin", ""))
+        assertEquals("text/plain", type("notes", "text/plain"))
+        assertEquals("application/octet-stream", type("notes", ""))
+    }
 }

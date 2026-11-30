@@ -22,6 +22,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.webkit.MimeTypeMap
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
@@ -232,7 +233,9 @@ class MainActivity : Activity(), LinkListener {
             "save" -> {
                 saveAsk?.let { (old, r) -> answer(r, old, error = "another save is open") }
                 saveAsk = id to reply
-                val type = m.optString("type").ifEmpty { "application/octet-stream" }
+                val type = saveType(m.optString("name"), m.optString("type")) {
+                    MimeTypeMap.getSingleton().getMimeTypeFromExtension(it)
+                }
                 val i = Intent(Intent.ACTION_CREATE_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE)
                     .setType(type)

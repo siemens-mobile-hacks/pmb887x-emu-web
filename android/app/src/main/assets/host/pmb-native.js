@@ -8,6 +8,10 @@
 //                     false when the user cancelled
 (() => {
   if (globalThis.pmbNative) return;
+  // The WebView has showDirectoryPicker with no picker behind it: every call
+  // rejects at once with an AbortError (WebView 157). Without it the page's
+  // folderApi() is false and the UI offers no folder card (doc/android.md § 6).
+  delete globalThis.showDirectoryPicker;
   let seq = 0;
   let host = null;
   const calls = new Map();

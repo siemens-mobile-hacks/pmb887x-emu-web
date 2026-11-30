@@ -184,3 +184,15 @@ fun nativeArgs(
     }
     return NativeRun(out, qenv)
 }
+
+// The type a page's save asks Android's create-document picker for. The
+// provider appends its type's extension to a name whose own extension maps to
+// another type: the page's text/plain "…-serial.log" was saved as
+// "…-serial.log.txt" on Android 11, which knows no type for .log. For
+// application/octet-stream it keeps the name as it is. typeOf: an
+// extension's type (MimeTypeMap), null where it has none.
+fun saveType(name: String, pageType: String, typeOf: (String) -> String?): String {
+    val ext = name.substringAfterLast('.', "").lowercase()
+    if (ext.isEmpty()) return pageType.ifEmpty { "application/octet-stream" }
+    return typeOf(ext) ?: "application/octet-stream"
+}
