@@ -42,6 +42,10 @@ const CHAN_SERIAL = 0;
 // files cross the port in pieces: one IPC message has a size limit, and a
 // card image can be 2 GiB
 const PIECE = 8 << 20;
+// Pieces on their way to the host at once: it answers each with "took" once
+// written, so a card image of a gigabyte is never in its memory whole (the
+// Android app's Java heap is a few hundred MB)
+const PUTS_IN_FLIGHT = 2;
 const CARD_EJECT = 1, CARD_INSERT = 2, CARD_UNMOUNT = 3;
 const MIC_SAMPLES = 2048;   // per MIC, as the wasm build's buffer holds
 const SERIAL_LOG = "/serial.log";   // app.js SERIAL_PATH, until tapSerial() names it
@@ -132,6 +136,8 @@ export class NativeEngine {
     this.running = false;      // started and not yet exited
     this.exited = false;
     this.muted = null;         // the last MUTE asked for, sent once live
+    this.outQ = [];            // messages behind the puts in flight, made when sent
+    this.putsOut = 0;
     this.fb = { w: 0, h: 0, dirty: 0, px: new Uint32Array(0), u8: new Uint8Array(0) };
     this.st = {
       vclock: 0, fbUpdates: 0, halts: 0, keyLastAt: 0, keySeqDone: 0, cmdSeqDone: 0,
@@ -273,7 +279,8 @@ export class NativeEngine {
 
   card(op, path = "") {
     const seq = this.cardSeq = ++this.cmdSeq;
-    if (this.running) this.port.postMessage({ t: "card", seq, op, path });
+    // behind the card image's puts
+    if (this.running) this.later({ t: "card", seq, op, path });
   }
 
   mute(on) {
@@ -313,7 +320,7 @@ export class NativeEngine {
     const id = ++this.readId;
     return new Promise((resolve, reject) => {
       this.reads.set(id, { resolve, reject, path });
-      this.port.postMessage({ t: "read", id, path });
+      this.later({ t: "read", id, path });
     });
   }
 
@@ -325,23 +332,40 @@ export class NativeEngine {
   put(path, bytes, size) {
     let at = 0;
     do {
-      const end = Math.min(size, at + PIECE);
-      this.port.postMessage({ t: "put", path, at, bytes: bytes.slice(at, end) });
+      const from = at, end = Math.min(size, at + PIECE);
+      this.outQ.push(() => ({ t: "put", path, at: from, bytes: bytes.slice(from, end) }));
       at = end;
     } while (at < size);
+    this.pump();
+  }
+
+  // a message that keeps its place behind the puts still to go
+  later(m) {
+    this.outQ.push(() => m);
+    this.pump();
+  }
+
+  pump() {
+    while (this.outQ.length && this.putsOut < PUTS_IN_FLIGHT) {
+      const m = this.outQ.shift()();
+      if (m.t === "put") this.putsOut++;
+      this.port.postMessage(m);
+    }
   }
 
   kill() {
     if (!this.running) return;
     this.killing = true;
-    this.port.postMessage({ t: "kill" });
+    this.later({ t: "kill" });
   }
 
   // a start that failed: whatever the host started anyway is killed, and
   // nothing of it reaches the page (its exit would end the run after it)
   abandon() {
+    // no "took" comes once unwired: the kill goes ahead of what waits
+    this.outQ.length = 0;
     this.port.onmessage = null;
-    this.kill();
+    if (this.running) this.port.postMessage({ t: "kill" });
     this.running = this.live = false;
     this.port.close();
   }
@@ -351,7 +375,7 @@ export class NativeEngine {
     for (const [path, f] of this.files) {
       if (path.startsWith("/boards/") || path.startsWith("/data/")) this.put(path, f.bytes, f.size);
     }
-    this.port.postMessage({ t: "start", argv, env: { ...this.env } });
+    this.later({ t: "start", argv, env: { ...this.env } });
   }
 
   // a piece of a file the bridge sends: id 0 for the run directory's files at
@@ -382,6 +406,11 @@ export class NativeEngine {
         break;
       case "stderr": this.opts.printErr?.(m.line); break;
       case "piece": this.onPiece(m); break;
+      // a put written (or refused: an error came first)
+      case "took":
+        this.putsOut = Math.max(0, this.putsOut - 1);
+        this.pump();
+        break;
       // a read that found no file
       case "missing": {
         const r = this.reads.get(m.id);
@@ -405,6 +434,7 @@ export class NativeEngine {
     }
     this.reads.clear();
     this.incoming.clear();
+    this.outQ.length = 0;
     this.startedOk();   // a qemu that ended while it started has still started
     this.port.close();
     this.exitedOk();

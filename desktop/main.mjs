@@ -117,12 +117,16 @@ function wire(port) {
   port.on("message", async ({ data: m }) => {
     try {
       switch (m?.t) {
+        // each piece answered once written, so the page sends the next
+        // (engine-native.js PUTS_IN_FLIGHT)
         case "put":
           try {
             session().put(m.path, m.at, m.bytes);
           } catch (e) {
             if (!started) lost ??= String(m.path);
             throw e;
+          } finally {
+            post({ t: "took" });
           }
           break;
         case "start":

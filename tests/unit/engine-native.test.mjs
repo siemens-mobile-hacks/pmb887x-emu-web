@@ -212,3 +212,39 @@ test("native engine: a failed start kills what the host started, and its exit ne
   assert.equal(port.onmessage, null);
   assert.equal(mod.running, false);
 });
+
+test("native engine: two pieces in flight at most; the start and a card insert keep their place behind them", () => {
+  const port = fakePort();
+  const mod = new NativeEngine(port, ALL, {});
+  const MiB = 1 << 20;
+  mod.writeFile("/data/card.img", new Uint8Array(20 * MiB));   // 3 pieces of 8 MiB at most
+  mod.start([]);
+  const kinds = () => port.sent.map((m) => (m.t === "put" ? `put@${m.at / MiB}` : m.t));
+  assert.deepEqual(kinds(), ["put@0", "put@8"]);
+  port.onmessage({ data: { t: "took" } });
+  assert.deepEqual(kinds(), ["put@0", "put@8", "put@16"]);
+  port.onmessage({ data: { t: "took" } });
+  assert.deepEqual(kinds().at(-1), "start");
+  port.onmessage({ data: { t: "started" } });
+  port.sent.length = 0;
+  // one of the start's pieces is still out: one more may go
+  mod.writeFile("/data/card.img", new Uint8Array(20 * MiB));
+  mod.cardInsert("/data/card.img");
+  assert.deepEqual(kinds(), ["put@0"]);
+  port.onmessage({ data: { t: "took" } });
+  assert.deepEqual(kinds(), ["put@0", "put@8"]);
+  port.onmessage({ data: { t: "took" } });
+  assert.deepEqual(kinds(), ["put@0", "put@8", "put@16"]);
+  port.onmessage({ data: { t: "took" } });
+  assert.deepEqual(kinds(), ["put@0", "put@8", "put@16", "card"]);
+});
+
+test("native engine: a start abandoned with its pieces still out kills at once and sends none of the rest", () => {
+  const port = fakePort();
+  const mod = new NativeEngine(port, ALL, {});
+  mod.writeFile("/data/card.img", new Uint8Array(40 << 20));   // 5 pieces
+  mod.start([]);
+  assert.equal(port.sent.filter((m) => m.t === "put").length, 2);
+  mod.abandon();
+  assert.deepEqual(port.sent.map((m) => m.t), ["put", "put", "kill"]);
+});
