@@ -245,7 +245,12 @@ const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 19);
 // instead (a phone's Chrome through tools/perf/adbtun.mjs, with the page
 // port reversed to it): the run opens a tab of its own and closes it, the
 // flash goes to the page through DevTools, and cpu is not measured.
+// SCENEBENCH_PAGE=<url prefix> with it takes the page already open there
+// (the Android app's WebView, which opens no tabs: doc/android.md § 7) and
+// reloads it instead; the dist is then the app's own. A native engine has
+// no instruction count, so its boot is done at bootGuestS of guest time.
 const cdp = process.env.SCENEBENCH_CDP;
+const attachTo = cdp && process.env.SCENEBENCH_PAGE;
 const browserName = process.env.SCENEBENCH_BROWSER || "chromium";
 // the pid keeps concurrent runs (parbench.sh, perf/swab.sh) apart
 const outBase = path.join(here, `../tests/results/scenebench-${scenarioName}-` +
@@ -253,7 +258,7 @@ const outBase = path.join(here, `../tests/results/scenebench-${scenarioName}-` +
 
 const SNAP = `(() => {
   const m = window.__qemu;
-  const r = { t: performance.now(), v: Number(m._wasm_vclock()), insns: Number(m._wasm_insns()),
+  const r = { t: performance.now(), v: Number(m._wasm_vclock()), insns: m._wasm_insns ? Number(m._wasm_insns()) : null,
     fb: Number(m._wasm_fb_updates()), ui: ${UI_READ} };
   const ptr = m._wasm_audio_ring_ptr ? Number(m._wasm_audio_ring_ptr()) : 0;
   if (ptr) {
@@ -284,8 +289,10 @@ async function runOnce(spec, run) {
     : await chromium.launch({ headless: true, args: ["--autoplay-policy=no-user-gesture-required",
       ...(devtools ? [`--remote-debugging-port=${devtools}`] : []),
       ...(process.env.SCENEBENCH_CHROME_ARGS ? process.env.SCENEBENCH_CHROME_ARGS.split(" ") : [])] });
-  const p = cdp ? await browser.contexts()[0].newPage()
+  const p = attachTo ? browser.contexts()[0].pages().find((x) => x.url().startsWith(attachTo))
+    : cdp ? await browser.contexts()[0].newPage()
     : await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  if (!p) throw new Error(`no page at ${attachTo}`);
   let pageErr = null, serialExit = false;
   p.on("pageerror", (e) => { pageErr = String(e).slice(0, 200); });
   const conMatch = process.env.SCENEBENCH_CONSOLE;
@@ -303,7 +310,8 @@ async function runOnce(spec, run) {
   const result = { dist: spec, run };
   try {
     const q = distQuery(spec);
-    await p.goto(`http://127.0.0.1:${port}/?dist=${distDir(spec)}${q ? "&" + q : ""}`,
+    if (attachTo) await p.reload({ waitUntil: "domcontentloaded", timeout: 120000 });
+    else await p.goto(`http://127.0.0.1:${port}/?dist=${distDir(spec)}${q ? "&" + q : ""}`,
       { waitUntil: "domcontentloaded", timeout: 120000 });
     // the scenes are measured without the GSM network the page gives EL71
     // by default, as the numbers before it were
@@ -334,7 +342,7 @@ async function runOnce(spec, run) {
     const t0 = Date.now();
     await pressStart(p);
     // Playwright's own timeout does not hold on a frozen page
-    await pageCall(p.waitForFunction(() => !!window.__qemu?._wasm_insns, null, { timeout: 240000 }),
+    await pageCall(p.waitForFunction(() => !!(window.__qemu?._wasm_insns || window.__qemu?.native), null, { timeout: 240000 }),
                    "waiting for the engine", 245000);
 
     const grab = () => pageCall(p.evaluate(() => {
@@ -396,6 +404,10 @@ async function runOnce(spec, run) {
       await sleep(1000);
       if ((Date.now() - t0) / 1000 > 300) fail("guest never went idle");
       const c = await snap("boot");
+      if (c.insns == null) {
+        if (c.v / 1e9 >= (sc.bootGuestS ?? 30)) break;
+        continue;
+      }
       quiet = (c.insns - last.insns) / ((c.t - last.t) / 1000) < 8e6 ? quiet + 1 : 0;
       last = c;
       if ((Date.now() - t0) / 1000 >= 15 && quiet >= 4 && c.insns >= sc.bootInsns) break;
@@ -472,7 +484,7 @@ async function runOnce(spec, run) {
     Object.assign(result, {
       wall: +wall.toFixed(1),
       vratio: +((c.v - a.v) / 1e9 / wall).toFixed(3),
-      mips: +((c.insns - a.insns) / 1e6 / wall).toFixed(1),
+      mips: c.insns == null ? null : +((c.insns - a.insns) / 1e6 / wall).toFixed(1),
       fps: +((c.fb - a.fb) / wall).toFixed(1),
       cpu: +((cpu1 - cpu0) / wall).toFixed(3),
     });
@@ -503,7 +515,8 @@ async function runOnce(spec, run) {
     result.error = String(e.message || e).slice(0, 300);
     await shoot("fail");
   }
-  if (cdp) await p.close().catch(() => {});
+  if (attachTo) await p.evaluate(() => window.__uiCtx?.B.stop()).catch(() => {});
+  else if (cdp) await p.close().catch(() => {});
   await browser.close();
   return result;
 }
