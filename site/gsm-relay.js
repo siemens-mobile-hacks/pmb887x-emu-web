@@ -2,8 +2,8 @@
 // calls and USSD between the phones of every page (and real phones) on one
 // relay server. qemu's cell (hw/gsm/gsm-relay.c)
 // talks the relay's byte protocol over a chardev that is the page
-// (ui/page-fork.c: "-chardev wasm-gsm", read with _wasm_gsmrelay_take, written
-// with _wasm_gsmrelay_put, the link's state given with _wasm_gsmrelay_open),
+// (ui/page-fork.c: "-chardev wasm-gsm", which the engine's relayTake reads
+// and relayPut writes, the link's state given with relayOpen),
 // and this carries the bytes over a WebSocket to serve.mjs's /gsmrelay,
 // which pipes them to the relay's TCP port.
 //
@@ -34,17 +34,17 @@ const NUMBER = 0x4e;     // 'N'
 // relay is not reachable; retried after a backoff), "off" after stop().
 // onChange("state"), onChange("number") and onChange("online") follow each
 // change.
-// alive(): is the module still running? Once it says no, or a call into the
-// module throws (it aborted), the link stops by itself.
+// alive(): is the engine still running? Once it says no, or a call into the
+// engine throws (it aborted), the link stops by itself.
 // presence: { show, nick }, what the relay is told first; setPresence()
 // changes it.
 // online: { numbers: [{ number, nick }], others } from the relay, null until
 // its first list on this link: the other phones that show their number, and
 // how many other phones are connected, shown or not.
 export class GsmRelay {
-  constructor(module, { url = relayUrl(), onChange = () => {}, alive = () => true,
+  constructor(emu, { url = relayUrl(), onChange = () => {}, alive = () => true,
     presence = { show: false, nick: "" } } = {}) {
-    this.m = module;
+    this.emu = emu;
     this.url = url;
     this.onChange = onChange;
     this.alive = alive;
@@ -91,8 +91,8 @@ export class GsmRelay {
     this.setState("off");
   }
 
-  // fn() against the module, unless it is gone: then the link stops
-  withModule(fn) {
+  // fn() against the engine, unless it is gone: then the link stops
+  withEmu(fn) {
     if (this.state === "off") return;
     try {
       if (!this.alive()) throw new Error("the emulator has exited");
@@ -125,8 +125,8 @@ export class GsmRelay {
       this.presenceAt = 0;
       this.onlineParts = [];
       this.sendPresence();
-      this.withModule(() => {
-        this.m._wasm_gsmrelay_open(1);
+      this.withEmu(() => {
+        this.emu.relayOpen(true);
         this.setState("online");
       });
     };
@@ -137,7 +137,7 @@ export class GsmRelay {
       this.watch(data);
       this.pending.push(data);
       this.pendingBytes += data.length;
-      this.withModule(() => this.feed());
+      this.withEmu(() => this.feed());
       if (this.ws !== ws) return;
       if (this.pendingBytes > PENDING_MAX) {
         ws.close();
@@ -151,7 +151,7 @@ export class GsmRelay {
       if (this.ws !== ws) return;
       this.ws = null;
       this.online = null;
-      this.withModule(() => this.m._wasm_gsmrelay_open(0));
+      this.withEmu(() => this.emu.relayOpen(false));
       if (this.state === "off") return;
       const now = Date.now();
       if (this.openedAt && now - this.openedAt >= HELD_MS) this.backoff = BACKOFF_MIN;
@@ -243,13 +243,10 @@ export class GsmRelay {
 
   // into qemu's ring as far as it has room; the rest waits for the next poll
   feed() {
-    const m = this.m;
-    const buf = Number(m._wasm_gsmrelay_buf());
     while (this.pending.length) {
       const d = this.pending[0];
       const n = Math.min(d.length, RELAY_BUF);
-      m.HEAPU8.set(d.subarray(0, n), buf);
-      const took = m._wasm_gsmrelay_put(n);
+      const took = this.emu.relayPut(d.subarray(0, n));
       this.pendingBytes -= took;
       if (took < d.length) this.pending[0] = d.subarray(took);
       else this.pending.shift();
@@ -258,21 +255,19 @@ export class GsmRelay {
   }
 
   poll() {
-    this.withModule(() => this.pump());
+    this.withEmu(() => this.pump());
   }
 
   pump() {
-    const m = this.m;
-    if (!m._wasm_gsmrelay_ready()) return;
+    const emu = this.emu;
+    if (!emu.relayReady()) return;
     if (!this.ws && Date.now() >= this.retryAt) this.connect();
     if (this.pending.length) this.feed();
-    const buf = Number(m._wasm_gsmrelay_buf());
-    let len;
-    while ((len = m._wasm_gsmrelay_take()) > 0) {
+    let d;
+    while ((d = emu.relayTake())) {
       if (this.ws?.readyState !== WebSocket.OPEN) continue;
-      const d = m.HEAPU8.slice(buf, buf + len);
       this.ws.send(d);
-      this.bytes.out += len;
+      this.bytes.out += d.length;
       this.skipFrames(d);
       this.sendPresence();
     }

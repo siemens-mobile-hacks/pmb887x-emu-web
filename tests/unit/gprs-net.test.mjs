@@ -18,14 +18,13 @@ const { GprsNet } = await import("../../site/gprs-net.js");
 function rig({ put = () => 1 } = {}) {
   FakeSocket.made = [];
   let queued = 0;
-  const m = {
-    HEAPU8: new Uint8Array(2048),
-    _wasm_net_attach: () => 1, _wasm_net_buf: () => 0, _wasm_net_put: put,
-    _wasm_net_take: () => (queued > 0 ? (queued--, 60) : 0),
+  const emu = {
+    netAttach: () => true, netPut: put,
+    netTake: () => (queued > 0 ? (queued--, new Uint8Array(60)) : null),
   };
   const states = [];
   let traffic = 0;
-  const g = new GprsNet(m, {
+  const g = new GprsNet(emu, {
     url: "ws://gw/gprs",
     onChange: (what) => {
       if (what === "traffic") traffic++;
@@ -40,7 +39,7 @@ test("GprsNet: start() dials only when the phone first sends", (t) => {
   t.mock.timers.enable({ apis: ["Date", "setInterval"], now: 1e9 });
   const { g, states, last } = rig();
   let queued = 0;
-  g.m._wasm_net_take = () => (queued > 0 ? (queued--, 60) : 0);
+  g.emu.netTake = () => (queued > 0 ? (queued--, new Uint8Array(60)) : null);
   g.start();
   t.mock.timers.tick(10 * 60e3);           // ten minutes of 20 ms polls, no frame
   assert.equal(FakeSocket.made.length, 0);
@@ -212,7 +211,7 @@ test("GprsNet: reads the cell's ms-state once a second, notices each change, nev
   const { g, states } = rig();
   let ms = 0, reads = 0;
   const notices = [];
-  g.m._wasm_gsm_state = () => (reads++, ms);
+  g.emu.gsmState = () => (reads++, ms);
   g.ms = 0;
   g.onChange = (what) => { if (what === "gsm") notices.push(g.ms); else states.push(g.state); };
   g.start();
@@ -236,7 +235,7 @@ test("GprsNet: reads the cell's ms-state once a second, notices each change, nev
   assert.equal(reads, after);
 });
 
-test("GprsNet: a dist without _wasm_gsm_state has ms null and is never asked", (t) => {
+test("GprsNet: an engine without gsmState has ms null and is never asked", (t) => {
   t.mock.timers.enable({ apis: ["Date", "setInterval"], now: 1e9 });
   const { g } = rig();
   assert.equal(g.ms, null);
@@ -246,9 +245,9 @@ test("GprsNet: a dist without _wasm_gsm_state has ms null and is never asked", (
   g.stop();
 });
 
-test("GprsNet: a module with _wasm_gsm_state starts at 0, not registered", () => {
+test("GprsNet: an engine with gsmState starts at 0, not registered", () => {
   FakeSocket.made = [];
-  const g = new GprsNet({ _wasm_gsm_state: () => 1 }, { url: "ws://gw/gprs" });
+  const g = new GprsNet({ gsmState: () => 1 }, { url: "ws://gw/gprs" });
   assert.equal(g.ms, 0);
   assert.equal(g.registered, false);
 });

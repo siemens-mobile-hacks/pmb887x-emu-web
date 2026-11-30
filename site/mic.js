@@ -2,14 +2,15 @@
 // asks for it only when the mic button is pressed (getUserMedia needs https
 // or localhost), captures it in an AudioContext at the device's own rate
 // (Firefox will not connect a stream to a context of another rate), averages
-// it down to the mic ADC's 8 kHz, and hands 16-bit samples to qemu
-// (ui/page-wasm.c _wasm_mic_buf / _wasm_mic_put), where the AFE model takes them
-// as its mic ADC input (hw/arm/pmb887x/dsp/peripheral/afe.c). No mic, or
-// none allowed: the ADC hears silence, as before.
+// it down to the mic ADC's 8 kHz, and hands 16-bit samples to the engine's
+// micPut, where the AFE model takes them as its mic ADC input
+// (hw/arm/pmb887x/dsp/peripheral/afe.c). No mic, or none allowed: the ADC
+// hears silence, as before.
 
 const RATE = 8000;
 const CHUNK = 2048;         // ~43 ms at 48 kHz; at most MIC_BUF samples once at 8 kHz
 const MIC_BUF = 2048;       // MIC_BUF_SAMPLES in qemu/ui/page-wasm.c
+const NONE = new Int16Array(0);
 const CANCELLED = Symbol("mic start cancelled");
 
 // onEnd(): the browser ended the capture by itself (the device unplugged,
@@ -17,7 +18,8 @@ const CANCELLED = Symbol("mic start cancelled");
 export class Mic {
   constructor({ onEnd = () => {} } = {}) {
     this.onEnd = onEnd;
-    this.m = null;          // the running qemu module, or null
+    this.emu = null;        // the running engine, or null
+    this.buf = new Int16Array(MIC_BUF);
     this.stream = null;
     this.ctx = null;
     this.node = null;
@@ -34,9 +36,9 @@ export class Mic {
   get on() { return !!this.stream; }
   get pending() { return !!this.starting; }
 
-  // the module of the run; null between runs (samples are then thrown away)
-  attach(module) {
-    this.m = module?._wasm_mic_put ? module : null;
+  // the engine of the run; null between runs (samples are then thrown away)
+  attach(emu) {
+    this.emu = emu?.micPut ? emu : null;
   }
 
   // true: the mic is on; false: a stop() came while the browser was still
@@ -95,7 +97,7 @@ export class Mic {
   }
 
   stop() {
-    if (this.stream) this.m?._wasm_mic_put(0);   // what it queued is not for the next call
+    if (this.stream) this.emu?.micPut(NONE);   // what it queued is not for the next call
     this.gen++;
     this.starting = null;
     this.stream?.getTracks().forEach((t) => t.stop());
@@ -105,9 +107,9 @@ export class Mic {
   }
 
   put(f32) {
-    const m = this.m;
-    if (!m) return;
-    const buf = new Int16Array(m.HEAPU8.buffer, Number(m._wasm_mic_buf()), MIC_BUF);
+    const emu = this.emu;
+    if (!emu) return;
+    const buf = this.buf;
     let n = 0;
     for (let i = 0; i < f32.length && n < MIC_BUF; i++) {
       this.acc += f32[i];
@@ -119,7 +121,7 @@ export class Mic {
       buf[n++] = v >= 1 ? 32767 : v <= -1 ? -32768 : Math.round(v * 32767);
     }
     if (!n) return;
-    const kept = m._wasm_mic_put(n);
+    const kept = emu.micPut(buf.subarray(0, n));
     this.samples += kept;
     this.dropped += n - kept;
   }

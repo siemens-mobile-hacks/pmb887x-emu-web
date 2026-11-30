@@ -1,7 +1,7 @@
 // The phone's Internet in the browser (doc/gsm-network.md). qemu's built-in
-// GSM cell hands the phone's IP side to the page as Ethernet frames
-// (ui/page-wasm.c: a port on the cell's hub, read with _wasm_net_take, written
-// with _wasm_net_put), and this relays them over a WebSocket to the GPRS
+// GSM cell hands the phone's IP side to the page as Ethernet frames (on wasm,
+// ui/page-wasm.c: a port on the cell's hub, which the engine's netTake reads
+// and netPut writes), and this relays them over a WebSocket to the GPRS
 // gateway at /gprs (bts-emulator's gprs-gw), where a slirp of its own is the
 // phone's network: the phone is 10.0.2.15, its gateway 10.0.2.2, its DNS
 // 10.0.2.3, and the operator's WAP and MMS settings work unchanged.
@@ -35,12 +35,12 @@ const REFUSED_FINAL = new Set([4003, 4004, 4009]);
 const TRAFFIC_MS = 250;
 
 // the size of qemu's staging buffer (NET_FRAME_MAX in qemu/ui/page-wasm.c):
-// _wasm_net_put checks the length only after the copy into it
+// wasm_net_put checks the length only after the copy into it
 const NET_FRAME_MAX = 1600;
 
-// The phone as the cell sees it: _wasm_gsm_state() returns gsm-bts's
+// The phone as the cell sees it: the engine's gsmState() returns gsm-bts's
 // "ms-state" bits (GSM_BTS_MS_* in qemu/hw/gsm/gsm-bts.h), read once a
-// second from the poll below. A dist without the export leaves ms null.
+// second from the poll below. An engine without it leaves ms null.
 export const MS_REGISTERED = 1;
 export const MS_GPRS_ATTACHED = 2;
 export const MS_PDP_ACTIVE = 4;
@@ -56,8 +56,8 @@ const GSM_POLL_MS = 1000;
 // no frames come here and no link is dialled: only ms is followed, and the
 // state stays "idle", which the UI draws from ms alone.
 export class GprsNet {
-  constructor(module, { url = gatewayUrl(), onChange = () => {}, local = false } = {}) {
-    this.m = module;
+  constructor(emu, { url = gatewayUrl(), onChange = () => {}, local = false } = {}) {
+    this.emu = emu;
     this.url = url;
     this.local = local;
     this.onChange = onChange;
@@ -74,7 +74,7 @@ export class GprsNet {
     this.openedAt = 0;
     this.noticed = 0;    // frames in + out at the last traffic notice
     this.noticedAt = 0;
-    this.ms = module._wasm_gsm_state ? 0 : null;
+    this.ms = emu.gsmState ? 0 : null;
     this.msAt = 0;
   }
 
@@ -117,9 +117,7 @@ export class GprsNet {
       if (!(e.data instanceof ArrayBuffer) || !this.attached) return;
       const len = e.data.byteLength;
       if (len > NET_FRAME_MAX) return;
-      const m = this.m;
-      m.HEAPU8.set(new Uint8Array(e.data), Number(m._wasm_net_buf()));
-      if (m._wasm_net_put(len)) {
+      if (this.emu.netPut(new Uint8Array(e.data))) {
         this.frames.in++;
         this.bytes.in += len;
       }
@@ -143,12 +141,12 @@ export class GprsNet {
   // the phone's frames go out as they come; none queue while offline, and
   // one that finds no link dials it once the backoff allows
   poll() {
-    const m = this.m;
+    const emu = this.emu;
     if (this.ms !== null) {
       const now = Date.now();
       if (now - this.msAt >= GSM_POLL_MS) {
         this.msAt = now;
-        const ms = m._wasm_gsm_state();
+        const ms = emu.gsmState();
         if (ms !== this.ms) {
           this.ms = ms;
           this.onChange("gsm");
@@ -156,17 +154,16 @@ export class GprsNet {
       }
     }
     if (this.local) return;
-    if (!this.attached && !(this.attached = !!m._wasm_net_attach())) return;
-    const buf = Number(m._wasm_net_buf());
-    let len;
-    while ((len = m._wasm_net_take()) > 0) {
+    if (!this.attached && !(this.attached = emu.netAttach())) return;
+    let frame;
+    while ((frame = emu.netTake())) {
       if (this.ws?.readyState !== WebSocket.OPEN) {
         if (!this.ws && Date.now() >= this.retryAt) this.connect();
         continue;
       }
-      this.ws.send(m.HEAPU8.slice(buf, buf + len));
+      this.ws.send(frame);
       this.frames.out++;
-      this.bytes.out += len;
+      this.bytes.out += frame.length;
     }
     const n = this.frames.in + this.frames.out;
     if (n !== this.noticed) {

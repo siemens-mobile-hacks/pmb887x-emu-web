@@ -19,23 +19,20 @@ const frame = (type, payload) => [type.charCodeAt(0), payload.length, ...payload
 const entry = (num, nick = "") => [num.length, ...enc(num), enc(nick).length, ...enc(nick)];
 const part = (i, n, others, entries) => frame("o", [i, n, others >> 8, others & 255, ...entries.flat()]);
 
-// a relay link on a fake module; out() queues bytes the cell sends
+// a relay link on a fake engine; out() queues bytes the cell sends
 function rig(presence = { show: true, nick: "Max" }) {
   FakeSocket.made = [];
   const out = [];
-  const m = {
-    HEAPU8: new Uint8Array(8192),
-    _wasm_gsmrelay_ready: () => 1, _wasm_gsmrelay_buf: () => 0, _wasm_gsmrelay_open: () => {},
-    _wasm_gsmrelay_put: (n) => n,
-    _wasm_gsmrelay_take: () => {
+  const emu = {
+    relayReady: () => true, relayOpen: () => {},
+    relayPut: (bytes) => bytes.length,
+    relayTake: () => {
       const d = out.shift();
-      if (!d) return 0;
-      m.HEAPU8.set(d, 0);
-      return d.length;
+      return d ? Uint8Array.from(d) : null;
     },
   };
   const changes = [];
-  const r = new GsmRelay(m, { url: "ws://x/gsmrelay", onChange: (w) => changes.push(w), presence });
+  const r = new GsmRelay(emu, { url: "ws://x/gsmrelay", onChange: (w) => changes.push(w), presence });
   r.pump();
   const ws = FakeSocket.made[0];
   ws.open();

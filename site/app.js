@@ -1,11 +1,10 @@
-// qemu-pmb887x web frontend.
-//
-// Boots the wasm-compiled qemu-system-arm (arm-softmmu + the wasm64 TCG
-// backend + the `-display wasm` backend) entirely in the browser:
-//   - the fullflash picked by the user is written into the emscripten MEMFS,
+// qemu-pmb887x's page: the phone, run by an engine: qemu compiled to wasm in
+// the browser (engine-wasm.js), or a native qemu in the desktop and Android
+// apps (engine-native.js):
+//   - the fullflash picked by the user is written into the engine's files,
 //   - board configs are unpacked from boards.tar,
 //   - PMB887X_* env vars mirror the pmb887x-emu-mcp `load` tool options,
-//   - the LCD is repainted from the wasm framebuffer on requestAnimationFrame,
+//   - the LCD is repainted from the engine's screen on requestAnimationFrame,
 //   - every on-screen keypad <button data-key> maps to the same qcodes the
 //     MCP `press_key` tool uses (converted to linux keycodes, which is what
 //     this qemu fork's input layer consumes).
@@ -22,6 +21,7 @@ import { loadSiemensFW } from "./siemensfw.js";
 import { GprsNet } from "./gprs-net.js";
 import { GsmRelay, relayOffered, simImsi } from "./gsm-relay.js";
 import { Mic } from "./mic.js";
+import { wasmEngine } from "./engine-wasm.js";
 import { CardSync, cardImageName } from "./sdcard.js";
 import { buildShortUA } from "./ua.js";
 import { bootSettings, BOOT_DEFAULTS, store } from "./settings.js";
@@ -106,20 +106,26 @@ let firstFrameV = null;
 let lastForced = false;
 // what reading the picked fullflash said (applyFullflashFile)
 let detectInfo = null;
-let qemuModule = null;   // current emscripten module instance
-let running = false;     // a guest is live (the module object outlives it)
+let emu = null;          // the last run's engine (engine-wasm.js, engine-native.js)
+let running = false;     // a guest is live (the engine outlives it)
 let gprsNet = null;      // the GSM cell's IP side (gprs-net.js) while it runs
 let runGsm = false;      // the run has the GSM cell
 let gsmRelay = null;     // the cell's link to the virtual network's relay (gsm-relay.js)
 let relayAvail = false;  // does this server pipe /gsmrelay to a relay?
 let relayRun = false;    // does this run's cell have the relay chardev?
-// The module object outlives the guest, but its wasm exports do not:
-// emscripten replaces them with stubs that abort ("called after runtime
-// exit") once main() has returned, and the stale module of a finished run is
-// still assigned while the next one boots. Everything that calls into wasm
-// asks for the module here; only FS reads (the exports, the serial log) go to
-// qemuModule directly, since MEMFS survives the exit.
-const liveModule = () => (running ? qemuModule : null);
+// The engine outlives the guest, but its calls into the guest do not (on
+// wasm, emscripten replaces the exports with stubs that abort, "called after
+// runtime exit", once main() has returned), and the last run's engine is still
+// assigned while the next one boots. Everything that calls into the guest asks
+// for the engine here; only file reads (the downloads, the serial log) go to
+// emu directly, since the run's files outlive it.
+const liveEmu = () => (running ? emu : null);
+// for debugging and the tools: window.__emu is the engine, window.__qemu a
+// wasm run's emscripten Module
+const debugHooks = () => {
+  window.__emu = emu;
+  window.__qemu = emu.module ?? null;
+};
 let rafHandle = 0;
 let serialTimer = 0;
 let boards = [];         // [{id, file}] parsed from boards.tar
@@ -894,9 +900,9 @@ function releaseHeap(mod) {
 
 // Starts qemu for both boot paths: factory and engine are the build's
 // module factory and its prefetched module, opts more Module settings,
-// setup(mod) fills MEMFS and the environment before main(), and
-// report(read, code) hands logs out on exit — read(path) gives a MEMFS file
-// or null — before the page's own exit handling. A prefetched module that
+// setup(emu) writes the run's files and environment before main(), and
+// report(read, code) hands logs out on exit — read(path) gives a file of the
+// run or null — before the page's own exit handling. A prefetched module that
 // does not instantiate (one fetched before a deploy no longer fits the
 // loader) is dropped, and the factory is called once more without it, so
 // the loader fetches the engine itself.
@@ -922,7 +928,7 @@ async function launch(spec) {
 // page, and a guest whose threads have died can only be ended by
 // terminating them (forceStop).
 let enginePool = null;   // the list of the factory call under way or live
-const engineWorkers = new WeakMap();   // Module -> its workers
+const engineWorkers = new WeakMap();   // engine -> its workers
 {
   const Worker = window.Worker;
   window.Worker = new Proxy(Worker, {
@@ -933,12 +939,12 @@ const engineWorkers = new WeakMap();   // Module -> its workers
     },
   });
 }
-// modules ended by forceStop(): an onExit that still comes is not news
-const forcedModules = new WeakSet();
-const exitedModules = new WeakSet();
+// engines ended by forceStop(): an onExit that still comes is not news
+const forcedEmus = new WeakSet();
+const exitedEmus = new WeakSet();
 
 function startQemu({ factory, engine, args, opts, setup, report }) {
-  let modRef = null; // FS access in onExit (qemuModule not yet assigned)
+  let run = null;   // the engine, from preRun on: onExit comes before emu is assigned
   let fail = null;
   const failed = new Promise((_, reject) => {
     fail = (e) => reject(new EngineInstantiateError(String(e), { cause: e }));
@@ -949,32 +955,32 @@ function startQemu({ factory, engine, args, opts, setup, report }) {
     ...engineInstantiate(engine, fail),
     ...opts,
     onExit: (code) => {
-      if (modRef) exitedModules.add(modRef);
-      if (forcedModules.has(modRef)) return;
+      if (run) exitedEmus.add(run);
+      if (forcedEmus.has(run)) return;
       // before the runtime tears the page down
-      if (modRef) {
+      if (run) {
         const read = (p) => {
-          try { return new TextDecoder("latin1").decode(modRef.FS.readFile(p)); }
+          try { return new TextDecoder("latin1").decode(run.readFile(p)); }
           catch { return null; }
         };
         try { report(read, code); } catch (e) { /* page going down anyway */ }
       }
       onGuestExit(code);
-      releaseHeap(modRef);
+      releaseHeap(run?.module);
     },
     preRun: (mod) => {
-      modRef = mod;
-      engineWorkers.set(mod, pool);
-      tapSerial(mod);   // every byte the guest prints, as it prints it
-      setup(mod);
+      run = wasmEngine(mod);
+      engineWorkers.set(run, pool);
+      tapSerial(run);   // every byte the guest prints, as it prints it
+      setup(run);
       // ?env=NAME=VAL (repeatable): extra environment — e.g.
       // env=QEMU_COSTACK=1 logs the stacks a coroutine switch unwinds
       for (const kv of QS.getAll("env")) {
         const i = kv.indexOf("=");
-        if (i > 0) mod.ENV[kv.slice(0, i)] = kv.slice(i + 1);
+        if (i > 0) run.setEnv(kv.slice(0, i), kv.slice(i + 1));
       }
     },
-  });
+  }).then(() => run);
   // a failed start (its factory promise rejects, or the prefetched engine
   // did not instantiate and the call never settles) ends its pool before
   // launch() retries or reports it
@@ -1021,11 +1027,11 @@ async function bootSuite(url) {
     checkCancel();
     const factory = await loadFactory();
     checkCancel();
-    // the last run's module must not hold its heap while the loader allocates
+    // the last run's engine must not hold its heap while the loader allocates
     // this one's
-    qemuModule = null;
-    window.__qemu = null;
-    qemuModule = await launch({
+    emu = null;
+    window.__qemu = window.__emu = null;
+    emu = await launch({
       factory,
       engine: engineWasmMod,
       args: [
@@ -1043,13 +1049,10 @@ async function bootSuite(url) {
         const ser = read("/serial.log");
         if (ser != null) window.__suiteReport?.(ser, code);
       },
-      setup: (mod) => {
-        mod.FS.mkdirTree("/data");
-        mod.FS.writeFile("/data/tcgisa.bin", bytes);
-      },
+      setup: (run) => run.writeFile("/data/tcgisa.bin", bytes),
     });
     setProgress("");
-    window.__qemu = qemuModule; // debugging hook (same as the phone boot)
+    debugHooks(); // as the phone boot
     startSerial();
     running = true;
     runStartedAt = Date.now();
@@ -1103,11 +1106,11 @@ async function runEsnRecovery(identity, device) {
 }
 
 // Restart's boot files: copies of the flash and EFA the last run left in its
-// MEMFS, main .bin first. Read here rather than in boot(), whose scope every
-// closure handed to the next module shares: one that named the last module
+// files, main .bin first. Read here rather than in boot(), whose scope every
+// closure handed to the next engine shares: one that named the last engine
 // there would keep it and its heap alive for the next run's life.
-function restartFiles(mod, flashName) {
-  const read = (path) => (mod.FS.analyzePath(path).exists ? mod.FS.readFile(path) : null);
+function restartFiles(run, flashName) {
+  const read = (path) => (run.exists(path) ? run.readFile(path) : null);
   const flash = read(FULLFLASH_PATH);
   if (!flash) throw new Error("the last run's flash is gone");
   const efa = read(FULLFLASH_PATH + ".cfi-efa");
@@ -1115,7 +1118,7 @@ function restartFiles(mod, flashName) {
 }
 
 // restart ("Restart" on Phone stopped): the last run's phone again, from the flash and
-// EFA that run left in its MEMFS, with no key work: they have the keys
+// EFA that run left in its files, with no key work: they have the keys
 async function boot({ restart = false } = {}) {
   if (!DIST_OK) return;   // setError() at load already said why (blocking)
   // guest op-suite mode: no fullflash, no boards.tar needed
@@ -1124,7 +1127,7 @@ async function boot({ restart = false } = {}) {
     return;   // otherwise setError() at load already said why
   }
 
-  if (restart && (!qemuModule?.FS || !ranDevice || running)) return;
+  if (restart && (!emu || !ranDevice || running)) return;
   if (!restart && !firmwareReady()) { render(); return; }
 
   // boards.tar populates the device list and feeds preRun's untar — never
@@ -1207,8 +1210,8 @@ async function boot({ restart = false } = {}) {
     const shim = (f) => ({ name: f.name, arrayBuffer: async () => f.bytes.buffer });
     if (restart) {
       // a force-stopped native qemu's files come back once its process has gone
-      await qemuModule.settled?.();
-      const files = restartFiles(qemuModule, flashName ?? "fullflash.bin");
+      await emu.settled?.();
+      const files = restartFiles(emu, flashName ?? "fullflash.bin");
       file = shim(files[0]);
       sidecars = files.slice(1).map(shim);
     } else if (ffMode === "preset") {
@@ -1447,12 +1450,12 @@ async function boot({ restart = false } = {}) {
     keyReport = report;
     ranDevice = device;
     ranFlashName = flashName;
-    // the last run's module must not hold its heap while the loader allocates
+    // the last run's engine must not hold its heap while the loader allocates
     // this one's. A Restart keeps it until this launch is in: one that fails
     // leaves Phone stopped with the last run's flash to save.
-    if (!restart) qemuModule = null;
-    window.__qemu = null;
-    qemuModule = await launch({
+    if (!restart) emu = null;
+    window.__qemu = window.__emu = null;
+    emu = await launch({
       factory,
       // the prefetched module, when there is one: instantiation only —
       // no download, no re-compile
@@ -1466,43 +1469,37 @@ async function boot({ restart = false } = {}) {
       // the lockstep driver installs window.__lockstepReport
       report: (read, code) =>
         window.__lockstepReport?.(read("/serial.log"), read("/lockstep.log"), code),
-      setup: (mod) => {
-        mod.FS.mkdirTree("/boards");
-        untar(boardsBuf, (name, data) => {
-          const path = "/boards/" + name;
-          mod.FS.mkdirTree(path.split("/").slice(0, -1).join("/"));
-          mod.FS.writeFile(path, data);
-        });
-        mod.FS.mkdirTree("/data");
-        // canOwn: MEMFS takes these buffers as they are instead of a copy
-        mod.FS.writeFile(FULLFLASH_PATH, flashBytes, { canOwn: true });
-        if (cardBytes) mod.FS.writeFile(CARD_PATH, cardBytes, { canOwn: true });
+      setup: (run) => {
+        untar(boardsBuf, (name, data) => run.writeFile("/boards/" + name, data));
+        // own: the engine takes these buffers as they are instead of a copy
+        run.writeFile(FULLFLASH_PATH, flashBytes, { own: true });
+        if (cardBytes) run.writeFile(CARD_PATH, cardBytes, { own: true });
         for (const [suffix, bytes] of sidecarBytes)
-          mod.FS.writeFile(FULLFLASH_PATH + suffix, bytes, { canOwn: true });
-        mod.ENV.PMB887X_BOARD = `/boards/${device}.toml`;
-        mod.ENV.PMB887X_STARTUP = startup;
-        mod.ENV.PMB887X_FLASH0_OTP0 = otp0;
-        mod.ENV.PMB887X_FLASH0_OTP1 = otp1;
+          run.writeFile(FULLFLASH_PATH + suffix, bytes, { own: true });
+        run.setEnv("PMB887X_BOARD", `/boards/${device}.toml`);
+        run.setEnv("PMB887X_STARTUP", startup);
+        run.setEnv("PMB887X_FLASH0_OTP0", otp0);
+        run.setEnv("PMB887X_FLASH0_OTP1", otp1);
         // ?lockstep=1: built-in guest-state fold (wasm64 backend; read by
         // tools/lockstep-wasm.mjs) — env-driven twin of the
         // tests/lockstep.c plugin. Extra ls-* params map to
         // W64_LOCKSTEP_* (insns, period, epoch, meminsns, mem, from, to).
         if (QS.get("lockstep")) {
-          mod.ENV.W64_LOCKSTEP = "1";
+          run.setEnv("W64_LOCKSTEP", "1");
           for (const k of ["insns", "period", "epoch", "meminsns", "mem", "from", "to"]) {
             const v = QS.get("ls-" + k);
-            if (v != null) mod.ENV["W64_LOCKSTEP_" + k.toUpperCase()] = v;
+            if (v != null) run.setEnv("W64_LOCKSTEP_" + k.toUpperCase(), v);
           }
         }
       },
     });
-    // the module's onExit keeps setup() and with it this scope alive for the
-    // whole run: MEMFS has the image now, so the page lets go of it (not in
-    // setup, which launch() may run a second time)
+    // the engine's onExit keeps setup() and with it this scope alive for the
+    // whole run: the engine has the image now, so the page lets go of it (not
+    // in setup, which launch() may run a second time)
     flashBytes = null;
     // a guest that ended while it started (bad arguments, a failed board
     // init) has had its onGuestExit already: nothing of the run starts
-    if (exitedModules.has(qemuModule)) return;
+    if (exitedEmus.has(emu)) return;
   } catch (e) {
     setEmuState("idle");
     if (!startCancelled(e) && e !== ENGINE_BROKEN) {
@@ -1517,30 +1514,30 @@ async function boot({ restart = false } = {}) {
   const noEfa = device.startsWith("lg-") && !sidecarBytes.some(([s]) => s === ".cfi-efa");
   sidecarBytes = null;
   setProgress("");
-  window.__qemu = qemuModule; // debugging hook
+  debugHooks();
   startPainting();
   startSerial();
   running = true;
-  if (mic.on) mic.attach(qemuModule);   // turned on before Start
+  if (mic.on) mic.attach(emu);   // turned on before Start
   runStartedAt = Date.now();
   noEfaWarning = noEfa;
   setEmuState("running");
   refreshTyping();
-  attachAudio();   // needs liveModule(); the worklet loads on its own time
+  attachAudio();   // needs liveEmu(); the worklet loads on its own time
   // a dist built before the export existed runs without the phone's Internet;
   // a native qemu's cell has it through its own slirp, and reports only its state
   runGsm = gsm;
-  const netLocal = !qemuModule._wasm_net_attach && !!qemuModule.netLocal;
-  if (gsm && (qemuModule._wasm_net_attach || (netLocal && qemuModule._wasm_gsm_state))) {
-    gprsNet = new GprsNet(qemuModule, { onChange: onGprsChange, local: netLocal });
+  const netLocal = !emu.netAttach && emu.netLocal;
+  if (gsm && (emu.netAttach || (netLocal && emu.gsmState))) {
+    gprsNet = new GprsNet(emu, { onChange: onGprsChange, local: netLocal });
     window.__gprsNet = gprsNet; // debugging and tools/gprscheck.mjs --web
     gprsNet.start();
     renderGprs();
   }
   // a dist built before the wasm-gsm chardev existed has no relay
-  if (relayRun && qemuModule._wasm_gsmrelay_ready) {
-    const mod = qemuModule;
-    gsmRelay = new GsmRelay(mod, { onChange: () => uiEmit("net"), alive: () => liveModule() === mod,
+  if (relayRun && emu.relayReady) {
+    const run = emu;
+    gsmRelay = new GsmRelay(run, { onChange: () => uiEmit("net"), alive: () => liveEmu() === run,
       presence: { show: bootSettings.showNum, nick: bootSettings.nick } });
     window.__gsmRelay = gsmRelay; // debugging
     gsmRelay.start();
@@ -1715,28 +1712,29 @@ function stop() {
     // flushing the capture takes a moment, in which the guest can exit on its
     // own — then there is nothing left to stop, and onGuestExit already
     // put the page back to idle
-    const m = liveModule();
-    if (!m?._wasm_quit) return;
+    const m = liveEmu();
+    if (!m) return;
     // a guest whose threads are gone cannot act on a quit request; one that
     // does not act on it is the UI's Stopping popup's (Force stop) after 5 s
     if (stalled) { forceStop(m); return; }
-    m._wasm_quit();
+    m.quit();
     setProgress("stopping");
   });
 }
 
-// Stop's last resort, for a guest that does not act on _wasm_quit(): its
-// workers are terminated and the page does the exit handling itself. MEMFS
-// lives on the page's thread, so the exports still work afterwards. Not the
-// first thing Stop does: qemu's own shutdown is what writes back the flash.
+// Stop's last resort, for a guest that does not act on quit(): its workers
+// are terminated and the page does the exit handling itself. A wasm run's
+// MEMFS lives on the page's thread, so the downloads still work afterwards.
+// Not the first thing Stop does: qemu's own shutdown is what writes back the
+// flash.
 
 function forceStop(m) {
-  forcedModules.add(m);
+  forcedEmus.add(m);
   for (const w of engineWorkers.get(m) ?? []) w.terminate();
   m.kill?.();   // a native qemu is a process of its own
   lastForced = true;
   onGuestExit(-1);
-  releaseHeap(m);
+  releaseHeap(m.module);
   if (!exitReport) setProgress("force stopped");
 }
 
@@ -1928,9 +1926,9 @@ function cardStart(on) {
 // writes the phone made since cardTick last looked
 function cardUnseenWrites(m) {
   try {
-    return !!m?._wasm_card_writes && m._wasm_card_writes() !== Math.max(cardWrites, 0);
+    return !!m?.cardWrites && m.cardWrites() !== Math.max(cardWrites, 0);
   } catch {
-    return false;   // the module is gone
+    return false;   // the engine is gone
   }
 }
 
@@ -1938,12 +1936,13 @@ function cardStop() {
   if (cardTimer) clearInterval(cardTimer);
   cardTimer = null;
   // the phone's last writes still go to the folder, after any operation
-  // under way: the image is taken now, the next run may replace the module
-  const m = qemuModule, sync = cardSync;
+  // under way: the image is taken now, the next run may replace the engine
+  const m = emu, sync = cardSync;
   // a native qemu without card assist (upstream's) counts no writes: its
   // card, left in the run directory, is pulled whatever the phone did
-  const uncounted = !!m?.native && !m._wasm_card_writes;
-  if (m?.native) {
+  const native = m?.kind === "native";
+  const uncounted = native && !m.cardWrites;
+  if (native) {
     // the card as the process left it, which comes back once it has gone
     // (at once after its own exit; a force stop waits for the kill)
     if (sync && (cardDirty || cardUnseenWrites(m) || uncounted)) {
@@ -1957,34 +1956,34 @@ function cardStop() {
     }
     return;
   }
-  if (sync && (cardDirty || cardUnseenWrites(m)) && m?.FS) {
+  if (sync && (cardDirty || cardUnseenWrites(m)) && m) {
     cardDirty = false;
     let img = null;
     try {
-      img = m.FS.readFile(CARD_PATH);
+      img = m.readFile(CARD_PATH);
     } catch (e) {
       cardLog("Card sync failed: " + e.message);
     }
     if (img) cardRunExclusive(() => cardPull(m, sync, img), true);
-  } else if (cardRun && cardImage && !sync && m?.FS) {
+  } else if (cardRun && cardImage && !sync && m) {
     // an image card keeps what the phone wrote, as a real one: the next
     // run starts from it (Card downloads it)
     try {
-      cardImage = { ...cardImage, bytes: m.FS.readFile(CARD_PATH) };
-    } catch { /* the module is gone: the picked image stays */ }
+      cardImage = { ...cardImage, bytes: m.readFile(CARD_PATH) };
+    } catch { /* the engine is gone: the picked image stays */ }
   }
 }
 
 // the card's image to the folder. A pull that fails is tried again, with a
 // growing wait, by cardTick while the run lasts (the phone's changes are only
 // in the image until then); after the run, by the next boot with this folder
-async function cardPull(m, sync, img = m.readRunFile ? null : m.FS.readFile(CARD_PATH)) {
+async function cardPull(m, sync, img = m.readRunFile ? null : m.readFile(CARD_PATH)) {
   // a native qemu's card is in its run directory (engine-native.js)
   img ??= await m.readRunFile(CARD_PATH);
   try {
     await sync.pull(img);
   } catch (e) {
-    if (sync === cardSync && liveModule() === m) {
+    if (sync === cardSync && liveEmu() === m) {
       cardFailure("save");
     } else {
       cardPending = { sync, img };
@@ -2033,7 +2032,7 @@ async function cardRunExclusive(fn, queue = false) {
 // seen; | 0x10 waiting for the firmware's card timer), with a counter while
 // it changes; returns the state without the flag
 function cardShowState(m) {
-  const raw = m?._wasm_card_state ? m._wasm_card_state() : -1;
+  const raw = m?.cardState ? m.cardState() : -1;
   const st = raw < 0 ? raw : raw & 0xF;
   const now = performance.now();
   if (st !== cardState) {
@@ -2046,9 +2045,9 @@ function cardShowState(m) {
 }
 
 function cardTick() {
-  const m = liveModule();
+  const m = liveEmu();
   if (cardRun) cardShowState(m);
-  if (!m?._wasm_card_writes || !cardSync || cardBusy) return;
+  if (!m?.cardWrites || !cardSync || cardBusy) return;
   const now = performance.now();
   // Refresh contents' retries take the schedule until they run out
   if (cardManual > 0) {
@@ -2058,7 +2057,7 @@ function cardTick() {
     }
     return;
   }
-  const w = m._wasm_card_writes();
+  const w = m.cardWrites();
   if (w !== cardWrites) {
     if (cardWrites >= 0) cardDirty = true;
     cardWrites = w;
@@ -2078,8 +2077,8 @@ function cardWait(m, done, ms = 10000) {
     const t0 = performance.now();
     const step = () => {
       try {
-        if (liveModule() !== m) return reject(CARD_GONE);
-        if (m._wasm_card_done() >= done) return resolve();
+        if (liveEmu() !== m) return reject(CARD_GONE);
+        if (m.cardDone() >= done) return resolve();
         if (performance.now() - t0 > ms) return reject(new Error("the emulator did not answer"));
         setTimeout(step, 20);
       } catch (e) {
@@ -2096,14 +2095,14 @@ function cardSettle(m) {
   return new Promise((resolve) => {
     const t0 = performance.now();
     const step = () => {
-      if (liveModule() !== m) return resolve(-1);
+      if (liveEmu() !== m) return resolve(-1);
       let st;
       try {
         st = cardShowState(m);
       } catch {
         return resolve(-1);
       }
-      if (!m._wasm_card_state || st === 0 || st === 1 || st === 4) return resolve(st);
+      if (!m.cardState || st === 0 || st === 1 || st === 4) return resolve(st);
       if (performance.now() - t0 > CARD_SETTLE_MS) return resolve(st);
       setTimeout(step, 250);
     };
@@ -2113,21 +2112,21 @@ function cardSettle(m) {
 
 // the phone unmounts the card itself first (as "Eject card": it writes its
 // FAT and drops its cache, so taking the card out gives no "Data lost"):
-// wasm_card_unmount, then wait until the phone has stopped writing.
+// cardUnmount, then wait until the phone has stopped writing.
 // Returns false when the firmware cannot be asked (the old way then).
 async function cardUnmount(m) {
-  if (!m._wasm_card_unmount) return false;
-  m._wasm_card_unmount();
+  if (!m.cardUnmount) return false;
+  m.cardUnmount();
   const t0 = performance.now();
-  while (m._wasm_card_unmount_state() === 1) {
+  while (m.cardUnmountState() === 1) {
     if (performance.now() - t0 > 5000) return false;
     await new Promise((r) => setTimeout(r, 20));
   }
-  if (m._wasm_card_unmount_state() !== 2) return false;
-  let w = m._wasm_card_writes(), quiet = performance.now();
+  if (m.cardUnmountState() !== 2) return false;
+  let w = m.cardWrites(), quiet = performance.now();
   while (performance.now() - quiet < 600 && performance.now() - t0 < 8000) {
     await new Promise((r) => setTimeout(r, 50));
-    const w2 = m._wasm_card_writes();
+    const w2 = m.cardWrites();
     if (w2 !== w) { w = w2; quiet = performance.now(); }
   }
   return true;
@@ -2137,28 +2136,24 @@ async function cardUnmount(m) {
 async function cardPush(m) {
   const clean = await cardUnmount(m);
   console.log("[card] clean unmount:", clean);
-  const d0 = m._wasm_card_done();
+  const d0 = m.cardDone();
   try {
-    m._wasm_card_eject();
+    m.cardEject();
     await cardWait(m, d0 + 1);
-    const out = m.readRunFile ? await m.readRunFile(CARD_PATH) : m.FS.readFile(CARD_PATH);
+    const out = m.readRunFile ? await m.readRunFile(CARD_PATH) : m.readFile(CARD_PATH);
     await cardSync.pull(out).catch((e) => { throw cardStepped(e, "save"); });
     const img = await cardSync.rebuild().catch((e) => { throw cardStepped(e, "read"); });
-    m.FS.writeFile(CARD_PATH, img);
+    m.writeFile(CARD_PATH, img);
   } finally {
     // the card goes back in either way: the new image, or the one the
     // phone had when the eject, the pull or the rebuild failed
-    // (path NUL-terminated, ASCII, as the accessory name)
-    if (liveModule() === m) {
-      const at = Number(m._wasm_card_buf());
-      for (let i = 0; i < CARD_PATH.length; i++) m.HEAPU8[at + i] = CARD_PATH.charCodeAt(i);
-      m.HEAPU8[at + CARD_PATH.length] = 0;
-      m._wasm_card_insert();
+    if (liveEmu() === m) {
+      m.cardInsert(CARD_PATH);
       await cardWait(m, d0 + 2);
     }
   }
   // the new image is the base; what the phone writes from now on is pulled
-  cardWrites = m._wasm_card_writes();
+  cardWrites = m.cardWrites();
   cardDirty = false;
   cardLog(`Card updated from "${cardDir.name}", the phone reads it...`);
   const st = await cardSettle(m);
@@ -2170,7 +2165,7 @@ async function cardPush(m) {
 // go to the folder first, in cardPush), even when nothing seems changed:
 // the phone then reads the card again in any case
 async function cardInsertNow() {
-  const m = liveModule();
+  const m = liveEmu();
   if (!m || !cardSync) return;
   cardLog(`Putting "${cardDir.name}" on the card…`);
   await cardPush(m);
@@ -2246,9 +2241,9 @@ function downloadBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
-function downloadMemfs(path, name) {
-  const m = qemuModule;
-  if (!m?.FS?.analyzePath(path)?.exists) return false;
+function downloadRunFile(path, name) {
+  const m = emu;
+  if (!m?.exists(path)) return false;
   // a native qemu's files are in its run directory, which the guest writes
   if (m.readRunFile) {
     m.readRunFile(path).then(
@@ -2256,7 +2251,7 @@ function downloadMemfs(path, name) {
       (e) => say(`${name} could not be saved: ${e?.message ?? e}`));
     return true;
   }
-  downloadBlob(new Blob([m.FS.readFile(path)], { type: "application/octet-stream" }), name);
+  downloadBlob(new Blob([m.readFile(path)], { type: "application/octet-stream" }), name);
   return true;
 }
 
@@ -2358,12 +2353,9 @@ function startRecording() {
 /* the guest's serial port                                              */
 /* ------------------------------------------------------------------ */
 
-// qemu writes the phone's serial port to a file in the emscripten FS
-// (-serial file:), and that FS is plain JS on the page's own thread: with
-// pthreads every FS syscall a worker makes is proxied here, so MEMFS's own
-// write() is where the guest's bytes surface. Wrapping the log's node ops
-// turns that into a callback — the page is handed each line as the phone
-// prints it, and nothing has to watch the file.
+// qemu writes the phone's serial port to a file (-serial file:), and the
+// engine hands the page each write as the phone makes it (tapSerial), so
+// nothing has to watch the file.
 
 const SERIAL_PATH = "/serial.log";
 const SERIAL_KEEP = 16384;   // the tail the <pre> holds; Download has it all
@@ -2378,39 +2370,20 @@ let serialWork = 0, serialDraw = 0;
 let serialPolled = 0;        // the log's size at the last poll (no tap)
 let exitScanned = 0;         // serialText up to here holds no EXIT marker
 
-function tapSerial(mod) {
+function tapSerial(run) {
   try {
     // ?serialpoll=1 exercises the fallback deliberately
     if (QS.get("serialpoll") === "1") {
       return (serialTapped = false);
     }
-    const FS = mod.FS;
-    FS.writeFile(SERIAL_PATH, new Uint8Array(0));  // exist before qemu opens it
-    const node = FS.lookupPath(SERIAL_PATH).node;
-    const base = node.stream_ops;
     const dec = new TextDecoder("latin1");
     // preRun is where this run's log starts: a phone that crashes before
     // the factory's promise resolves has already printed by then
     resetSerial();
-    // FS.open copies the node's ops into the stream, so qemu's own handle
-    // (opened later, from main()) picks this up
-    node.stream_ops = Object.assign(Object.create(base), {
-      write(stream, buffer, offset, length, position, canOwn) {
-        const n = base.write(stream, buffer, offset, length, position, canOwn);
-        // The guest's thread is blocked in this syscall and nothing here may
-        // throw into it: take a copy of the bytes (slice(), because the heap
-        // these arrive on is a SharedArrayBuffer and TextDecoder will not
-        // read one) and leave the rest of the work to a timeout.
-        try {
-          if (n > 0) {
-            serialAppend(dec.decode(buffer.slice(offset, offset + n)));
-            if (!serialWork) serialWork = setTimeout(onSerial, 0);
-          }
-        } catch (e) {
-          console.error("serial tap:", e);
-        }
-        return n;
-      },
+    // the rest of the work is left to a timeout: the guest waits on the write
+    run.tapSerial(SERIAL_PATH, (bytes) => {
+      serialAppend(dec.decode(bytes));
+      if (!serialWork) serialWork = setTimeout(onSerial, 0);
     });
     return (serialTapped = true);
   } catch (e) {
@@ -2489,10 +2462,9 @@ function resetSerial() {
   uiEmit("serial");
 }
 
-// Once the module is up. With the tap in place the bytes have been arriving
-// since preRun and there is nothing to start; a build whose FS internals
-// have moved under it falls back to reading the log on a timer, the way the
-// page used to.
+// Once the engine is up. With the tap in place the bytes have been arriving
+// since preRun and there is nothing to start; an engine that could not tap
+// the log falls back to reading it on a timer, the way the page used to.
 function startSerial() {
   if (serialTapped) return;
   resetSerial();
@@ -2500,25 +2472,22 @@ function startSerial() {
 }
 
 function pollSerial() {
-  if (serialRead(qemuModule)) onSerial();
+  if (serialRead(emu)) onSerial();
 }
 
 // what the log has grown by since the last look; true when it grew
 function serialRead(m) {
-  if (!m?.FS) return false;
+  if (!m) return false;
   try {
-    if (!m.FS.analyzePath(SERIAL_PATH).exists) return false;
-    const size = m.FS.stat(SERIAL_PATH).size;
+    if (!m.exists(SERIAL_PATH)) return false;
+    const size = m.size(SERIAL_PATH);
     if (size === serialPolled) return false;
     if (size < serialPolled) {   // a new log
       serialPolled = serialTotal = serialNl = exitScanned = 0;
       serialText = "";
     }
-    const data = new Uint8Array(size - serialPolled);
-    const fd = m.FS.open(SERIAL_PATH, "r");
-    try { m.FS.read(fd, data, 0, data.length, serialPolled); }
-    finally { m.FS.close(fd); }
-    serialPolled = size;
+    const data = m.readFile(SERIAL_PATH, serialPolled);
+    serialPolled += data.length;
     serialAppend(new TextDecoder("latin1").decode(data));
     return true;
   } catch {
@@ -2528,7 +2497,7 @@ function serialRead(m) {
 
 // Copy and Download hand out the whole log, not the tail the <pre> holds.
 function serialBytes() {
-  try { return qemuModule?.FS?.readFile(SERIAL_PATH, { encoding: "binary" }) ?? null; }
+  try { return emu?.readFile(SERIAL_PATH) ?? null; }
   catch { return null; }
 }
 
@@ -2638,7 +2607,7 @@ function updateListening() {
   setRingActive((soundOn || !!recSound) && audioCtx?.state === "running");
   if (speaker) speaker.gain.value = soundOn ? 1 : 0;
   // a native qemu plays through the computer's own audio: muted there
-  liveModule()?.setMuted?.(!soundOn);
+  liveEmu()?.setMuted?.(!soundOn);
 }
 
 // Opening the microphone switches a mobile browser into call mode, which can
@@ -2663,8 +2632,8 @@ function recordSound() {
   recSound = ac.createMediaStreamDestination();
   audioNode?.connect(recSound);
   // a desktop run's qemu plays the sound itself: its mix comes for the capture
-  const m = liveModule();
-  if (m?.native && !m.pageAudio && !audioNode) attachFeed(m, false);
+  const m = liveEmu();
+  if (m?.kind === "native" && !m.pageAudio && !audioNode) attachFeed(m, false);
   ac.resume().catch(() => {}).then(updateListening);
   updateListening();
   return recSound.stream;
@@ -2674,8 +2643,8 @@ function endRecordSound() {
   if (!recSound) return;
   try { audioNode?.disconnect(recSound); } catch { /* the guest went away first */ }
   recSound = null;
-  const m = liveModule();
-  if (audioFeed && m?.native && !m.pageAudio) {
+  const m = liveEmu();
+  if (audioFeed && m?.kind === "native" && !m.pageAudio) {
     m.setRec?.(false);
     detachAudio();
   }
@@ -2692,7 +2661,7 @@ async function attachFeed(m, toSpeaker) {
     workletReady ??= ac.audioWorklet.addModule(new URL("./audio-worklet.js", import.meta.url));
     await workletReady;
     // a capture that ended while the module loaded wants no feed
-    if (liveModule() !== m || audioNode || (!toSpeaker && !recSound)) return;
+    if (liveEmu() !== m || audioNode || (!toSpeaker && !recSound)) return;
     const node = new AudioWorkletNode(ac, "qemu-audio", {
       numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
     });
@@ -2711,7 +2680,7 @@ async function attachFeed(m, toSpeaker) {
     m.setAudioSink((msg, transfer) => node.port.postMessage(msg, transfer));
     m.setRec(true);
     if (soundOn || recSound) await ac.resume();
-    if (liveModule() !== m) return;
+    if (liveEmu() !== m) return;
     updateListening();
   } catch (e) {
     workletReady = null;
@@ -2720,21 +2689,21 @@ async function attachFeed(m, toSpeaker) {
 }
 
 async function attachAudio() {
-  const m = liveModule();
-  if (m?.native) {
+  const m = liveEmu();
+  if (m?.kind === "native") {
     if (m.pageAudio) await attachFeed(m, true);
     else updateListening();   // qemu plays it through the computer's audio
     return;
   }
   const ac = audioContext();
-  if (!m?._wasm_audio_ring_ptr || !ac) return;
-  const ptr = Number(m._wasm_audio_ring_ptr());
-  if (!ptr) return;
+  if (!m?.audioRing || !ac) return;
+  const ring = m.audioRing();
+  if (!ring) return;
   try {
     workletReady ??= ac.audioWorklet.addModule(new URL("./audio-worklet.js", import.meta.url));
     await workletReady;
     // the guest this was for may have exited (and detachAudio run) meanwhile
-    if (liveModule() !== m) return;
+    if (liveEmu() !== m) return;
     const node = new AudioWorkletNode(ac, "qemu-audio", {
       numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
     });
@@ -2744,11 +2713,11 @@ async function attachAudio() {
     }
     node.connect(speaker);
     if (recSound) node.connect(recSound);
-    node.port.postMessage({ type: "ring", buffer: m.HEAPU8.buffer, ptr });
+    node.port.postMessage({ type: "ring", buffer: ring.buffer, ptr: ring.ptr });
     audioNode = node;
-    audioHdr = new Int32Array(m.HEAPU8.buffer, ptr, RING_WORDS);
+    audioHdr = new Int32Array(ring.buffer, ring.ptr, RING_WORDS);
     if (soundOn || recSound) await ac.resume();
-    if (liveModule() !== m) return;
+    if (liveEmu() !== m) return;
     updateListening();
   } catch (e) {
     workletReady = null;   // a failed addModule must not poison the next boot
@@ -2761,7 +2730,7 @@ function detachAudio() {
   audioHdr = null;
   if (audioFeed) {
     audioFeed = false;
-    liveModule()?.setAudioSink?.(null);
+    liveEmu()?.setAudioSink?.(null);
   }
   if (audioNode) {
     audioNode.port.postMessage({ type: "stop" });
@@ -2778,7 +2747,7 @@ async function setSound(on) {
   // the run's context; between runs there is none, and the next Start makes it
   const ac = audioCtx;
   if (!ac) {
-    liveModule()?.setMuted?.(!soundOn);
+    liveEmu()?.setMuted?.(!soundOn);
     return;
   }
   if (soundOn) await wakeSpeaker();
@@ -2814,10 +2783,10 @@ function startPainting() {
   let img = null, dst = null;
   const step = () => {
     rafHandle = requestAnimationFrame(step);
-    const m = liveModule();
-    if (!m?._wasm_fb_ptr) return;
-    if (!m._wasm_fb_take_dirty()) return;
-    const w = m._wasm_fb_width(), h = m._wasm_fb_height(), stride = m._wasm_fb_stride();
+    const m = liveEmu();
+    if (!m?.fbPixels) return;
+    if (!m.fbTakeDirty()) return;
+    const w = m.fbWidth(), h = m.fbHeight(), stride = m.fbStride();
     if (w <= 0 || h <= 0) return;
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w; canvas.height = h;
@@ -2829,9 +2798,9 @@ function startPainting() {
       img = ctx.createImageData(w, h);
       dst = new Uint32Array(img.data.buffer);
     }
-    // staging is XRGB8888 words on the shared heap, rows stride bytes apart
+    // the engine's screen: XRGB8888 words, rows stride bytes apart
     const rowWords = stride >> 2;
-    const src = new Uint32Array(m.HEAPU8.buffer, Number(m._wasm_fb_ptr()), rowWords * h);
+    const src = m.fbPixels(rowWords * h);
     for (let y = 0, i = 0; y < h; y++) {
       for (let o = y * rowWords, end = o + w; o < end; o++) {
         const px = src[o];
@@ -2844,7 +2813,7 @@ function startPainting() {
     ctx.putImageData(img, 0, 0);
     paintMs += performance.now() - tPaint;
     if (firstFrameV == null) {
-      firstFrameV = Number(m._wasm_vclock());
+      firstFrameV = m.vclock();
       render();
       uiEmit("firstframe");
     }
@@ -2926,7 +2895,7 @@ function presentPendingExit(quit = true) {
 function finalExitCheck() {
   if (exitReport || !ranDevice?.startsWith("siemens-")) return;
   // without the tap the log is the last poll's, up to a second old
-  if (!serialTapped) serialRead(qemuModule);
+  if (!serialTapped) serialRead(emu);
   presentPendingExit(false);
 }
 
@@ -2937,7 +2906,7 @@ function presentExit(report, quit) {
   stopGuestOutput();       // the last frame the phone drew stays on the canvas
   setProgress("");
   beep();
-  if (quit) liveModule()?._wasm_quit?.();
+  if (quit) liveEmu()?.quit();
   render();
   say(`Firmware EXIT — ${[report.type, report.code].filter(Boolean).join(" ") || "no details"}`
     + ". The emulator has stopped.");
@@ -3120,16 +3089,17 @@ function drawHud() {
 /* ---- sampling ---- */
 
 function hudTick() {
-  const m = liveModule();
-  if (!(m?._wasm_insns || m?.native)) return;
-  const s = { t: performance.now(), v: Number(m._wasm_vclock()), insns: m._wasm_insns ? Number(m._wasm_insns()) : null,
-    fb: Number(m._wasm_fb_updates()), halts: m._wasm_halts ? Number(m._wasm_halts()) : m.native ? null : 0, paint: paintMs };
+  const m = liveEmu();
+  const native = m?.kind === "native";
+  if (!(m?.insns || native)) return;
+  const s = { t: performance.now(), v: m.vclock(), insns: m.insns ? m.insns() : null,
+    fb: m.fbUpdates(), halts: m.halts ? m.halts() : native ? null : 0, paint: paintMs };
   // virtual time already on the clock when this window opened: lag is wall
   // minus virtual *since then*, the only thing this window can measure
   hudV0 ??= s.v;
   lagV0 ??= s.v;
   // old dists have no such export — treat them as "off"
-  const b = !!(m._wasm_clock_banked && m._wasm_clock_banked());
+  const b = !!m.clockBanked?.();
   if (b !== banked) {
     // lag left at the end of the bank is written off, so it restarts here
     if (banked) { lagT0 = s.t; lagV0 = s.v; }
@@ -3339,13 +3309,13 @@ let lastRelease = null;
 // go that way, so the phone sees their holds and gaps however fast it runs
 // against the page; keysTaken() dates the release when it is in.
 function sendKey(phoneKey, down, after) {
-  const m = liveModule();
-  if (!m?._wasm_send_key) return;
+  const m = liveEmu();
+  if (!m) return;
   const lnx = KEY_TO_LINUX[phoneKey];
   if (lnx == null) return;
-  if (after == null) m._wasm_send_key(lnx, down ? 1 : 0);
-  else m._wasm_send_key_after(lnx, down ? 1 : 0, Math.round(after * 1000));
-  if (!down) lastRelease = { m, key: phoneKey, at: Number(m._wasm_vclock()), queued: after != null };
+  if (after == null) m.sendKey(lnx, down);
+  else m.sendKeyAfter(lnx, down, Math.round(after * 1000));
+  if (!down) lastRelease = { m, key: phoneKey, at: m.vclock(), queued: after != null };
 }
 
 const KEY_SELECTOR =
@@ -3387,7 +3357,7 @@ function bindKey(btn, key) {
 
 // one press of a phone key, held as long as the phone takes a tap
 function tapKey(key) {
-  const m = liveModule();
+  const m = liveEmu();
   if (!m) return;
   if (typeBusy) { typeQueue.push({ key, down: true }, { key, down: false }); return; }
   const hold = tapTiming()?.hold ?? 100;
@@ -3396,7 +3366,7 @@ function tapKey(key) {
     sendKey(key, false, hold);
   } else {
     sendKey(key, true);
-    setTimeout(() => { if (liveModule() === m) sendKey(key, false); }, hold);
+    setTimeout(() => { if (liveEmu() === m) sendKey(key, false); }, hold);
   }
 }
 
@@ -3475,11 +3445,11 @@ function setTyping(on) {
 // typing paces its taps through the guest-timed key queue, which a ?dist=
 // built before qemu 8fb9035755 does not export; typingWhy is what keeps
 // keydown away from it, so every guest that goes live refreshes it
-const canQueueKeys = (m) => !!(m?._wasm_send_key_after && m._wasm_keys_queued && m._wasm_key_last_at);
+const canQueueKeys = (m) => !!(m?.sendKeyAfter && m.keysQueued && m.keyLastAt);
 
 function refreshTyping() {
   const none = typing.chars.size === 0;
-  const m = liveModule();
+  const m = liveEmu();
   const noQueue = !!m && !canQueueKeys(m);
   typingWhy = none ? "This keyboard has no multi-tap table"
     : noQueue ? "This emulator build cannot pace typed keys" : "";
@@ -3547,9 +3517,9 @@ const typeQueue = [];
 let typeBusy = false;
 
 // resolves false if the guest went away (or was replaced) meanwhile
-async function guestWait(m, ms, from = Number(m._wasm_vclock())) {
-  while (liveModule() === m) {
-    if (Number(m._wasm_vclock()) - from >= ms * 1e6) return true;
+async function guestWait(m, ms, from = m.vclock()) {
+  while (liveEmu() === m) {
+    if (m.vclock() - from >= ms * 1e6) return true;
     await new Promise((r) => setTimeout(r, 5));
   }
   return false;
@@ -3557,10 +3527,10 @@ async function guestWait(m, ms, from = Number(m._wasm_vclock())) {
 
 // resolves once the phone has every queued key edge (false as guestWait)
 async function keysTaken(m) {
-  while (liveModule() === m) {
-    if (!m._wasm_keys_queued()) {
+  while (liveEmu() === m) {
+    if (!m.keysQueued()) {
       if (lastRelease?.m === m && lastRelease.queued) {
-        lastRelease = { ...lastRelease, at: Number(m._wasm_key_last_at()), queued: false };
+        lastRelease = { ...lastRelease, at: m.keyLastAt(), queued: false };
       }
       return true;
     }
@@ -3588,7 +3558,7 @@ function casePresses(a, m) {
 async function pumpTyping() {
   if (typeBusy) return;
   typeBusy = true;
-  const m = liveModule();
+  const m = liveEmu();
   const { hold, gap, pause } = tapTiming();
   try {
     while (m && typeQueue.length) {
@@ -3609,7 +3579,7 @@ async function pumpTyping() {
       // a phone that swallows the first key after a quiet spell (keyboards.js
       // LG_WAKE) gets a harmless one first
       const quiet = typing.wake && !(lastRelease?.m === m
-        && Number(m._wasm_vclock()) - lastRelease.at < typing.wake.idle * 1e6);
+        && m.vclock() - lastRelease.at < typing.wake.idle * 1e6);
       // the presses after a letter wait for it to be taken, for the same reason
       const own = a.keys ?? Array(a.count).fill(a.key);
       const keys = [...(quiet ? [typing.wake.key] : []), ...before, ...own, ...after];
@@ -3649,7 +3619,7 @@ const TYPING_TAKES = new Set(["Minus", "Equal", "Slash", "Backquote"]);
 // but AltGr — which reports Ctrl+Alt on Windows — is how many layouts type
 // their letters.
 function typedTaps(e) {
-  if (!typingOn || typingWhy || !liveModule()) return null;
+  if (!typingOn || typingWhy || !liveEmu()) return null;
   if ((e.ctrlKey || e.altKey || e.metaKey) && !e.getModifierState("AltGraph")) return null;
   if (CODE_TO_KEY[e.code] && !e.shiftKey && !TYPING_TAKES.has(e.code)) return null;
   const ch = e.key === "Enter" ? "\n" : e.key;
@@ -3665,7 +3635,7 @@ function typedTaps(e) {
 // a keydown typing has taken from its shortcut, whether or not this phone
 // can type the character: a phone with no new line (LG) must not take
 // Shift+Enter as the joystick press, which sends the message
-const typingOwns = (e) => typingOn && !typingWhy && !!liveModule()
+const typingOwns = (e) => typingOn && !typingWhy && !!liveEmu()
   && (TYPING_TAKES.has(e.code) || (e.key === "Enter" && e.shiftKey))
   && !(e.ctrlKey || e.altKey || e.metaKey);
 
@@ -3673,7 +3643,7 @@ const typingOwns = (e) => typingOn && !typingWhy && !!liveModule()
 // the generic Siemens keyboard depends on the device (keyboards.js).
 function eraseKey(e) {
   if (e.code !== "Backspace" || e.ctrlKey || e.altKey || e.metaKey) return null;
-  if (!typingOn || typingWhy || !liveModule()) return null;
+  if (!typingOn || typingWhy || !liveEmu()) return null;
   return typingSetting(typing.erase) ?? null;
 }
 
@@ -3840,7 +3810,7 @@ const uiShownP = new Promise((r) => { uiShown = r; });
 /* ------------------------------------------------------------------ */
 
 const fileSize = (path) => {
-  try { return qemuModule?.FS?.stat(path).size ?? 0; } catch { return 0; }
+  try { return emu?.size(path) ?? 0; } catch { return 0; }
 };
 
 const uiBridge = {
@@ -3866,13 +3836,13 @@ const uiBridge = {
       cardDir: cardDir?.name ?? null, cardImage: cardImage && { name: cardImage.name, size: cardImage.bytes.length },
       cardRun, cardBusy, cardState, cardRetryAt, cardStep, cardManual,
       // the card can change under the running phone (card assist)
-      cardLive: !running || !!qemuModule?._wasm_card_eject,
+      cardLive: !running || !!emu?.cardEject,
       relayAvail,
       recording: !!recorder, recSupported,
       soundOn, micOn: mic.on, micPending: !!mic.pending,
-      micSupported: running ? !!qemuModule?._wasm_mic_put : !NATIVE || nativeCap(NATIVE_CAP_MIC),
+      micSupported: running ? !!emu?.micPut : !NATIVE || nativeCap(NATIVE_CAP_MIC),
       // a native qemu without the mute hook plays whatever the switch says
-      soundSupported: running ? !qemuModule?.native || qemuModule.pageAudio || !!qemuModule.setMuted
+      soundSupported: running ? emu?.kind !== "native" || emu.pageAudio || !!emu.setMuted
         : !NATIVE || !!nativeInfo?.pageAudio || nativeCap(NATIVE_CAP_MUTE),
       audioState: audioCtx?.state ?? null,
       hudOn,
@@ -3882,7 +3852,7 @@ const uiBridge = {
       gprs: gprsNet, relay: gsmRelay, gprsLit: { ...gprsLit },
       // the run has the cell but its engine cannot say how the phone stands
       // with it (upstream's native qemu): the UI drops the network state
-      netUnknown: running && runGsm && !gprsNet && !!qemuModule?.native,
+      netUnknown: running && runGsm && !gprsNet && emu?.kind === "native",
       gprsRetryIn: gprsRetryIn(gprsNet),
       imei: bootSettings.imei, esn: bootSettings.esn,
       // the picked image's own, for Brute-force ESN (null: not read, or unreadable)
@@ -3949,10 +3919,10 @@ const uiBridge = {
   start: () => startRun(),
   restart: () => startRun({ restart: true }),
   stop,
-  forceStop() { const m = liveModule(); if (m) forceStop(m); },
+  forceStop() { const m = liveEmu(); if (m) forceStop(m); },
   vclock() {
-    const m = liveModule();
-    try { return m?._wasm_vclock ? Number(m._wasm_vclock()) : null; } catch { return null; }
+    const m = liveEmu();
+    try { return m ? m.vclock() : null; } catch { return null; }
   },
 
   screenshot() {
@@ -3968,7 +3938,7 @@ const uiBridge = {
   async micStart() {
     try {
       if (await mic.start()) {
-        mic.attach(running ? qemuModule : null);
+        mic.attach(running ? emu : null);
         await wakeSpeaker();
         say("Microphone on");
       }
@@ -3998,17 +3968,14 @@ const uiBridge = {
   // phone that is running, else the one picked
   accessory() { renderAccessory(); return acc; },
   accessoryLabel: (n) => ACCESSORY_LABELS[n] ?? n,
-  canPlug: () => !running || !!liveModule()?._wasm_accessory_plug,
+  canPlug: () => !running || !!liveEmu()?.accessoryPlug,
   plug(name) {
     renderAccessory();
     if (!acc || !name || name.length >= 64) return;
     if (!running) { acc.plugged = name; accChoice.set(acc.dev, name); render(); return; }
-    const m = liveModule();
-    if (!m?._wasm_accessory_plug) return;
-    const at = Number(m._wasm_accessory_buf());
-    for (let i = 0; i < name.length; i++) m.HEAPU8[at + i] = name.charCodeAt(i);
-    m.HEAPU8[at + name.length] = 0;
-    m._wasm_accessory_plug();
+    const m = liveEmu();
+    if (!m?.accessoryPlug) return;
+    m.accessoryPlug(name);
     acc.plugged = name;
     accChoice.set(acc.dev, name);
     render();
@@ -4057,10 +4024,10 @@ const uiBridge = {
   cardStates: CARD_STATES,
   cardStateSince: () => cardStateSince,
 
-  saveFlash: () => downloadMemfs(FULLFLASH_PATH, savedFlashName()),
-  saveEfa: () => downloadMemfs(FULLFLASH_PATH + ".cfi-efa", savedFlashName() + ".cfi-efa"),
+  saveFlash: () => downloadRunFile(FULLFLASH_PATH, savedFlashName()),
+  saveEfa: () => downloadRunFile(FULLFLASH_PATH + ".cfi-efa", savedFlashName() + ".cfi-efa"),
   saveCard() {
-    return downloadMemfs(CARD_PATH, cardImageName());
+    return downloadRunFile(CARD_PATH, cardImageName());
   },
   flashSize: () => fileSize(FULLFLASH_PATH),
   cardSize: () => fileSize(CARD_PATH),

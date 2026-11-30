@@ -143,10 +143,10 @@ function siblingPath(file, rel) {
 }
 
 
-// The page shows the phone's LCD panel, the one console qemu's wasm display
+// The page shows the phone's LCD panel, the one console qemu's page display
 // listens on, and every board with a screen declares it as LCD0. The bare
 // chip boards (apoxi-, generic-, siemens-pmb8875/6) and the Panasonics have
-// none, so qemu stops at once with "wasm display: no console found".
+// none: on wasm qemu stops at once with "wasm display: no console found".
 const LCD0_RE = /^\[peripheral\.LCD0\]/m;
 export function boardHasDisplay(device) {
   return boardChain(device + ".toml").some(([, txt]) => LCD0_RE.test(txt));

@@ -27,8 +27,8 @@ export function gprsShown(g, lit = {}) {
 
 // What the state stands for (__ui.gprs.badge): the link when there is one or
 // was one (connecting, online, offline, refused), else what the cell says
-// of the phone (nonet, registered, attached); "idle" on a dist that cannot
-// read the cell (no _wasm_gsm_state).
+// of the phone (nonet, registered, attached); "idle" on an engine that cannot
+// read the cell (no gsmState).
 export function gprsBadge(g, lit = {}) {
   const link = gprsShown(g, lit);
   if (link === "active") return "online";
