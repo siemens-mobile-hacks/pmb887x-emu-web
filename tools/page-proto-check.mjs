@@ -43,8 +43,9 @@
 // profile (cmd_seq_done, and the QOM property over QMP); with CARD, a card
 // ejected and inserted again by its own image, and an insert of any other
 // file refused (sd0 over QMP); CHAN_OPEN on the
-// relay brings the cell's keepalive on CHAN 1; PAUSE holds the guest clock
-// and PAUSE off starts it again, and paused qemu sends no STATUS and (on
+// relay brings the cell's keepalive on CHAN 1; PAUSE holds the guest clock,
+// to the end of the pause and for a guest behind real time (on Linux, a
+// stall first), and PAUSE off starts it again, and paused qemu sends no STATUS and (on
 // Linux) wakes fewer than 20 times a second; REC brings REC_AUDIO, and an END once the
 // jingle's voice stops; QUIT
 // exits 0; closing the socket ends a booted qemu too; the crashing image's
@@ -611,16 +612,32 @@ async function main() {
         return null;
       }
     };
+    // A guest behind real time (a boot, a slow phone) is where a pause could
+    // let the clock run on without it: a stall puts this one behind first.
+    const stall = !phone && !WIN;
+    if (stall) {
+      q.child.kill("SIGSTOP");
+      await sleep(300);
+      q.child.kill("SIGCONT");
+    }
     L.send(T.PAUSE, Buffer.from([1]));
     await sleep(300);
     const v0 = st.last.vclock, n0 = st.status.length, c0 = phone ? null : switches();
     await sleep(2000);
     const v1 = st.last.vclock, n1 = st.status.length, c1 = phone ? null : switches();
+    // a command's STATUS reads the clock late in the pause, after the vCPU
+    // has settled
+    const seq = st.last.cmdSeqDone + 1;
+    L.send(T.ACCESSORY, Buffer.concat([u32(seq), Buffer.from(profile)]));
+    await L.until(() => st.last.cmdSeqDone === seq, 5000);
+    const vCmd = st.last.cmdSeqDone === seq ? st.last.vclock : null;
     L.send(T.PAUSE, Buffer.from([0]));
     await L.until(() => st.last.vclock > v1, 10000);
     const v2 = st.last.vclock;
-    check("PAUSE: guest time holds, and goes on after", v1 === v0 && v2 > v1,
-      `${(Number(v1 - v0) / 1e6).toFixed(1)} ms of guest time in 2 s paused, ` +
+    check("PAUSE: guest time holds, and goes on after", v1 === v0 && vCmd === v0 && v2 > v1,
+      `${(Number(v1 - v0) / 1e6).toFixed(1)} ms of guest time in 2 s paused` +
+      `${stall ? " (after a 300 ms stall)" : ""}, ` +
+      `${vCmd === null ? "no STATUS for a command" : `${(Number(vCmd - v0) / 1e3).toFixed(0)} us by a command's`}, ` +
       `${(Number(v2 - v1) / 1e6).toFixed(1)} ms after PAUSE off`);
     // the STATUS tick alone was 50 a second, the console poll up to 60
     const perSec = c0 !== null && c1 !== null ? (c1 - c0) / 2 : null;
