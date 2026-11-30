@@ -21,7 +21,7 @@ import { loadSiemensFW } from "./siemensfw.js";
 import { GprsNet } from "./gprs-net.js";
 import { GsmRelay, relayOffered, simImsi } from "./gsm-relay.js";
 import { Mic } from "./mic.js";
-import { wasmEngine } from "./engine-wasm.js";
+import { wasmEngine, wasmOptions } from "./engine-wasm.js";
 import { CardSync, cardImageName } from "./sdcard.js";
 import { buildShortUA } from "./ua.js";
 import { bootSettings, BOOT_DEFAULTS, store } from "./settings.js";
@@ -1275,6 +1275,8 @@ async function boot({ restart = false } = {}) {
     if (startBlocked) throw ENGINE_BROKEN;
     setProgress("loading emulator");
     const factory = await loadFactory();
+    // the command line's options that name the engine's own devices
+    const own = NATIVE ? (await import("./engine-native.js")).nativeOptions : wasmOptions;
     checkCancel();
     setProgress("booting");
 
@@ -1378,14 +1380,12 @@ async function boot({ restart = false } = {}) {
     // so the worklet copies frames instead of interpolating them. ?sound=off
     // leaves the machine without an audiodev at all: lockstep-wasm uses it,
     // because the native run it is compared with has none. The benchmarks
-    // keep sound on.
-    const audioArgs = QS.get("sound") === "off"
-      ? []
-      : ["-audio", `wasm,out.frequency=${audioRate()},out.channels=2`];
+    // keep sound on. A native run's sound is the shell's.
+    const audioArgs = QS.get("sound") === "off" ? [] : own.audio(audioRate);
     // the memory card (sdcard.js): an image built from the chosen folder,
-    // or the chosen image, in MEMFS as qemu's sd drive, on a board with an
-    // sd-slot; the card assist tells the firmware when the card changes
-    // (doc/sd-card.md)
+    // or the chosen image, in the engine's files as qemu's sd drive, on a
+    // board with an sd-slot; the card assist tells the firmware when the
+    // card changes (doc/sd-card.md)
     const cardBytes = await cardBootImage(device);
     checkCancel();
     const cardArgs = cardBytes
@@ -1406,12 +1406,11 @@ async function boot({ restart = false } = {}) {
       : [];
     // GSM network (doc/gsm-network.md): on a board that has a radio, qemu
     // gets its built-in cell. Without the option, and on any other board,
-    // the machine has no network object at all. The cell's IP side is a hub
-    // whose other port is the page (gprs-net.js).
+    // the machine has no network object at all. The cell's IP side is the
+    // engine's: the page on wasm (gprs-net.js), qemu's own slirp natively.
     gsm = gsmFor(device);
     const gsmArgs = gsm
-      ? ["-netdev", "hubport,id=net0,hubid=0",
-         ...(relay ? ["-chardev", "wasm-gsm,id=gsmrelay"] : []),
+      ? [...own.cellNet, ...(relay ? own.relay : []),
          "-object", `gsm-bts,id=gsm0,netdev=net0${relay ? ",relay=gsmrelay" : ""}`]
       : [];
     // what the Accessory control shows, chosen there or not
@@ -1424,16 +1423,16 @@ async function boot({ restart = false } = {}) {
       ? ["-global", `accessory-connector.accessory=${bootAcc}`]
       : [];
     const args = [
-      "-display", "wasm",
+      ...own.display,
       ...audioArgs,
       ...timingArgs,
       "-machine", gsm ? "pmb887x,gsm-network=gsm0" : "pmb887x",
       ...gsmArgs,
-      // always writable: the image lives in MEMFS, so the firmware's writes
-      // only ever touch this run's copy — and "Export flash" hands that
-      // copy back
+      // always writable: the image is this run's copy (in MEMFS, or the run
+      // directory natively), so the firmware's writes only ever touch it —
+      // and "Export flash" hands that copy back
       "-drive", `if=pflash,format=raw,file=${FULLFLASH_PATH}`,
-      "-serial", "file:/serial.log",
+      ...own.serial(SERIAL_PATH),
       "-monitor", "none",
       // otherwise qemu backs a default parallel port with a hidden text
       // console, which a cursor timer redraws every 250 ms under the BQL
@@ -1484,7 +1483,7 @@ async function boot({ restart = false } = {}) {
         // tools/lockstep-wasm.mjs) — env-driven twin of the
         // tests/lockstep.c plugin. Extra ls-* params map to
         // W64_LOCKSTEP_* (insns, period, epoch, meminsns, mem, from, to).
-        if (QS.get("lockstep")) {
+        if (!NATIVE && QS.get("lockstep")) {
           run.setEnv("W64_LOCKSTEP", "1");
           for (const k of ["insns", "period", "epoch", "meminsns", "mem", "from", "to"]) {
             const v = QS.get("ls-" + k);
@@ -2592,7 +2591,6 @@ function endAudio() {
 // What the guest's mixer resamples to. Matching the device's own rate leaves
 // the worklet copying frames instead of interpolating them.
 function audioRate() {
-  if (NATIVE) return 48000;   // unused: the bridge gives qemu the host's backend
   return audioContext()?.sampleRate ?? 48000;
 }
 

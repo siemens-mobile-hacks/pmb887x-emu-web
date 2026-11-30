@@ -50,7 +50,7 @@ fun connectLink(sock: File, alive: () -> Boolean): LocalSocket? {
 fun qemuProcess(cmd: List<String>, dir: File, qenv: Map<String, String>, extra: Map<String, String>): ProcessBuilder {
     val pb = ProcessBuilder(cmd).directory(dir).redirectErrorStream(true)
     val env = pb.environment()
-    env.keys.removeAll { it.startsWith("PMB887X_") || it.startsWith("QEMU_") || it.startsWith("W64_") }
+    env.keys.removeAll { it.startsWith("PMB887X_") || it.startsWith("QEMU_") }
     env.putAll(qenv)
     env.putAll(extra)
     return pb

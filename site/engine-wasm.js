@@ -8,6 +8,20 @@
 // the loader replaces the exports with stubs that abort, and the callers
 // catch that. MEMFS stays readable after the exit.
 
+// The options of qemu's command line that name this engine's own devices.
+// app.js boot() builds the rest, which both engines share (engine-native.js
+// nativeOptions has the other engine's).
+export const wasmOptions = {
+  display: ["-display", "wasm"],
+  // rate(): the output device's, which the guest's mixer resamples to
+  audio: (rate) => ["-audio", `wasm,out.frequency=${rate()},out.channels=2`],
+  // the cell's IP side: a hub whose other port is the page (gprs-net.js)
+  cellNet: ["-netdev", "hubport,id=net0,hubid=0"],
+  relay: ["-chardev", "wasm-gsm,id=gsmrelay"],
+  // a MEMFS file, which tapSerial() taps
+  serial: (path) => ["-serial", `file:${path}`],
+};
+
 export function wasmEngine(m) {
   const has = (name) => typeof m[name] === "function";
   const FS = m.FS;

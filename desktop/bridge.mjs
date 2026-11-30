@@ -1,8 +1,9 @@
 // The host half of doc/page-protocol.md: one native qemu-system-arm per run,
-// started from the boot recipe the page builds (site/app.js boot(), for the
-// wasm engine), talking to the page's engine (site/engine-native.js) over
-// -display page. Plain Node, no Electron, so node tools and tests drive it
-// too; desktop/main.mjs relays a session to the page over a MessagePort.
+// started with the command line the page builds for it (site/app.js boot(),
+// site/engine-native.js nativeOptions), talking to the page's engine
+// (site/engine-native.js) over -display page. Plain Node, no Electron, so
+// node tools and tests drive it too; desktop/main.mjs relays a session to
+// the page over a MessagePort.
 
 import { execFile, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
@@ -209,15 +210,17 @@ export function runPath(runDir, p) {
   return path.join(runDir, ...parts);
 }
 
-// The page's qemu command line and environment for the wasm engine, made the
-// native run's (doc/native-ui.md, section 9). Only what boot() builds gets
-// through: anything else throws, unless dev (a ?qargs= experiment).
+// The page's qemu command line and environment for a native run, made this
+// run's (doc/native-ui.md, section 9): the display and the sound are the
+// host's, put first; the paths go to the run directory; what the binary
+// lacks is left out. Only what boot() builds gets through: anything else
+// throws, unless dev (a ?qargs= experiment).
 // caps: the binary's HELLO caps; link: the display link's chardev args, and
 // display its -display value; runDir: the run directory as qemu sees it;
 // audio: an -audio value for this host (null: qemu's own choice).
 export function nativeArgs(argv, env, { caps, runDir, link, display = "page,chardev=pg", audio = null, dev = false }) {
   const has = (bit) => (caps & bit) !== 0;
-  const out = [];
+  const out = ["-display", display, ...link, ...(audio ? ["-audio", audio] : [])];
   let relayChardev = false;
   const take = (opt, val) => out.push(opt, val);
   const bad = (opt, val) => {
@@ -228,14 +231,6 @@ export function nativeArgs(argv, env, { caps, runDir, link, display = "page,char
     const opt = argv[i], val = argv[i + 1];
     if (typeof opt !== "string" || typeof val !== "string") throw new Error(`bad argument at ${i}`);
     switch (opt) {
-      case "-display":
-        if (val !== "wasm") bad(opt, val);
-        else take("-display", display), out.push(...link);
-        break;
-      case "-audio":
-        if (!/^wasm(,|$)/.test(val)) bad(opt, val);
-        else if (audio) take("-audio", audio);
-        break;
       case "-accel": {
         if (!/^tcg(,[\w-]+=[\w.-]+)*$/.test(val)) { bad(opt, val); break; }
         // the bank and the idle lead are this fork's: a qemu without them
@@ -249,14 +244,14 @@ export function nativeArgs(argv, env, { caps, runDir, link, display = "page,char
         else take(opt, val);
         break;
       case "-netdev":
-        // the page's hub port is qemu's own slirp here
-        if (val === "hubport,id=net0,hubid=0") take(opt, "user,id=net0");
+        if (val === "user,id=net0") take(opt, val);
         else bad(opt, val);
         break;
       case "-chardev":
-        if (val === "wasm-gsm,id=gsmrelay") {
-          if (has(CAP.RELAY)) { take(opt, "page-relay,id=gsmrelay"); relayChardev = true; }
-        } else bad(opt, val);
+        if (val === "page-relay,id=gsmrelay") {
+          if (has(CAP.RELAY)) { take(opt, val); relayChardev = true; }
+        } else if (val === "page-serial,id=pgser") take(opt, val);
+        else bad(opt, val);
         break;
       case "-object":
         if (/^gsm-bts,id=gsm0,netdev=net0(,relay=gsmrelay)?$/.test(val)) {
@@ -272,7 +267,7 @@ export function nativeArgs(argv, env, { caps, runDir, link, display = "page,char
         break;
       }
       case "-serial":
-        if (val === "file:/serial.log") take("-chardev", "page-serial,id=pgser"), take(opt, "chardev:pgser");
+        if (val === "chardev:pgser") take(opt, val);
         else bad(opt, val);
         break;
       case "-monitor":
@@ -302,7 +297,6 @@ export function nativeArgs(argv, env, { caps, runDir, link, display = "page,char
     if (k === "PMB887X_BOARD") qenv[k] = runPath(runDir, s);
     else if (k === "PMB887X_STARTUP" && /^\w+$/.test(s)) qenv[k] = s;
     else if (/^PMB887X_FLASH0_OTP[01]$/.test(k) && /^[0-9A-Fa-f]+$/.test(s)) qenv[k] = s;
-    else if (/^W64_/.test(k)) continue;   // the wasm64 backend's lockstep fold
     else if (dev) qenv[k] = s;
     else throw new Error(`not a desktop run's variable: ${k}`);
   }
@@ -369,7 +363,7 @@ export class Session extends EventEmitter {
   }
 
   spawn(qemu, args, qenv) {
-    const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(PMB887X_|QEMU_|W64_)/.test(k)));
+    const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(PMB887X_|QEMU_)/.test(k)));
     const child = this.child = spawn(qemu, args, {
       env: { ...base, ...qenv }, stdio: ["ignore", "pipe", "pipe"], cwd: WIN ? this.runDir : undefined,
     });

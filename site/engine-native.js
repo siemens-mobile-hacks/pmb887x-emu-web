@@ -12,6 +12,19 @@
 
 export const nativeHost = globalThis.pmbNative ?? null;
 
+// The options of qemu's command line that name this engine's own devices
+// (engine-wasm.js wasmOptions has the other engine's). The display and the
+// sound are the shell's: its bridge adds the display's link and its audio.
+export const nativeOptions = {
+  display: [],
+  audio: () => [],
+  // qemu's own slirp
+  cellNet: ["-netdev", "user,id=net0"],
+  relay: ["-chardev", "page-relay,id=gsmrelay"],
+  // CHAN 0, kept where tapSerial() says
+  serial: () => ["-chardev", "page-serial,id=pgser", "-serial", "chardev:pgser"],
+};
+
 // HELLO caps (doc/page-protocol.md)
 export const CAP = {
   KEYS_TIMED: 0x1, ACCESSORY: 0x2, CARD: 0x4, MIC: 0x8, RELAY: 0x10,

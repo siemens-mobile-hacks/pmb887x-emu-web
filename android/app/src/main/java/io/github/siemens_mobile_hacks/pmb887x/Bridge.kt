@@ -100,9 +100,11 @@ private val STARTUP = Regex("\\w+")
 private val OTP_KEY = Regex("PMB887X_FLASH0_OTP[01]")
 private val HEX = Regex("[0-9A-Fa-f]+")
 
-// The page's qemu command line and environment for the wasm engine, made the
-// native run's (desktop/bridge.mjs nativeArgs). Only what the page's boot()
-// builds gets through: anything else is refused, unless dev.
+// The page's qemu command line and environment for a native run, made this
+// run's (desktop/bridge.mjs nativeArgs): the display and the sound are this
+// host's, put first; the paths go to the run directory; what the binary
+// lacks is left out. Only what the page's boot() builds gets through:
+// anything else is refused, unless dev.
 // caps: the binary's HELLO caps; link: the display link's chardev args;
 // audio: an -audio value for this host (null: qemu's own choice).
 fun nativeArgs(
@@ -115,7 +117,9 @@ fun nativeArgs(
     dev: Boolean = false,
 ): NativeRun {
     fun has(bit: Int) = (caps and bit) != 0
-    val out = ArrayList<String>()
+    val out = arrayListOf("-display", "page,chardev=pg")
+    out += link
+    if (audio != null) out += listOf("-audio", audio)
     var relayChardev = false
     fun take(opt: String, v: String) {
         out += opt
@@ -131,25 +135,21 @@ fun nativeArgs(
         val v = argv.getOrNull(i + 1) as? String
         if (opt == null || v == null) throw Refused("bad argument at $i")
         when (opt) {
-            "-display" ->
-                if (v != "wasm") bad(opt, v) else { take("-display", "page,chardev=pg"); out += link }
-            "-audio" ->
-                if (!(v == "wasm" || v.startsWith("wasm,"))) bad(opt, v) else if (audio != null) take("-audio", audio)
             "-accel" ->
                 if (!ACCEL.matches(v)) bad(opt, v)
                 // the bank and the idle lead are this fork's: a qemu without
                 // them runs the plain vcpu-timers clock
                 else take(opt, v.split(",").filter { has(Proto.CAP_BANKED) || !FORK_CLOCK.matches(it) }.joinToString(","))
             "-machine" -> if (!MACHINE.matches(v)) bad(opt, v) else take(opt, v)
-            // the page's hub port is qemu's own slirp here
-            "-netdev" -> if (v == "hubport,id=net0,hubid=0") take(opt, "user,id=net0") else bad(opt, v)
+            "-netdev" -> if (v == "user,id=net0") take(opt, v) else bad(opt, v)
             "-chardev" ->
-                if (v == "wasm-gsm,id=gsmrelay") {
+                if (v == "page-relay,id=gsmrelay") {
                     if (has(Proto.CAP_RELAY)) {
-                        take(opt, "page-relay,id=gsmrelay")
+                        take(opt, v)
                         relayChardev = true
                     }
-                } else bad(opt, v)
+                } else if (v == "page-serial,id=pgser") take(opt, v)
+                else bad(opt, v)
             "-object" ->
                 if (BTS.matches(v)) take(opt, if (relayChardev) v else v.replace(",relay=gsmrelay", ""))
                 else if (v == "pmb887x-card-assist,id=card") { if (has(Proto.CAP_CARD)) take(opt, v) }
@@ -159,9 +159,7 @@ fun nativeArgs(
                 if (m == null) bad(opt, v)
                 else take(opt, "if=${m.groupValues[1]},format=raw,file=${qemuPath(runPath(runDir, m.groupValues[2]).path)}")
             }
-            "-serial" ->
-                if (v == "file:/serial.log") { take("-chardev", "page-serial,id=pgser"); take(opt, "chardev:pgser") }
-                else bad(opt, v)
+            "-serial" -> if (v == "chardev:pgser") take(opt, v) else bad(opt, v)
             "-monitor", "-parallel" -> if (v == "none") take(opt, v) else bad(opt, v)
             "-device" -> if (SIM.matches(v)) take(opt, v) else bad(opt, v)
             "-global" -> if (ACCESSORY.matches(v)) take(opt, v) else bad(opt, v)
@@ -177,7 +175,6 @@ fun nativeArgs(
             k == "PMB887X_BOARD" -> qenv[k] = runPath(runDir, s).path
             k == "PMB887X_STARTUP" && STARTUP.matches(s) -> qenv[k] = s
             OTP_KEY.matches(k) && HEX.matches(s) -> qenv[k] = s
-            k.startsWith("W64_") -> {}   // the wasm64 backend's lockstep fold
             dev -> qenv[k] = s
             else -> throw Refused("not a native run's variable: $k")
         }

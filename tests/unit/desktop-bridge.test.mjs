@@ -12,18 +12,17 @@ const ALL = Object.values(CAP).reduce((a, b) => a | b, 0);
 // upstream's qemu with -display page: no fork features
 const UPSTREAM = CAP.KEYS_TIMED | CAP.ACCESSORY | CAP.MUTE;
 
-// what site/app.js boot() builds for a GSM board with the relay, a card, a
-// virtual SIM and an accessory
+// what site/app.js boot() builds for a native run (engine-native.js
+// nativeOptions) of a GSM board with the relay, a card, a virtual SIM and an
+// accessory
 const PAGE_ARGV = [
-  "-display", "wasm",
-  "-audio", "wasm,out.frequency=48000,out.channels=2",
   "-accel", "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
   "-machine", "pmb887x,gsm-network=gsm0",
-  "-netdev", "hubport,id=net0,hubid=0",
-  "-chardev", "wasm-gsm,id=gsmrelay",
+  "-netdev", "user,id=net0",
+  "-chardev", "page-relay,id=gsmrelay",
   "-object", "gsm-bts,id=gsm0,netdev=net0,relay=gsmrelay",
   "-drive", "if=pflash,format=raw,file=/data/fullflash.bin",
-  "-serial", "file:/serial.log",
+  "-chardev", "page-serial,id=pgser", "-serial", "chardev:pgser",
   "-monitor", "none",
   "-parallel", "none",
   "-device", "gsm-sim,operator=25001,imsi=250010000012345",
@@ -38,12 +37,13 @@ const PAGE_ENV = {
 
 const at = (args, opt) => args.flatMap((a, i) => (a === opt ? [args[i + 1]] : []));
 
-test("desktop bridge: the page's recipe becomes a native run on this fork's qemu", () => {
+test("desktop bridge: the page's command line runs on this fork's qemu, the host's display and sound first", () => {
   const { args, env } = nativeArgs(PAGE_ARGV, PAGE_ENV, { caps: ALL, runDir: RUN, link: LINK, audio: "pa" });
+  assert.deepEqual(args.slice(0, 6), ["-display", "page,chardev=pg", ...LINK, "-audio", "pa"]);
   assert.deepEqual(at(args, "-display"), ["page,chardev=pg"]);
   assert.deepEqual(at(args, "-chardev"), ["socket,id=pg,path=/tmp/run/pg.sock", "page-relay,id=gsmrelay", "page-serial,id=pgser"]);
   assert.deepEqual(at(args, "-audio"), ["pa"]);
-  assert.deepEqual(at(args, "-accel"), [PAGE_ARGV[5]]);
+  assert.deepEqual(at(args, "-accel"), [PAGE_ARGV[1]]);
   assert.deepEqual(at(args, "-netdev"), ["user,id=net0"]);
   assert.deepEqual(at(args, "-object"), ["gsm-bts,id=gsm0,netdev=net0,relay=gsmrelay", "pmb887x-card-assist,id=card"]);
   assert.deepEqual(at(args, "-drive"), [
@@ -72,9 +72,14 @@ test("desktop bridge: anything boot() does not build is refused, unless dev", ()
   assert.throws(() => nativeArgs(["-machine", "virt"], {}, opts), /-machine/);
   assert.throws(() => nativeArgs([], { LD_PRELOAD: "/tmp/x.so" }, opts), /LD_PRELOAD/);
   assert.throws(() => nativeArgs([], { PMB887X_BOARD: "/etc/passwd" }, opts), /not a run file/);
+  // the display and the sound are the host's; the wasm engine's options are not a native run's
+  assert.throws(() => nativeArgs(["-display", "wasm"], {}, opts), /-display/);
+  assert.throws(() => nativeArgs(["-audio", "wasm,out.frequency=48000"], {}, opts), /-audio/);
+  assert.throws(() => nativeArgs(["-serial", "file:/serial.log"], {}, opts), /-serial/);
+  assert.throws(() => nativeArgs([], { W64_LOCKSTEP: "1" }, opts), /W64_LOCKSTEP/);
   const { args, env } = nativeArgs(["-plugin", "x.so"], { QEMU_COSTACK: "1", W64_LOCKSTEP: "1" }, { ...opts, dev: true });
-  assert.deepEqual(args, ["-plugin", "x.so"]);
-  assert.deepEqual(env, { QEMU_COSTACK: "1" });
+  assert.deepEqual(args, ["-display", "page,chardev=pg", ...LINK, "-plugin", "x.so"]);
+  assert.deepEqual(env, { QEMU_COSTACK: "1", W64_LOCKSTEP: "1" });
 });
 
 test("desktop bridge: messages are framed with their length and split back out of any chunking", () => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // desktop/bridge.mjs end to end without Electron: the caps probe, then one
-// run of the recipe the page builds for an S75, through the bridge as the
-// app drives it.
+// run of the command line the page builds for an S75, through the bridge as
+// the app drives it.
 //
 //   node tools/desktop-bridge-check.mjs [--qemu PATH] [--flash FILE] [--secs 20]
 //
@@ -39,18 +39,17 @@ const { values: opt } = parseArgs({
 });
 const BOARDS = path.join(process.env.PMB887X_BSP_DIR ?? path.join(ROOT, "bsp"), "lib/data/board");
 
-// what site/app.js boot() builds for an S75 with a SIM, the cell, a card and
-// the headset plugged in
+// what site/app.js boot() builds for a native run (engine-native.js
+// nativeOptions) of an S75 with a SIM, the cell, a card and the headset
+// plugged in
 const ARGV = [
-  "-display", "wasm",
-  "-audio", "wasm,out.frequency=48000,out.channels=2",
   "-accel", "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
   "-machine", "pmb887x,gsm-network=gsm0",
-  "-netdev", "hubport,id=net0,hubid=0",
-  "-chardev", "wasm-gsm,id=gsmrelay",
+  "-netdev", "user,id=net0",
+  "-chardev", "page-relay,id=gsmrelay",
   "-object", "gsm-bts,id=gsm0,netdev=net0,relay=gsmrelay",
   "-drive", "if=pflash,format=raw,file=/data/fullflash.bin",
-  "-serial", "file:/serial.log",
+  "-chardev", "page-serial,id=pgser", "-serial", "chardev:pgser",
   "-monitor", "none",
   "-parallel", "none",
   "-device", "gsm-sim,operator=00101",

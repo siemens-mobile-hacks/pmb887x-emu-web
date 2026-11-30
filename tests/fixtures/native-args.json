@@ -1,5 +1,5 @@
 {
-  "about": "The page's boot recipe (site/app.js boot()) made a native run: desktop/bridge.mjs nativeArgs and runPath, and android/.../Bridge.kt, which tests/unit/native-args-vectors.test.mjs and android/app/src/test check against these. Written by tools/gen-native-args.mjs from bridge.mjs, then read through.",
+  "about": "The command line the page builds for a native run (site/app.js boot(), site/engine-native.js nativeOptions) made the run's: desktop/bridge.mjs nativeArgs and runPath, and android/.../Bridge.kt, which tests/unit/native-args-vectors.test.mjs and android/app/src/test check against these. Written by tools/gen-native-args.mjs from bridge.mjs, then read through.",
   "runDir": "/tmp/run",
   "link": [
     "-chardev",
@@ -11,24 +11,22 @@
   },
   "recipe": {
     "argv": [
-      "-display",
-      "wasm",
-      "-audio",
-      "wasm,out.frequency=48000,out.channels=2",
       "-accel",
       "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
       "-machine",
       "pmb887x,gsm-network=gsm0",
       "-netdev",
-      "hubport,id=net0,hubid=0",
+      "user,id=net0",
       "-chardev",
-      "wasm-gsm,id=gsmrelay",
+      "page-relay,id=gsmrelay",
       "-object",
       "gsm-bts,id=gsm0,netdev=net0,relay=gsmrelay",
       "-drive",
       "if=pflash,format=raw,file=/data/fullflash.bin",
+      "-chardev",
+      "page-serial,id=pgser",
       "-serial",
-      "file:/serial.log",
+      "chardev:pgser",
       "-monitor",
       "none",
       "-parallel",
@@ -206,6 +204,10 @@
         "socket,id=pg,path=/tmp/a,,b/pg.sock"
       ],
       "args": [
+        "-display",
+        "page,chardev=pg",
+        "-chardev",
+        "socket,id=pg,path=/tmp/a,,b/pg.sock",
         "-drive",
         "if=pflash,format=raw,file=/tmp/a,,b/data/fullflash.bin"
       ],
@@ -215,18 +217,16 @@
       "name": "a plain S65: no cell, no card",
       "caps": "ALL",
       "argv": [
-        "-display",
-        "wasm",
-        "-audio",
-        "wasm",
         "-accel",
         "tcg,vcpu-timers=on",
         "-machine",
         "pmb887x",
         "-drive",
         "if=pflash,format=raw,file=/data/fullflash.bin",
+        "-chardev",
+        "page-serial,id=pgser",
         "-serial",
-        "file:/serial.log",
+        "chardev:pgser",
         "-monitor",
         "none",
         "-parallel",
@@ -266,24 +266,22 @@
       "name": "-plugin is refused",
       "caps": "ALL",
       "argv": [
-        "-display",
-        "wasm",
-        "-audio",
-        "wasm,out.frequency=48000,out.channels=2",
         "-accel",
         "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
         "-machine",
         "pmb887x,gsm-network=gsm0",
         "-netdev",
-        "hubport,id=net0,hubid=0",
+        "user,id=net0",
         "-chardev",
-        "wasm-gsm,id=gsmrelay",
+        "page-relay,id=gsmrelay",
         "-object",
         "gsm-bts,id=gsm0,netdev=net0,relay=gsmrelay",
         "-drive",
         "if=pflash,format=raw,file=/data/fullflash.bin",
+        "-chardev",
+        "page-serial,id=pgser",
         "-serial",
-        "file:/serial.log",
+        "chardev:pgser",
         "-monitor",
         "none",
         "-parallel",
@@ -324,17 +322,17 @@
       "throws": "-machine"
     },
     {
-      "name": "another display is refused",
+      "name": "the display is the host's: the page's is refused",
       "caps": "ALL",
       "argv": [
         "-display",
-        "gtk"
+        "page,chardev=pg"
       ],
       "env": {},
       "throws": "-display"
     },
     {
-      "name": "another audio driver is refused",
+      "name": "the sound is the host's: the page's is refused",
       "caps": "ALL",
       "argv": [
         "-audio",
@@ -342,6 +340,36 @@
       ],
       "env": {},
       "throws": "-audio"
+    },
+    {
+      "name": "the wasm engine's display is refused",
+      "caps": "ALL",
+      "argv": [
+        "-display",
+        "wasm"
+      ],
+      "env": {},
+      "throws": "-display"
+    },
+    {
+      "name": "the wasm engine's cell is refused",
+      "caps": "ALL",
+      "argv": [
+        "-netdev",
+        "hubport,id=net0,hubid=0"
+      ],
+      "env": {},
+      "throws": "-netdev"
+    },
+    {
+      "name": "a chardev of the page's own is refused",
+      "caps": "ALL",
+      "argv": [
+        "-chardev",
+        "socket,id=pg2,path=/tmp/x.sock"
+      ],
+      "env": {},
+      "throws": "-chardev"
     },
     {
       "name": "an accel option with spaces is refused",
@@ -354,11 +382,11 @@
       "throws": "-accel"
     },
     {
-      "name": "a serial file elsewhere is refused",
+      "name": "a serial file is refused",
       "caps": "ALL",
       "argv": [
         "-serial",
-        "file:/etc/passwd"
+        "file:/serial.log"
       ],
       "env": {},
       "throws": "-serial"
@@ -429,7 +457,16 @@
       "throws": "PMB887X_FLASH0_OTP0"
     },
     {
-      "name": "dev lets an experiment through, the lockstep fold still dropped",
+      "name": "the wasm64 backend's variables are refused",
+      "caps": "ALL",
+      "argv": [],
+      "env": {
+        "W64_LOCKSTEP": "1"
+      },
+      "throws": "W64_LOCKSTEP"
+    },
+    {
+      "name": "dev lets an experiment through",
       "caps": "ALL",
       "argv": [
         "-plugin",
@@ -441,11 +478,16 @@
       },
       "dev": true,
       "args": [
+        "-display",
+        "page,chardev=pg",
+        "-chardev",
+        "socket,id=pg,path=/tmp/run/pg.sock",
         "-plugin",
         "x.so"
       ],
       "qenv": {
-        "QEMU_COSTACK": "1"
+        "QEMU_COSTACK": "1",
+        "W64_LOCKSTEP": "1"
       }
     }
   ],
