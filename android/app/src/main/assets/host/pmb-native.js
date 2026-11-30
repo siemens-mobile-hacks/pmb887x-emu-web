@@ -6,6 +6,9 @@
 //   open()            a WebMessagePort to a new run (site/native-link.js)
 //   save(blob, name)  the host asks where, then takes the bytes in pieces;
 //                     false when the user cancelled
+//   onAway(fn)        fn(true) as the app leaves the screen, before the page's
+//                     timers stop; fn(false) when it is back (MainActivity
+//                     calls away())
 (() => {
   if (globalThis.pmbNative) return;
   // The WebView has showDirectoryPicker with no picker behind it: every call
@@ -53,8 +56,11 @@
     else e.ports[0]?.close();
   }, true);
 
+  let awayFn = null;
   globalThis.pmbNative = Object.freeze({
     caps: () => call("caps", {}).then((c) => ({ ...c, shell: "android" })),
+    onAway: (fn) => { awayFn = fn; },
+    away: (on) => { awayFn?.(!!on); },
     open: () => new Promise((resolve, reject) => {
       const port = String(++seq);
       ports.set(port, resolve);

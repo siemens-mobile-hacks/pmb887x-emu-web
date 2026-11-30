@@ -281,8 +281,10 @@ All of it is `android/app/src/main/java/.../MainActivity.kt`.
   install of the app (keyed by `lastUpdateTime`) and caches it; run
   directories; each run's `resolv.conf` and `TMPDIR`; the page's asset
   handler.
-- **`Session.kt`:** a run directory right under the app's cache dir (the
-  socket path must fit 108 bytes) and a Unix socket in it. qemu serves the
+- **`Session.kt`:** a run directory right under the app's `no_backup` dir
+  (not the cache, which Clear cache or a low-storage trim would empty under
+  a running qemu; the socket path must fit 108 bytes) and a Unix socket in
+  it. qemu serves the
   socket (`server=on,wait=on`) and the app connects: a socket file in the
   app's private directory is reachable by its own uid only, where an
   abstract socket the app listened on would be reachable by any app. It
@@ -292,7 +294,9 @@ All of it is `android/app/src/main/java/.../MainActivity.kt`.
   the main thread has passed one on. The app's heap limit is 192 MiB on
   the Motorola, and a 512 MiB card arriving unpaced ran it out.
 - **`Link.kt`:** one page port, one run, as `main.mjs`'s `wire()`; the
-  page's messages in order on a worker thread.
+  page's messages in order on a worker thread, and a file read back during
+  the run (Export, Save card) on a thread of its own, so keys, frame
+  credits and `PAUSE` don't wait for it.
 - **Kill** is `destroyForcibly()` (`SIGKILL`), which closes qemu's output
   under its reader: the readers take that as their end, since an exception
   that ends a thread ends an Android app. A kill never waits: the page
@@ -303,7 +307,9 @@ All of it is `android/app/src/main/java/.../MainActivity.kt`.
   an app the system killed are removed at the next start. A page reload ends
   its runs, as a closed port does on desktop. A save picker answered after
   its page went (a reload, a renderer that died) deletes the empty document
-  it made.
+  it made, and keeps an existing one the user chose to overwrite. One save
+  picker at a time: a second save while one is up is refused, and the page
+  says so, as it says any save that failed.
 
 **Executing qemu.** Apps targeting API 29 or later may not `execve` files in
 their data directory, but their native library directory is executable. So
@@ -342,11 +348,21 @@ of its seconds on cores 0–5 (section 7).
   drift.
 
 **Leaving the screen.**
-- `onStop` sends `PAUSE` to each running session, then calls
+- `onStop` sends `PAUSE` to each running session, then has the page let
+  go of its sound and the mic (`pmbNative.away(true)`: app.js suspends its
+  `AudioContext` and stops the mic), and once that has run calls
   `WebView.onPause()` and `pauseTimers()`. That is the freeze Chrome applies
   to a background tab, so the page's stall check (`trackStall`) sees no
-  frozen clock.
-- `onStart` does the reverse, in reverse order.
+  frozen clock. With its timers stopped the page runs no event, not even
+  `visibilitychange`, hence the call first.
+- `onStart` does the reverse, in reverse order: the page's sound and a mic
+  that was on resume.
+- A configuration change (rotation, font size) never recreates the
+  activity, which would end the runs. An overlay switched on `android` (a
+  theme's) still does on Android 11: the Motorola relaunched the activity
+  with `assetsPaths` in `configChanges` too (smoke `overlay`, opt-in, review
+  round 3). `assetsPaths` stays for Android 12 and later, which report an
+  overlay change as that configuration change; not tested there.
 - A paused qemu uses no CPU. That matters because Android 12+ treats an
   app's child processes as "phantom" processes: it kills them past a
   device-wide limit of 32, and for heavy CPU use while the app is in the

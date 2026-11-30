@@ -79,6 +79,7 @@ class MainActivity : Activity(), LinkListener {
 
     // the page's save in progress: the reply to its "save", then its stream
     private var saveAsk: Pair<Any, JavaScriptReplyProxy>? = null
+    private var savePicker = false   // the save picker is up (a page may have gone under it)
     private val saves = HashMap<Int, Pair<Uri, OutputStream>>()
     private var saveSeq = 0
     private var hostHeader: JSONObject? = null   // a host message whose bytes come next
@@ -236,7 +237,9 @@ class MainActivity : Activity(), LinkListener {
                 answer(reply, id)
             }
             "save" -> {
-                saveAsk?.let { (old, r) -> answer(r, old, error = "another save is open") }
+                // one picker at a time: a second's answer could not be told
+                // from the first's
+                if (savePicker) return answer(reply, id, error = "another save is open")
                 saveAsk = id to reply
                 val type = saveType(m.optString("name"), m.optString("type")) {
                     MimeTypeMap.getSingleton().getMimeTypeFromExtension(it)
@@ -247,6 +250,7 @@ class MainActivity : Activity(), LinkListener {
                     .putExtra(Intent.EXTRA_TITLE, m.optString("name"))
                 try {
                     startActivityForResult(i, REQ_SAVE)
+                    savePicker = true
                 } catch (e: ActivityNotFoundException) {
                     saveAsk = null
                     answer(reply, id, error = "no app to save files with")
@@ -284,6 +288,14 @@ class MainActivity : Activity(), LinkListener {
         }
     }
 
+    private fun emptyDocument(uri: Uri): Boolean = try {
+        contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_SIZE), null, null, null)?.use { c ->
+            c.moveToFirst() && !c.isNull(0) && c.getLong(0) == 0L
+        } ?: false
+    } catch (_: Exception) {
+        false
+    }
+
     private fun deleteSave(uri: Uri) {
         try {
             DocumentsContract.deleteDocument(contentResolver, uri)
@@ -314,10 +326,11 @@ class MainActivity : Activity(), LinkListener {
         saveAsk = null
         if (ask == null) {
             // the page that asked has gone (a reload, a renderer that died):
-            // the picker made its empty document all the same
+            // the picker made its empty document all the same. One the user
+            // chose to overwrite is theirs, and stays as it was
             if (uri != null) {
                 try {
-                    io.execute { deleteSave(uri) }
+                    io.execute { if (emptyDocument(uri)) deleteSave(uri) }
                 } catch (_: RejectedExecutionException) {
                 }
             }
@@ -348,7 +361,10 @@ class MainActivity : Activity(), LinkListener {
                     ?: data.data?.let { arrayOf(it) }
                 cb.onReceiveValue(uris)
             }
-            REQ_SAVE -> saveChosen(if (resultCode == RESULT_OK) data?.data else null)
+            REQ_SAVE -> {
+                savePicker = false
+                saveChosen(if (resultCode == RESULT_OK) data?.data else null)
+            }
             else -> @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
         }
     }
@@ -465,13 +481,19 @@ class MainActivity : Activity(), LinkListener {
     // Off screen, the guest stops (PAUSE) and the page's timers with it, as
     // Chrome freezes a background tab: the page sees no frozen clock, and a
     // paused qemu costs no CPU (Android kills busy child processes of an app
-    // in the background).
+    // in the background). The page first lets go of its sound and the mic
+    // (pmb-native.js away): once its timers stop, no event of its runs.
     override fun onStop() {
         super.onStop()
         stopped = true
         for (l in links) l.pause(true)
-        web?.onPause()
-        web?.pauseTimers()
+        val w = web ?: return
+        w.evaluateJavascript("window.pmbNative && window.pmbNative.away(true)") {
+            if (stopped && web === w) {
+                w.onPause()
+                w.pauseTimers()
+            }
+        }
     }
 
     override fun onStart() {
@@ -480,6 +502,7 @@ class MainActivity : Activity(), LinkListener {
         stopped = false
         web?.resumeTimers()
         web?.onResume()
+        web?.evaluateJavascript("window.pmbNative && window.pmbNative.away(false)", null)
         for (l in links) l.pause(false)
     }
 

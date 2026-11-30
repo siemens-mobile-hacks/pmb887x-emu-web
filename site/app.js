@@ -3739,6 +3739,22 @@ function releaseHeldKeys() {
 }
 window.addEventListener("blur", releaseHeldKeys);
 document.addEventListener("visibilitychange", () => { if (document.hidden) releaseHeldKeys(); });
+// Off screen the Android app pauses the run and then the page's timers
+// (MainActivity.onStop): the page's sound and the mic go quiet first, not
+// left open for a paused phone. Back on screen, both resume.
+let micAway = false;
+globalThis.pmbNative?.onAway?.((away) => {
+  if (away) {
+    micAway = mic.on || mic.pending;
+    mic.stop();
+    audioCtx?.suspend().catch(() => {});
+    return;
+  }
+  audioCtx?.resume().catch(() => {});
+  if (!micAway) return;
+  micAway = false;
+  mic.start().then((on) => { if (on) mic.attach(running ? emu : null); render(); }, () => render());
+});
 
 /* ------------------------------------------------------------------ */
 /* start-up                                                             */

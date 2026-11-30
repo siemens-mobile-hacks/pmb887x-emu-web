@@ -20,7 +20,7 @@
              the runs (MainActivity.onDestroy) -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|touchscreen|uiMode|density|locale|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender|mcc|mnc"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|touchscreen|uiMode|density|locale|layoutDirection|fontScale|colorMode|fontWeightAdjustment|grammaticalGender|mcc|mnc|assetsPaths"
             android:exported="true"
             android:launchMode="singleTask">
             <intent-filter>

@@ -43,6 +43,10 @@ class Link(
     // the page's messages in order, off the main thread: a piece is on disk
     // before the message after it
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
+    // a file read back during the run (Export, Save card: up to GiBs), off
+    // the worker, whose keys, frame credits and PAUSE must not wait for it;
+    // the pieces before the read are on disk by the time it goes here
+    private val reader: ExecutorService = Executors.newSingleThreadExecutor()
     // made and dropped on the worker thread; a kill reaches it from the main thread too
     @Volatile private var session: Session? = null
     private var started = false            // worker thread: one start per port
@@ -140,8 +144,14 @@ class Link(
                     val id = m.get("id")
                     val path = m.getString("path")
                     try {
-                        send(s, id, path)
-                    } catch (e: Throwable) {
+                        reader.execute {
+                            try {
+                                send(s, id, path)
+                            } catch (e: Throwable) {
+                                post(JSONObject().put("t", "missing").put("id", id).put("path", path))
+                            }
+                        }
+                    } catch (_: RejectedExecutionException) {
                         post(JSONObject().put("t", "missing").put("id", id).put("path", path))
                     }
                 }
@@ -241,6 +251,7 @@ class Link(
     private fun drop() {
         session?.dispose()
         session = null
+        reader.shutdown()
         worker.shutdown()
         main.post { listener.linkEnded(this) }
     }

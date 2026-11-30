@@ -66,12 +66,13 @@ const CHECKS = [
   ["sound", "qemu's mix reaches the worklet and plays; END; the Sound switch; the ring's latency"],
   ["pause", "Home and the recents switcher pause the run (qemu idle, the guest clock with it); back, it runs; the jingle across a pause"],
   ["capture", "a recording with sound, a screenshot, Export ▸ Flash, the serial log: each through the save dialog; none left by a page that reloaded under it"],
-  ["mic", "the mic: Android's prompt denied, then allowed, and samples going to qemu"],
+  ["mic", "the mic: Android's prompt denied, then allowed, and samples going to qemu; away, mic and sound let go; back, on again"],
   ["rotate", "a turn to landscape keeps the page and the run"],
   ["fullscreen", "the page's Fullscreen takes the screen; Back leaves it first"],
   ["back", "Back walks the page's history, then leaves the app with the run kept"],
   ["trim", "low-memory signals (am send-trim-memory) in front and behind leave the run going"],
   ["settings", "a font size change while the app is away (a configuration change) keeps the paused run and its page"],
+  ["overlay", "a theme overlay switched while the app is away (an assets change) keeps the paused run and its page", true],
   ["reload", "a reload ends the run with its page: no qemu, no run directory"],
   ["crash", "the renderer crashing (DevTools Page.crash): a new page, the run ended"],
   ["killed", "the app killed by the system in the background takes its qemu along; the next start tidies"],
@@ -127,7 +128,7 @@ const qemuPid = () => sh("pidof libqemu-system-arm.so");
 const appPid = () => sh(`pidof ${PKG}`);
 const debuggable = () => /flags=\[[^\]]*DEBUGGABLE/.test(sh(`dumpsys package ${PKG} | grep -m1 'flags=\\['`));
 const runAs = (cmd) => sh(`run-as ${PKG} sh -c '${cmd}'`);
-const runDirs = () => runAs("ls cache").split(/\s+/).filter((f) => /^run-/.test(f));
+const runDirs = () => runAs("ls no_backup").split(/\s+/).filter((f) => /^run-/.test(f));
 // qemu's CPU time in ticks (1/100 s), user + system
 const qemuTicks = (pid = qemuPid()) => {
   if (!pid) return null;
@@ -471,7 +472,7 @@ const steps = {
     check("launch: the page at the app's origin", page.url().startsWith(ORIGIN), `${page.url()}, start ${total} ms, ${webview[1]} ${webview[2]}`);
     check("launch: the caps probe", caps?.version === 1 && (caps.caps & 0x600) === 0x600 && caps.pageAudio && caps.link === "webmessage",
       `version ${caps?.version} caps 0x${(caps?.caps ?? 0).toString(16)}, ${caps?.link}, pageAudio ${caps?.pageAudio}, host "${caps?.host}"`);
-    const leftover = runAs("ls cache").split(/\s+/).filter((f) => /^(run|probe)-/.test(f));
+    const leftover = runAs("ls no_backup").split(/\s+/).filter((f) => /^(run|probe)-/.test(f));
     const probed = /name="caps"/.test(runAs("cat shared_prefs/probe.xml"));
     check("launch: no run or probe directory after the probe", probed && leftover.length === 0,
       `${probed ? "probed" : "no probe.xml: the caps did not come from a probe"}${leftover.length ? `; left: ${leftover.join(" ")}` : ""}`);
@@ -594,7 +595,7 @@ const steps = {
     const badge = await page.evaluate(() => JSON.stringify(window.__ui.gprs ?? null));
     check("gsm: the phone registers on the cell", !!got, `${CARD_PRESET}: ${badge}, guest ${((await vclock()) / 1e9).toFixed(0)} s`);
     // slirp's DNS servers: the phone's, written per run (Host.runEnv)
-    const resolv = runDirs().map((d) => runAs(`cat cache/${d}/resolv.conf`)).join(" ").replace(/\s+/g, " ").trim();
+    const resolv = runDirs().map((d) => runAs(`cat no_backup/${d}/resolv.conf`)).join(" ").replace(/\s+/g, " ").trim();
     check("gsm: the run's resolv.conf names the phone's DNS servers", /nameserver \S+/.test(resolv), resolv);
   },
 
@@ -805,6 +806,28 @@ const steps = {
     const mic = await page.evaluate(() => ({ on: window.__uiCtx.B.s.micOn, sent: window.__mic }));
     check("mic: allowed, samples go to qemu", !err2 && mic.on && mic.sent > 0,
       `${allowed ? `tapped "${allowed}"` : "no prompt"}, ${err2 ? JSON.stringify(err2) : `${mic.sent} MIC messages in 3 s`}`);
+    // away, the paused phone's page lets go of the mic and the speaker, and
+    // Android leaves its call audio mode; back, both are on again
+    // the call mode's owner (0: none, MODE_NORMAL)
+    const audioMode = () => {
+      const owner = Number(sh("dumpsys audio | grep -m1 mModeOwnerPid").match(/\d+/)?.[0] ?? -1);
+      return owner === 0 ? "MODE_NORMAL" : owner === appPid() ? "the app's" : `pid ${owner}'s`;
+    };
+    const modeOn = audioMode();
+    sh("input keyevent KEYCODE_HOME");
+    await sleep(3000);
+    const away = await page.evaluate(() => ({ on: window.__uiCtx.B.s.micOn, audio: window.__uiCtx.B.s.audioState, sent: window.__mic }));
+    const modeAway = audioMode();
+    await sleep(2000);
+    const sentAway = (await page.evaluate(() => window.__mic)) - away.sent;
+    sh(`am start -n ${PKG}/.MainActivity`);
+    const backOn = await until(() => page.evaluate(() => window.__uiCtx.B.s.micOn), 8000, 250);
+    const back = await page.evaluate(() => ({ audio: window.__uiCtx.B.s.audioState, sent: window.__mic }));
+    await sleep(2000);
+    const sentBack = (await page.evaluate(() => window.__mic)) - back.sent;
+    check("mic: away, the mic and the page's sound stop, and Android's call mode with them; back, they resume",
+      !away.on && away.audio === "suspended" && sentAway === 0 && modeAway === "MODE_NORMAL" && backOn && back.audio === "running" && sentBack > 0,
+      `mode ${modeOn} -> ${modeAway} away; away: mic ${away.on ? "on" : "off"}, sound ${away.audio}, ${sentAway} MIC in 2 s; back: mic ${backOn ? "on" : "off"}, sound ${back.audio}, ${sentBack} MIC in 2 s`);
     await page.evaluate(() => window.__uiCtx.B.micStop());
   },
 
@@ -889,11 +912,46 @@ const steps = {
       `font_scale ${scale || "unset"} -> ${other} -> ${sh("settings get system font_scale").trim()}; qemu ${q} -> ${qemuPid() || "gone"}, app ${app} -> ${appPid() || "gone"}; the page: ${away}, then ${back}`);
   },
 
+  // An overlay on "android" (a theme's accent colour) changes every app's
+  // assets: without configChanges' assetsPaths the activity is recreated and
+  // the run ends. Opt-in: it switches the owner's theme, and switches it back
+  // whatever happens.
+  async overlay() {
+    const dump = sh("cmd overlay dump");
+    const ovs = dump.split(/\n(?=\S)/).map((b) => ({
+      pkg: b.match(/mPackageName\.*: (\S+)/)?.[1], target: b.match(/mTargetPackageName\.*: (\S+)/)?.[1],
+      cat: b.match(/mCategory\.*: (\S+)/)?.[1], on: /mIsEnabled\.*: true/.test(b), mutable: /mIsMutable\.*: true/.test(b),
+    })).filter((o) => o.pkg && o.target === "android" && o.mutable && o.cat && o.cat !== "null");
+    const cats = Map.groupBy(ovs, (o) => o.cat);
+    const [cat, list] = [...cats].find(([, l]) => l.length >= 2) ?? [];
+    if (!cat) return note(`overlay: not run, no switchable overlay on android (${ovs.length} with a category)`);
+    const was = list.find((o) => o.on)?.pkg ?? null;
+    const other = list.find((o) => !o.on).pkg;
+    await ensureRun();
+    const q = qemuPid(), app = appPid();
+    let away, back;
+    sh("input keyevent KEYCODE_HOME");
+    await sleep(1500);
+    try {
+      sh(`cmd overlay enable-exclusive --category ${other}`);
+      await sleep(2500);
+      sh(`am start -n ${PKG}/.MainActivity`);
+      await sleep(2500);
+      away = await state().catch((e) => `no page: ${e.message.split("\n")[0]}`);
+    } finally {
+      sh(was ? `cmd overlay enable-exclusive --category ${was}` : `cmd overlay disable ${other}`);
+    }
+    await sleep(2500);
+    back = await state().catch((e) => `no page: ${e.message.split("\n")[0]}`);
+    check("overlay: a theme overlay switched away keeps the run and its page", qemuPid() === q && appPid() === app && away === "running" && back === "running",
+      `${cat}: ${was ?? "none"} -> ${other} -> ${was ?? "none"}; qemu ${q} -> ${qemuPid() || "gone"}, app ${app} -> ${appPid() || "gone"}; the page: ${away}, then ${back}`);
+  },
+
   // Host.kt follows the default network: a run's resolv.conf is rewritten
   // when its servers change. Wi-Fi goes off for the start and comes back on
   // whatever happens.
   async dns() {
-    const resolv = () => runDirs().map((d) => runAs(`cat cache/${d}/resolv.conf`)).join(" ").replace(/\s+/g, " ").trim();
+    const resolv = () => runDirs().map((d) => runAs(`cat no_backup/${d}/resolv.conf`)).join(" ").replace(/\s+/g, " ").trim();
     let before = null, after = null;
     sh("svc wifi disable");
     try {

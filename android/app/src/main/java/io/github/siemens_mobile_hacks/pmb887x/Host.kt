@@ -31,17 +31,24 @@ class Host(private val ctx: Context) {
     @Volatile private var hello: Hello? = null
     private val random = SecureRandom()
 
-    // Run directories sit right under the cache directory: the socket in one
-    // must fit sun_path's 108 bytes.
+    // Run directories sit right under no_backup: not the cache, which Clear
+    // cache or a low-storage trim empties under a running qemu (its flash
+    // and card would never come back). The socket in one must fit sun_path's
+    // 108 bytes.
+    private val runs = ctx.noBackupFilesDir
+
     fun newRunDir(prefix: String = "run-"): File {
         val name = prefix + "%08x".format(random.nextInt())
-        return File(ctx.cacheDir, name).apply { mkdirs() }
+        return File(runs, name).apply { mkdirs() }
     }
 
-    // what the system killed with the app last time
+    // what the system killed with the app last time (and the cache's, where
+    // runs were before)
     fun removeStaleRuns() {
-        ctx.cacheDir.listFiles()?.filter { it.name.startsWith("run-") || it.name.startsWith("probe-") }
-            ?.forEach { it.deleteRecursively() }
+        for (d in listOf(runs, ctx.cacheDir)) {
+            d.listFiles()?.filter { it.name.startsWith("run-") || it.name.startsWith("probe-") }
+                ?.forEach { it.deleteRecursively() }
+        }
     }
 
     // What the binary can do: its HELLO, read off a run with no machine, once
@@ -175,7 +182,7 @@ class Host(private val ctx: Context) {
             synchronized(dnsLock) {
                 if (servers.isEmpty() || servers == dns) return
                 dns = servers
-                ctx.cacheDir.listFiles()?.filter { it.name.startsWith("run-") }?.forEach { dir ->
+                runs.listFiles()?.filter { it.name.startsWith("run-") }?.forEach { dir ->
                     val resolv = File(dir, "resolv.conf")
                     if (resolv.isFile) writeResolv(resolv)
                 }
