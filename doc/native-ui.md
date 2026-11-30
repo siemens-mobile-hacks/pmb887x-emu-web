@@ -88,7 +88,7 @@ is the candidate (section 4).
 ## 3. What the page needs from an engine
 
 The UI (`site/ui/*`) never touches the engine. It reads one snapshot
-(`B.s`) and calls actions on `uiBridge` (`site/app.js:3816`), and it hears
+(`B.s`) and calls actions on `uiBridge` (`site/app.js:3826`), and it hears
 events on `uiBus` (`site/app.js:100`); see [ui.md](ui.md). Everything
 engine-facing is in four places:
 - `site/app.js`
@@ -115,11 +115,11 @@ older `3403936c99`.
 |---|---|---|---|
 | LCD | `wasm_fb_*`: a staging buffer read from the heap on each animation frame (`app.js:2782`). `ui/page.c` polls the console adaptively, because the LCD redraws only when polled (`hw/lcd/lcd.c:489-515`). | `FB` messages, on change, one in flight per credit | with `-display page` |
 | Keys | `wasm_send_key` → ring → bottom half | `KEY` | with `-display page` |
-| Type letters | `wasm_send_key_after` spaces each edge in guest time (`ui/page.c:170`, `page_key_push`). `pumpTyping` polls `wasm_keys_queued` and `wasm_key_last_at` every 5 ms (`app.js:3556-3601`). | `KEY{seq, after_us}`; the last key handed over and its guest time come back in `STATUS` | with `-display page`. QMP `send-key` does hold in guest time, but one hold for the whole list, released in reverse order, in whole ms, with no gap between two lists (`ui/input.c:692-716`). |
+| Type letters | `wasm_send_key_after` spaces each edge in guest time (`ui/page.c:170`, `page_key_push`). `pumpTyping` polls `wasm_keys_queued` and `wasm_key_last_at` every 5 ms (`app.js:3566-3601`). | `KEY{seq, after_us}`; the last key handed over and its guest time come back in `STATUS` | with `-display page`. QMP `send-key` does hold in guest time, but one hold for the whole list, released in reverse order, in whole ms, with no gap between two lists (`ui/input.c:692-716`). |
 | Start, Stop, exit | emscripten `arguments`/`ENV`, `wasm_quit`, `onExit(code)` | spawn with argv/env, `QUIT`, the process exit code | yes |
 | Files | MEMFS: `/data/fullflash.bin` and its `.cfi-*` sidecars, `/data/card.img`, `/boards` from boards.tar. Export and Restart read them back. | a per-run directory with the same files; Export copies out of it | yes |
 | Serial log, Firmware EXIT | a tap on `/serial.log`'s MEMFS stream (`engine-wasm.js` `tapSerial`) | `CHAN{serial}` | yes |
-| HUD, stall check | `wasm_vclock`, `wasm_insns`, `wasm_halts`, `wasm_fb_updates`, `wasm_clock_banked`. The stall check (`app.js:3146`) watches insns, halts and LCD updates. | `STATUS`. Native TCG has no cheap instruction count, so the HUD has no MIPS and the stall check watches the guest clock, halts and LCD updates. | clock and LCD updates with `-display page`; halts and the banked clock no |
+| HUD, stall check | `wasm_vclock`, `wasm_insns`, `wasm_halts`, `wasm_fb_updates`, `wasm_clock_banked`. The stall check (`app.js:3156`) watches insns, halts and LCD updates. | `STATUS`. Native TCG has no cheap instruction count, so the HUD has no MIPS and the stall check watches the guest clock, halts and LCD updates. | clock and LCD updates with `-display page`; halts and the banked clock no |
 | Accessory | `wasm_accessory_buf/plug` → QOM `accessory` | `ACCESSORY` | yes (`hw/misc/phone/accessory-connector.c:417`) |
 | Memory card at boot | `-drive if=sd` on the MEMFS image | the same on the run directory's image | yes (`hw/arm/pmb887x/mci.c`, newer than pmb887x-emu's pin) |
 | Memory card while running | `wasm_card_*` (eject, insert, unmount, sync) through card assist | `CARD`, states in `STATUS` | no (card assist is this fork's) |
