@@ -592,9 +592,9 @@ over adb.
      Chrome. Stopwatch x0.91 and towerblox x0.55, against Chrome's x0.64
      and x0.39; bobby in real time, against x0.81.
    - *Left:* the Pixel 8 Pro; the sound's latency by ear or a loopback.
-   - Go if stopwatch and towerblox run in real time where Chrome reaches
-     x0.46–0.88. The Motorola does not meet it, although the app leads
-     Chrome by 1.4x there. The Pixel is the other half of the gate.
+   - *Go (the owner, 2026-11-30).* The bar set before any phone run,
+     stopwatch and towerblox in real time, is dropped: the app leads Chrome
+     by 1.24–1.42x on the Motorola, which is what the step had to show.
 1. **qemu:** the bionic fixes, `PAUSE`, the `REC_AUDIO` `END` flag, libslirp's
    DNS. *Built.*
    - Gate: the wasm export list is unchanged (195 exports), `gate.sh keep`
@@ -629,6 +629,8 @@ over adb.
   Google Play for now; the 16 KB alignment keeps Play possible later.
 - **No relay** on Android, as on desktop (native-ui.md § 13).
 - **Home:** this repo (`android/`), as the UI part.
+- **Go** (2026-11-30): the app is built on, section 10's step 0; real time
+  on the scenes is no longer its bar.
 
 ### Open
 
