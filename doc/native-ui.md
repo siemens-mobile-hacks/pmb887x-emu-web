@@ -466,7 +466,18 @@ drive it too.
   port is one run.
 - **Downloads.** Export, the serial log, screenshots and recordings stay
   `<a download>` blobs; Electron asks where to save them.
-  `PMB_DOWNLOAD_DIR` saves without asking, for tools.
+  `PMB_DOWNLOAD_DIR` saves without asking, for tools. How each one ended
+  reaches the page (`pmbNative.onSaved`), so a save that could not be
+  written gets the UI's "wasn't saved" popup with Retry.
+- **One app per profile.** A second start focuses the first window and
+  quits (`requestSingleInstanceLock`): two instances on one profile lost
+  one's settings.
+- **The environment.** `PMB_QEMU`, `PMB_SITE`, `PMB_DEV` and `PMB_AUDIO`
+  are honoured in a checkout only. A packaged app takes `PMB_AUDIO=none`
+  and `PMB_DOWNLOAD_DIR`, so nothing outside it runs with its microphone
+  grant.
+- **A qemu that does not answer.** `pmb:caps` answers `{ error }`, and the
+  UI says "The emulator can't start." with qemu's own words and a Retry.
 - **Permissions:** the mic, the folder picker (`showDirectoryPicker`, the
   card's folder sync), the clipboard and fullscreen, for the page's own
   origin only. Links out of the page open in the system browser.
@@ -705,7 +716,9 @@ runs in this container, so that is untried.
   - The smoke passes 14/14 on the installed app.
   - Run again over the running app, the installer closes it and installs.
     The app exits 0, so it was closed by its window, not terminated.
-  - The uninstaller, run with `/S`, removes the app.
+  - The uninstaller, run with `/S`, removes the app, and the run
+    directories a terminated app left in `%TEMP%` (those with the bridge's
+    `.owner` file; `customUnInstall`). Other `pmb887x-*` entries stay.
 - **Why the installer needs its own running-app check.** The check is
   `desktop/installer.nsh`, wired in through `nsis.include`.
   - electron-builder's own check asks PowerShell (`Get-CimInstance

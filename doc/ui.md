@@ -34,7 +34,7 @@ and no toggle.
     `setSiemensMode`, `start`, `restart`, `stop`, `forceStop`, `screenshot`,
     `record`, `setSound`, `micStart`, `setHud`, `setKeyboard`, `setHints`,
     `setTyping`, `plug`, the card pickers and `syncCard`, the downloads
-    (`saveFlash`, `saveEfa`, `saveCard`), `copyDiagnostics`, the serial log
+    (`saveFlash`, `saveEfa`, `saveCard`, `retrySave`), `retryError`, `copyDiagnostics`, the serial log
     (`serialView`, `serialDownload`, `setSerial`), the board tables
     (`boards`, `boardLabel`, `boardStartups`, `panel`, `boardHasSdSlot`), …;
   - `bus`, the event bus `uiBus` (an `EventTarget`). Its events: `render`
@@ -165,7 +165,10 @@ recalculating the keys. Closing or reloading the tab never asks.
 - Errors and file notes are popups, their text made font-safe. Errors a
   reload can't fix (`setError(msg, { final: true })`: no cross-origin
   isolation, a bad `?dist=` or `?suite=`) say "The emulator can't run on
-  this page." with no ✕ and no soft keys.
+  this page." with no ✕ and no soft keys. An error with a retry
+  (`setError(msg, { block: true, retry })`, the apps' qemu that did not
+  answer) offers Retry only (`retryError`), and a save that failed says
+  "<name> wasn't saved." with Retry (`retrySave`) and OK.
 
 ## Test hooks
 
