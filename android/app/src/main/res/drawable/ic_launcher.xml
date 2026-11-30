@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- a candybar phone: body, screen, keypad -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#FF263238"
+        android:pathData="M14,2h20a4,4 0,0 1,4 4v36a4,4 0,0 1,-4 4h-20a4,4 0,0 1,-4 -4v-36a4,4 0,0 1,4 -4z" />
+    <path
+        android:fillColor="#FF9CCC65"
+        android:pathData="M15,7h18v15h-18z" />
+    <path
+        android:fillColor="#FFB0BEC5"
+        android:pathData="M15,26h4v3h-4zM22,26h4v3h-4zM29,26h4v3h-4zM15,31h4v3h-4zM22,31h4v3h-4zM29,31h4v3h-4zM15,36h4v3h-4zM22,36h4v3h-4zM29,36h4v3h-4z" />
+</vector>

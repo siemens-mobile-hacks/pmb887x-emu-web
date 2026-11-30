@@ -9,7 +9,8 @@ and the output mute (section 4). The same ported onto upstream master (qemu
 branch `page-upstream`) runs the app without the fork's features.
 Recordings keep the sound qemu plays (section 6). The relay on the desktop,
 Windows and macOS packages, CI and upstreaming are still ahead (section 12). Android, with the
-same page and qemu: [android.md](android.md) (a plan).
+same page and qemu: [android.md](android.md) (built, working on two phones, its speed still to
+measure).
 
 ## 1. The request
 

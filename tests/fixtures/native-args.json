@@ -1,0 +1,514 @@
+{
+  "about": "The page's boot recipe (site/app.js boot()) made a native run: desktop/bridge.mjs nativeArgs and runPath, and android/.../Bridge.kt, which tests/unit/native-args-vectors.test.mjs and android/app/src/test check against these. Written by tools/gen-native-args.mjs from bridge.mjs, then read through.",
+  "runDir": "/tmp/run",
+  "link": [
+    "-chardev",
+    "socket,id=pg,path=/tmp/run/pg.sock"
+  ],
+  "caps": {
+    "ALL": 2047,
+    "UPSTREAM": 259
+  },
+  "recipe": {
+    "argv": [
+      "-display",
+      "wasm",
+      "-audio",
+      "wasm,out.frequency=48000,out.channels=2",
+      "-accel",
+      "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
+      "-machine",
+      "pmb887x,gsm-network=gsm0",
+      "-netdev",
+      "hubport,id=net0,hubid=0",
+      "-chardev",
+      "wasm-gsm,id=gsmrelay",
+      "-object",
+      "gsm-bts,id=gsm0,netdev=net0,relay=gsmrelay",
+      "-drive",
+      "if=pflash,format=raw,file=/data/fullflash.bin",
+      "-serial",
+      "file:/serial.log",
+      "-monitor",
+      "none",
+      "-parallel",
+      "none",
+      "-device",
+      "gsm-sim,operator=25001,imsi=250010000012345",
+      "-global",
+      "accessory-connector.accessory=headset",
+      "-drive",
+      "if=sd,format=raw,file=/data/card.img",
+      "-object",
+      "pmb887x-card-assist,id=card",
+      "-debug-channels",
+      "log=dsp,io=dsp"
+    ],
+    "env": {
+      "PMB887X_BOARD": "/boards/siemens-s75.toml",
+      "PMB887X_STARTUP": "ONLINE",
+      "PMB887X_FLASH0_OTP0": "1F2E3D4C00000000",
+      "PMB887X_FLASH0_OTP1": "4910452032375318FF"
+    }
+  },
+  "cases": [
+    {
+      "name": "this fork's qemu, the page plays the sound (Android)",
+      "caps": "ALL",
+      "audio": "none",
+      "args": [
+        "-display",
+        "page,chardev=pg",
+        "-chardev",
+        "socket,id=pg,path=/tmp/run/pg.sock",
+        "-audio",
+        "none",
+        "-accel",
+        "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
+        "-machine",
+        "pmb887x,gsm-network=gsm0",
+        "-netdev",
+        "user,id=net0",
+        "-chardev",
+        "page-relay,id=gsmrelay",
+        "-object",
+        "gsm-bts,id=gsm0,netdev=net0,relay=gsmrelay",
+        "-drive",
+        "if=pflash,format=raw,file=/tmp/run/data/fullflash.bin",
+        "-chardev",
+        "page-serial,id=pgser",
+        "-serial",
+        "chardev:pgser",
+        "-monitor",
+        "none",
+        "-parallel",
+        "none",
+        "-device",
+        "gsm-sim,operator=25001,imsi=250010000012345",
+        "-global",
+        "accessory-connector.accessory=headset",
+        "-drive",
+        "if=sd,format=raw,file=/tmp/run/data/card.img",
+        "-object",
+        "pmb887x-card-assist,id=card",
+        "-debug-channels",
+        "log=dsp,io=dsp"
+      ],
+      "qenv": {
+        "PMB887X_BOARD": "/tmp/run/boards/siemens-s75.toml",
+        "PMB887X_STARTUP": "ONLINE",
+        "PMB887X_FLASH0_OTP0": "1F2E3D4C00000000",
+        "PMB887X_FLASH0_OTP1": "4910452032375318FF"
+      }
+    },
+    {
+      "name": "this fork's qemu, qemu plays it (desktop)",
+      "caps": "ALL",
+      "audio": "pa",
+      "args": [
+        "-display",
+        "page,chardev=pg",
+        "-chardev",
+        "socket,id=pg,path=/tmp/run/pg.sock",
+        "-audio",
+        "pa",
+        "-accel",
+        "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
+        "-machine",
+        "pmb887x,gsm-network=gsm0",
+        "-netdev",
+        "user,id=net0",
+        "-chardev",
+        "page-relay,id=gsmrelay",
+        "-object",
+        "gsm-bts,id=gsm0,netdev=net0,relay=gsmrelay",
+        "-drive",
+        "if=pflash,format=raw,file=/tmp/run/data/fullflash.bin",
+        "-chardev",
+        "page-serial,id=pgser",
+        "-serial",
+        "chardev:pgser",
+        "-monitor",
+        "none",
+        "-parallel",
+        "none",
+        "-device",
+        "gsm-sim,operator=25001,imsi=250010000012345",
+        "-global",
+        "accessory-connector.accessory=headset",
+        "-drive",
+        "if=sd,format=raw,file=/tmp/run/data/card.img",
+        "-object",
+        "pmb887x-card-assist,id=card",
+        "-debug-channels",
+        "log=dsp,io=dsp"
+      ],
+      "qenv": {
+        "PMB887X_BOARD": "/tmp/run/boards/siemens-s75.toml",
+        "PMB887X_STARTUP": "ONLINE",
+        "PMB887X_FLASH0_OTP0": "1F2E3D4C00000000",
+        "PMB887X_FLASH0_OTP1": "4910452032375318FF"
+      }
+    },
+    {
+      "name": "upstream's qemu: what it lacks is left out, qemu picks the audio",
+      "caps": "UPSTREAM",
+      "args": [
+        "-display",
+        "page,chardev=pg",
+        "-chardev",
+        "socket,id=pg,path=/tmp/run/pg.sock",
+        "-accel",
+        "tcg,thread=multi,vcpu-timers=on,cross-page-links=on",
+        "-machine",
+        "pmb887x,gsm-network=gsm0",
+        "-netdev",
+        "user,id=net0",
+        "-object",
+        "gsm-bts,id=gsm0,netdev=net0",
+        "-drive",
+        "if=pflash,format=raw,file=/tmp/run/data/fullflash.bin",
+        "-chardev",
+        "page-serial,id=pgser",
+        "-serial",
+        "chardev:pgser",
+        "-monitor",
+        "none",
+        "-parallel",
+        "none",
+        "-device",
+        "gsm-sim,operator=25001,imsi=250010000012345",
+        "-global",
+        "accessory-connector.accessory=headset",
+        "-drive",
+        "if=sd,format=raw,file=/tmp/run/data/card.img",
+        "-debug-channels",
+        "log=dsp,io=dsp"
+      ],
+      "qenv": {
+        "PMB887X_BOARD": "/tmp/run/boards/siemens-s75.toml",
+        "PMB887X_STARTUP": "ONLINE",
+        "PMB887X_FLASH0_OTP0": "1F2E3D4C00000000",
+        "PMB887X_FLASH0_OTP1": "4910452032375318FF"
+      }
+    },
+    {
+      "name": "a comma in the run directory is doubled for qemu",
+      "caps": "ALL",
+      "runDir": "/tmp/a,b",
+      "argv": [
+        "-drive",
+        "if=pflash,format=raw,file=/data/fullflash.bin"
+      ],
+      "env": {},
+      "link": [
+        "-chardev",
+        "socket,id=pg,path=/tmp/a,,b/pg.sock"
+      ],
+      "args": [
+        "-drive",
+        "if=pflash,format=raw,file=/tmp/a,,b/data/fullflash.bin"
+      ],
+      "qenv": {}
+    },
+    {
+      "name": "a plain S65: no cell, no card",
+      "caps": "ALL",
+      "argv": [
+        "-display",
+        "wasm",
+        "-audio",
+        "wasm",
+        "-accel",
+        "tcg,vcpu-timers=on",
+        "-machine",
+        "pmb887x",
+        "-drive",
+        "if=pflash,format=raw,file=/data/fullflash.bin",
+        "-serial",
+        "file:/serial.log",
+        "-monitor",
+        "none",
+        "-parallel",
+        "none"
+      ],
+      "env": {
+        "PMB887X_BOARD": "/boards/siemens-s65.toml"
+      },
+      "audio": "none",
+      "args": [
+        "-display",
+        "page,chardev=pg",
+        "-chardev",
+        "socket,id=pg,path=/tmp/run/pg.sock",
+        "-audio",
+        "none",
+        "-accel",
+        "tcg,vcpu-timers=on",
+        "-machine",
+        "pmb887x",
+        "-drive",
+        "if=pflash,format=raw,file=/tmp/run/data/fullflash.bin",
+        "-chardev",
+        "page-serial,id=pgser",
+        "-serial",
+        "chardev:pgser",
+        "-monitor",
+        "none",
+        "-parallel",
+        "none"
+      ],
+      "qenv": {
+        "PMB887X_BOARD": "/tmp/run/boards/siemens-s65.toml"
+      }
+    },
+    {
+      "name": "-plugin is refused",
+      "caps": "ALL",
+      "argv": [
+        "-display",
+        "wasm",
+        "-audio",
+        "wasm,out.frequency=48000,out.channels=2",
+        "-accel",
+        "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
+        "-machine",
+        "pmb887x,gsm-network=gsm0",
+        "-netdev",
+        "hubport,id=net0,hubid=0",
+        "-chardev",
+        "wasm-gsm,id=gsmrelay",
+        "-object",
+        "gsm-bts,id=gsm0,netdev=net0,relay=gsmrelay",
+        "-drive",
+        "if=pflash,format=raw,file=/data/fullflash.bin",
+        "-serial",
+        "file:/serial.log",
+        "-monitor",
+        "none",
+        "-parallel",
+        "none",
+        "-device",
+        "gsm-sim,operator=25001,imsi=250010000012345",
+        "-global",
+        "accessory-connector.accessory=headset",
+        "-drive",
+        "if=sd,format=raw,file=/data/card.img",
+        "-object",
+        "pmb887x-card-assist,id=card",
+        "-debug-channels",
+        "log=dsp,io=dsp",
+        "-plugin",
+        "/tmp/x.so"
+      ],
+      "throws": "-plugin"
+    },
+    {
+      "name": "a drive out of /data is refused",
+      "caps": "ALL",
+      "argv": [
+        "-drive",
+        "if=pflash,format=raw,file=/data/../../etc/passwd"
+      ],
+      "env": {},
+      "throws": "-drive"
+    },
+    {
+      "name": "another machine is refused",
+      "caps": "ALL",
+      "argv": [
+        "-machine",
+        "virt"
+      ],
+      "env": {},
+      "throws": "-machine"
+    },
+    {
+      "name": "another display is refused",
+      "caps": "ALL",
+      "argv": [
+        "-display",
+        "gtk"
+      ],
+      "env": {},
+      "throws": "-display"
+    },
+    {
+      "name": "another audio driver is refused",
+      "caps": "ALL",
+      "argv": [
+        "-audio",
+        "pa"
+      ],
+      "env": {},
+      "throws": "-audio"
+    },
+    {
+      "name": "an accel option with spaces is refused",
+      "caps": "ALL",
+      "argv": [
+        "-accel",
+        "tcg,x=a b"
+      ],
+      "env": {},
+      "throws": "-accel"
+    },
+    {
+      "name": "a serial file elsewhere is refused",
+      "caps": "ALL",
+      "argv": [
+        "-serial",
+        "file:/etc/passwd"
+      ],
+      "env": {},
+      "throws": "-serial"
+    },
+    {
+      "name": "a monitor is refused",
+      "caps": "ALL",
+      "argv": [
+        "-monitor",
+        "stdio"
+      ],
+      "env": {},
+      "throws": "-monitor"
+    },
+    {
+      "name": "an argument that is not a string is refused",
+      "caps": "ALL",
+      "argv": [
+        "-machine",
+        7
+      ],
+      "env": {},
+      "throws": "bad argument at 0"
+    },
+    {
+      "name": "an option without its value is refused",
+      "caps": "ALL",
+      "argv": [
+        "-machine"
+      ],
+      "env": {},
+      "throws": "bad argument at 0"
+    },
+    {
+      "name": "LD_PRELOAD is refused",
+      "caps": "ALL",
+      "argv": [],
+      "env": {
+        "LD_PRELOAD": "/tmp/x.so"
+      },
+      "throws": "LD_PRELOAD"
+    },
+    {
+      "name": "a board out of /boards is refused",
+      "caps": "ALL",
+      "argv": [],
+      "env": {
+        "PMB887X_BOARD": "/etc/passwd"
+      },
+      "throws": "not a run file"
+    },
+    {
+      "name": "a startup mode that is not a word is refused",
+      "caps": "ALL",
+      "argv": [],
+      "env": {
+        "PMB887X_STARTUP": "ON LINE"
+      },
+      "throws": "PMB887X_STARTUP"
+    },
+    {
+      "name": "an OTP that is not hex is refused",
+      "caps": "ALL",
+      "argv": [],
+      "env": {
+        "PMB887X_FLASH0_OTP0": "xyz"
+      },
+      "throws": "PMB887X_FLASH0_OTP0"
+    },
+    {
+      "name": "dev lets an experiment through, the lockstep fold still dropped",
+      "caps": "ALL",
+      "argv": [
+        "-plugin",
+        "x.so"
+      ],
+      "env": {
+        "QEMU_COSTACK": "1",
+        "W64_LOCKSTEP": "1"
+      },
+      "dev": true,
+      "args": [
+        "-plugin",
+        "x.so"
+      ],
+      "qenv": {
+        "QEMU_COSTACK": "1"
+      }
+    }
+  ],
+  "runPath": [
+    {
+      "path": "/boards/./include/x.toml",
+      "file": "boards/include/x.toml"
+    },
+    {
+      "path": "/boards/siemens-s75.toml",
+      "file": "boards/siemens-s75.toml"
+    },
+    {
+      "path": "/data/fullflash.bin.cfi-efa",
+      "file": "data/fullflash.bin.cfi-efa"
+    },
+    {
+      "path": "/data//card.img",
+      "file": "data/card.img"
+    },
+    {
+      "path": "/data/../x",
+      "throws": true
+    },
+    {
+      "path": "/data/..\\..\\x.bat",
+      "throws": true
+    },
+    {
+      "path": "/data/a\\b",
+      "throws": true
+    },
+    {
+      "path": "/data/C:x",
+      "throws": true
+    },
+    {
+      "path": "/etc/passwd",
+      "throws": true
+    },
+    {
+      "path": "/data/",
+      "throws": true
+    },
+    {
+      "path": "/data/.hidden",
+      "throws": true
+    },
+    {
+      "path": "data/x",
+      "throws": true
+    },
+    {
+      "path": "/boards",
+      "throws": true
+    },
+    {
+      "path": 7,
+      "throws": true
+    },
+    {
+      "path": null,
+      "throws": true
+    }
+  ]
+}

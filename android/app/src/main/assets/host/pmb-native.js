@@ -1,0 +1,77 @@
+// The Android app's pmbNative (doc/android.md § 5): what site/engine-native.js
+// and site/app.js get from the host, as desktop/preload.cjs gives it on the
+// desktop. Runs at document start, for the app's origin only, over pmbHost:
+// the object MainActivity injects with addWebMessageListener.
+//   caps()            { version, caps, link, pageAudio, host }
+//   open()            a WebMessagePort to a new run (site/native-link.js)
+//   save(blob, name)  the host asks where, then takes the bytes in pieces;
+//                     false when the user cancelled
+(() => {
+  if (globalThis.pmbNative) return;
+  let seq = 0;
+  let host = null;
+  const calls = new Map();
+  const ports = new Map();
+  const PIECE = 4 << 20;
+
+  const link = () => {
+    if (host) return host;
+    host = globalThis.pmbHost;
+    if (!host) throw new Error("no host");
+    host.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      const c = calls.get(m.id);
+      if (!c) return;
+      calls.delete(m.id);
+      if (m.error) c.reject(new Error(m.error));
+      else c.resolve(m.value);
+    };
+    return host;
+  };
+
+  // one request, one reply; `bytes` follows its header as its own message
+  const call = (op, args, bytes) => new Promise((resolve, reject) => {
+    const h = link();
+    const id = ++seq;
+    calls.set(id, { resolve, reject });
+    h.postMessage(JSON.stringify({ ...args, id, op, bin: bytes ? true : undefined }));
+    if (bytes) h.postMessage(bytes);
+  });
+
+  // the host posts a run's port to the window, tagged with the id open() sent
+  window.addEventListener("message", (e) => {
+    if (typeof e.data !== "string" || !e.data.startsWith("pmbPort:")) return;
+    e.stopImmediatePropagation();
+    const id = e.data.slice("pmbPort:".length);
+    const resolve = ports.get(id);
+    ports.delete(id);
+    if (resolve && e.ports[0]) resolve(e.ports[0]);
+    else e.ports[0]?.close();
+  }, true);
+
+  globalThis.pmbNative = Object.freeze({
+    caps: () => call("caps", {}),
+    open: () => new Promise((resolve, reject) => {
+      const port = String(++seq);
+      ports.set(port, resolve);
+      call("open", { port }).catch((e) => {
+        ports.delete(port);
+        reject(e);
+      });
+    }),
+    async save(blob, name) {
+      const token = await call("save", { name: String(name), type: blob.type || "" });
+      if (token == null) return false;
+      let ok = false;
+      try {
+        for (let at = 0; at < blob.size; at += PIECE) {
+          await call("write", { token }, await blob.slice(at, at + PIECE).arrayBuffer());
+        }
+        ok = true;
+      } finally {
+        await call("close", { token, ok });
+      }
+      return true;
+    },
+  });
+})();

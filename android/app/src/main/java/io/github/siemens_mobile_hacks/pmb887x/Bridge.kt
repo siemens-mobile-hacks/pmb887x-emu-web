@@ -1,0 +1,186 @@
+// The host half of doc/page-protocol.md that needs no Android: the framing,
+// the run directory's paths and the page's boot recipe made a native run.
+// A port of desktop/bridge.mjs; tests/fixtures/native-args.json holds the
+// cases both are tested against, so the two allowlists cannot drift.
+package io.github.siemens_mobile_hacks.pmb887x
+
+import java.io.File
+
+object Proto {
+    const val VERSION = 1
+    const val MAX_MSG = 1 shl 20
+    const val PIECE = 8 shl 20   // site/engine-native.js PIECE
+
+    const val Q_HELLO = 0x01
+    const val H_CARD = 0x85
+    const val H_REC = 0x8a
+    const val H_PAUSE = 0x8b
+
+    const val CAP_CARD = 0x4
+    const val CAP_RELAY = 0x10
+    const val CAP_BANKED = 0x40
+    const val CAP_PAUSE = 0x400
+}
+
+class ProtocolException(message: String) : Exception(message)
+
+class Refused(message: String) : IllegalArgumentException(message)
+
+fun frame(type: Int, payload: ByteArray = ByteArray(0)): ByteArray {
+    val n = 1 + payload.size
+    val b = ByteArray(4 + n)
+    putU32(b, 0, n.toLong())
+    b[4] = type.toByte()
+    payload.copyInto(b, 5)
+    return b
+}
+
+fun u16(b: ByteArray, at: Int): Int = (b[at].toInt() and 0xff) or ((b[at + 1].toInt() and 0xff) shl 8)
+
+fun u32(b: ByteArray, at: Int): Long =
+    (u16(b, at).toLong()) or (u16(b, at + 2).toLong() shl 16)
+
+fun putU32(b: ByteArray, at: Int, v: Long) {
+    for (i in 0 until 4) b[at + i] = (v ushr (8 * i)).toByte()
+}
+
+// Splits the stream into messages, each handed on as its type byte and
+// payload (the length word dropped).
+class Deframer(private val onMessage: (ByteArray) -> Unit) {
+    private var buf = ByteArray(64 * 1024)
+    private var have = 0
+
+    fun push(chunk: ByteArray, n: Int = chunk.size) {
+        if (have + n > buf.size) buf = buf.copyOf(maxOf(buf.size * 2, have + n))
+        chunk.copyInto(buf, have, 0, n)
+        have += n
+        var off = 0
+        while (have - off >= 4) {
+            val len = u32(buf, off)
+            if (len < 1 || len > Proto.MAX_MSG) throw ProtocolException("page protocol: a message of $len bytes")
+            if (have - off - 4 < len) break
+            onMessage(buf.copyOfRange(off + 4, off + 4 + len.toInt()))
+            off += 4 + len.toInt()
+        }
+        if (off > 0) {
+            buf.copyInto(buf, 0, off, have)
+            have -= off
+        }
+    }
+}
+
+fun qemuPath(p: String) = p.replace(",", ",,")
+
+private val PLAIN_NAME = Regex("[\\w+-][\\w.+-]*")
+
+// a page path (MEMFS) -> the run directory's; only /boards and /data exist,
+// and a name is plain
+fun runPath(runDir: File, p: Any?): File {
+    val s = p as? String
+    val parts = s?.split("/")?.filter { it.isNotEmpty() && it != "." } ?: emptyList()
+    if (s == null || !(s.startsWith("/boards/") || s.startsWith("/data/")) || parts.size < 2 ||
+        !parts.all { PLAIN_NAME.matches(it) }
+    ) {
+        throw Refused("not a run file: $p")
+    }
+    return File(runDir, parts.joinToString("/"))
+}
+
+class NativeRun(val args: List<String>, val env: Map<String, String>)
+
+private val ACCEL = Regex("tcg(,[\\w-]+=[\\w.-]+)*")
+private val FORK_CLOCK = Regex("vcpu-timers-(bank|idle-lead)=.*")
+private val MACHINE = Regex("pmb887x(,gsm-network=gsm0)?")
+private val BTS = Regex("gsm-bts,id=gsm0,netdev=net0(,relay=gsmrelay)?")
+private val DRIVE = Regex("if=(pflash|sd),format=raw,file=(/data/[\\w.-]+)")
+private val SIM = Regex("gsm-sim(,(operator|imsi)=\\d+)*")
+private val ACCESSORY = Regex("accessory-connector\\.accessory=[\\w-]+")
+private val DEBUG_CHANNELS = Regex("[\\w.,=*-]+")
+private val STARTUP = Regex("\\w+")
+private val OTP_KEY = Regex("PMB887X_FLASH0_OTP[01]")
+private val HEX = Regex("[0-9A-Fa-f]+")
+
+// The page's qemu command line and environment for the wasm engine, made the
+// native run's (desktop/bridge.mjs nativeArgs). Only what the page's boot()
+// builds gets through: anything else is refused, unless dev.
+// caps: the binary's HELLO caps; link: the display link's chardev args;
+// audio: an -audio value for this host (null: qemu's own choice).
+fun nativeArgs(
+    argv: List<Any?>,
+    env: Map<String, Any?>?,
+    caps: Int,
+    runDir: File,
+    link: List<String>,
+    audio: String? = null,
+    dev: Boolean = false,
+): NativeRun {
+    fun has(bit: Int) = (caps and bit) != 0
+    val out = ArrayList<String>()
+    var relayChardev = false
+    fun take(opt: String, v: String) {
+        out += opt
+        out += v
+    }
+    fun bad(opt: String, v: String) {
+        if (!dev) throw Refused("not a native run's option: $opt $v".trim())
+        take(opt, v)
+    }
+    var i = 0
+    while (i < argv.size) {
+        val opt = argv[i] as? String
+        val v = argv.getOrNull(i + 1) as? String
+        if (opt == null || v == null) throw Refused("bad argument at $i")
+        when (opt) {
+            "-display" ->
+                if (v != "wasm") bad(opt, v) else { take("-display", "page,chardev=pg"); out += link }
+            "-audio" ->
+                if (!(v == "wasm" || v.startsWith("wasm,"))) bad(opt, v) else if (audio != null) take("-audio", audio)
+            "-accel" ->
+                if (!ACCEL.matches(v)) bad(opt, v)
+                // the bank and the idle lead are this fork's: a qemu without
+                // them runs the plain vcpu-timers clock
+                else take(opt, v.split(",").filter { has(Proto.CAP_BANKED) || !FORK_CLOCK.matches(it) }.joinToString(","))
+            "-machine" -> if (!MACHINE.matches(v)) bad(opt, v) else take(opt, v)
+            // the page's hub port is qemu's own slirp here
+            "-netdev" -> if (v == "hubport,id=net0,hubid=0") take(opt, "user,id=net0") else bad(opt, v)
+            "-chardev" ->
+                if (v == "wasm-gsm,id=gsmrelay") {
+                    if (has(Proto.CAP_RELAY)) {
+                        take(opt, "page-relay,id=gsmrelay")
+                        relayChardev = true
+                    }
+                } else bad(opt, v)
+            "-object" ->
+                if (BTS.matches(v)) take(opt, if (relayChardev) v else v.replace(",relay=gsmrelay", ""))
+                else if (v == "pmb887x-card-assist,id=card") { if (has(Proto.CAP_CARD)) take(opt, v) }
+                else bad(opt, v)
+            "-drive" -> {
+                val m = DRIVE.matchEntire(v)
+                if (m == null) bad(opt, v)
+                else take(opt, "if=${m.groupValues[1]},format=raw,file=${qemuPath(runPath(runDir, m.groupValues[2]).path)}")
+            }
+            "-serial" ->
+                if (v == "file:/serial.log") { take("-chardev", "page-serial,id=pgser"); take(opt, "chardev:pgser") }
+                else bad(opt, v)
+            "-monitor", "-parallel" -> if (v == "none") take(opt, v) else bad(opt, v)
+            "-device" -> if (SIM.matches(v)) take(opt, v) else bad(opt, v)
+            "-global" -> if (ACCESSORY.matches(v)) take(opt, v) else bad(opt, v)
+            "-debug-channels" -> if (DEBUG_CHANNELS.matches(v)) take(opt, v) else bad(opt, v)
+            else -> bad(opt, v)
+        }
+        i += 2
+    }
+    val qenv = LinkedHashMap<String, String>()
+    for ((k, raw) in env ?: emptyMap()) {
+        val s = raw.toString()
+        when {
+            k == "PMB887X_BOARD" -> qenv[k] = runPath(runDir, s).path
+            k == "PMB887X_STARTUP" && STARTUP.matches(s) -> qenv[k] = s
+            OTP_KEY.matches(k) && HEX.matches(s) -> qenv[k] = s
+            k.startsWith("W64_") -> {}   // the wasm64 backend's lockstep fold
+            dev -> qenv[k] = s
+            else -> throw Refused("not a native run's variable: $k")
+        }
+    }
+    return NativeRun(out, qenv)
+}

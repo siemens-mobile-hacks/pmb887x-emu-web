@@ -1,0 +1,113 @@
+// Writes tests/fixtures/native-args.json: the page's boot recipe (site/app.js
+// boot()) made a native run by desktop/bridge.mjs, in the cases both of its
+// implementations are held to. tests/unit/native-args-vectors.test.mjs runs
+// them through bridge.mjs, android/app/src/test (BridgeTest.kt) through
+// Bridge.kt. After a deliberate change to bridge.mjs, run this, read the diff
+// through, and port the change to Bridge.kt.
+//
+//   node tools/gen-native-args.mjs [out]   (default: tests/fixtures/native-args.json)
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+import { CAP, nativeArgs, runPath } from "../desktop/bridge.mjs";
+
+const RUN = "/tmp/run";
+const LINK = ["-chardev", "socket,id=pg,path=/tmp/run/pg.sock"];
+const CAPS = {
+  ALL: 0x7ff,
+  UPSTREAM: CAP.KEYS_TIMED | CAP.ACCESSORY | CAP.MUTE,
+};
+const recipe = {
+  argv: [
+    "-display", "wasm",
+    "-audio", "wasm,out.frequency=48000,out.channels=2",
+    "-accel", "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
+    "-machine", "pmb887x,gsm-network=gsm0",
+    "-netdev", "hubport,id=net0,hubid=0",
+    "-chardev", "wasm-gsm,id=gsmrelay",
+    "-object", "gsm-bts,id=gsm0,netdev=net0,relay=gsmrelay",
+    "-drive", "if=pflash,format=raw,file=/data/fullflash.bin",
+    "-serial", "file:/serial.log",
+    "-monitor", "none",
+    "-parallel", "none",
+    "-device", "gsm-sim,operator=25001,imsi=250010000012345",
+    "-global", "accessory-connector.accessory=headset",
+    "-drive", "if=sd,format=raw,file=/data/card.img", "-object", "pmb887x-card-assist,id=card",
+    "-debug-channels", "log=dsp,io=dsp",
+  ],
+  env: {
+    PMB887X_BOARD: "/boards/siemens-s75.toml", PMB887X_STARTUP: "ONLINE",
+    PMB887X_FLASH0_OTP0: "1F2E3D4C00000000", PMB887X_FLASH0_OTP1: "4910452032375318FF",
+  },
+};
+const cases = [
+  { name: "this fork's qemu, the page plays the sound (Android)", caps: "ALL", audio: "none" },
+  { name: "this fork's qemu, qemu plays it (desktop)", caps: "ALL", audio: "pa" },
+  { name: "upstream's qemu: what it lacks is left out, qemu picks the audio", caps: "UPSTREAM" },
+  { name: "a comma in the run directory is doubled for qemu", caps: "ALL", runDir: "/tmp/a,b", argv: ["-drive", "if=pflash,format=raw,file=/data/fullflash.bin"], env: {} },
+  { name: "a plain S65: no cell, no card", caps: "ALL", audio: "none", argv: [
+    "-display", "wasm", "-audio", "wasm", "-accel", "tcg,vcpu-timers=on", "-machine", "pmb887x",
+    "-drive", "if=pflash,format=raw,file=/data/fullflash.bin", "-serial", "file:/serial.log",
+    "-monitor", "none", "-parallel", "none"], env: { PMB887X_BOARD: "/boards/siemens-s65.toml" } },
+  { name: "-plugin is refused", caps: "ALL", argv: [...recipe.argv, "-plugin", "/tmp/x.so"], throws: "-plugin" },
+  { name: "a drive out of /data is refused", caps: "ALL", argv: ["-drive", "if=pflash,format=raw,file=/data/../../etc/passwd"], env: {}, throws: "-drive" },
+  { name: "another machine is refused", caps: "ALL", argv: ["-machine", "virt"], env: {}, throws: "-machine" },
+  { name: "another display is refused", caps: "ALL", argv: ["-display", "gtk"], env: {}, throws: "-display" },
+  { name: "another audio driver is refused", caps: "ALL", argv: ["-audio", "pa"], env: {}, throws: "-audio" },
+  { name: "an accel option with spaces is refused", caps: "ALL", argv: ["-accel", "tcg,x=a b"], env: {}, throws: "-accel" },
+  { name: "a serial file elsewhere is refused", caps: "ALL", argv: ["-serial", "file:/etc/passwd"], env: {}, throws: "-serial" },
+  { name: "a monitor is refused", caps: "ALL", argv: ["-monitor", "stdio"], env: {}, throws: "-monitor" },
+  { name: "an argument that is not a string is refused", caps: "ALL", argv: ["-machine", 7], env: {}, throws: "bad argument at 0" },
+  { name: "an option without its value is refused", caps: "ALL", argv: ["-machine"], env: {}, throws: "bad argument at 0" },
+  { name: "LD_PRELOAD is refused", caps: "ALL", argv: [], env: { LD_PRELOAD: "/tmp/x.so" }, throws: "LD_PRELOAD" },
+  { name: "a board out of /boards is refused", caps: "ALL", argv: [], env: { PMB887X_BOARD: "/etc/passwd" }, throws: "not a run file" },
+  { name: "a startup mode that is not a word is refused", caps: "ALL", argv: [], env: { PMB887X_STARTUP: "ON LINE" }, throws: "PMB887X_STARTUP" },
+  { name: "an OTP that is not hex is refused", caps: "ALL", argv: [], env: { PMB887X_FLASH0_OTP0: "xyz" }, throws: "PMB887X_FLASH0_OTP0" },
+  { name: "dev lets an experiment through, the lockstep fold still dropped", caps: "ALL", dev: true,
+    argv: ["-plugin", "x.so"], env: { QEMU_COSTACK: "1", W64_LOCKSTEP: "1" } },
+];
+const out = [];
+for (const c of cases) {
+  const argv = c.argv ?? recipe.argv, env = c.env ?? recipe.env;
+  const runDir = c.runDir ?? RUN;
+  const link = runDir === RUN ? LINK : ["-chardev", `socket,id=pg,path=${runDir.replaceAll(",", ",,")}/pg.sock`];
+  const v = { name: c.name, caps: c.caps };
+  if (c.runDir) v.runDir = c.runDir;
+  if (c.argv) v.argv = c.argv;
+  if (c.env) v.env = c.env;
+  if (c.audio) v.audio = c.audio;
+  if (c.dev) v.dev = true;
+  if (c.runDir) v.link = link;
+  try {
+    const r = nativeArgs(argv, env, { caps: CAPS[c.caps], runDir, link, audio: c.audio ?? null, dev: !!c.dev });
+    if (c.throws) throw new Error(`${c.name}: did not throw`);
+    v.args = r.args;
+    v.qenv = r.env;
+  } catch (e) {
+    if (!c.throws) throw e;
+    if (!e.message.includes(c.throws)) throw new Error(`${c.name}: ${e.message}`);
+    v.throws = c.throws;
+  }
+  out.push(v);
+}
+const paths = [];
+for (const p of ["/boards/./include/x.toml", "/boards/siemens-s75.toml", "/data/fullflash.bin.cfi-efa", "/data//card.img"]) {
+  paths.push({ path: p, file: runPath(RUN, p).slice(RUN.length + 1) });
+}
+for (const p of ["/data/../x", "/data/..\\..\\x.bat", "/data/a\\b", "/data/C:x", "/etc/passwd", "/data/", "/data/.hidden", "data/x", "/boards", 7, null]) {
+  let threw = false;
+  try { runPath(RUN, p); } catch { threw = true; }
+  if (!threw) throw new Error(`runPath ${p} did not throw`);
+  paths.push({ path: p, throws: true });
+}
+const doc = {
+  about: "The page's boot recipe (site/app.js boot()) made a native run: desktop/bridge.mjs nativeArgs and runPath, and android/.../Bridge.kt, which tests/unit/native-args-vectors.test.mjs and android/app/src/test check against these. Written by tools/gen-native-args.mjs from bridge.mjs, then read through.",
+  runDir: RUN,
+  link: LINK,
+  caps: CAPS,
+  recipe,
+  cases: out,
+  runPath: paths,
+};
+const to = process.argv[2] ?? fileURLToPath(new URL("../tests/fixtures/native-args.json", import.meta.url));
+fs.writeFileSync(to, JSON.stringify(doc, null, 2) + "\n");
+console.log(out.length, "cases,", paths.length, "paths");

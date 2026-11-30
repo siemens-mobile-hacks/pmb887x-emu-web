@@ -1,0 +1,113 @@
+package io.github.siemens_mobile_hacks.pmb887x
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import java.io.File
+
+// tests/fixtures/native-args.json, the cases desktop/bridge.mjs is tested
+// against too (tests/unit/native-args-vectors.test.mjs)
+class BridgeTest {
+    private val v = JSONObject(File(System.getProperty("pmb.vectors")!!).readText())
+
+    private fun list(a: JSONArray): List<Any?> = List(a.length()) { a.opt(it).takeUnless { x -> x == JSONObject.NULL } }
+    private fun strings(a: JSONArray) = List(a.length()) { a.getString(it) }
+    private fun map(o: JSONObject): Map<String, Any?> = o.keys().asSequence().associateWith { o.opt(it) }
+
+    @Test
+    fun nativeArgsVectors() {
+        val cases = v.getJSONArray("cases")
+        val recipe = v.getJSONObject("recipe")
+        assertTrue(cases.length() >= 10)
+        for (i in 0 until cases.length()) {
+            val c = cases.getJSONObject(i)
+            val name = c.getString("name")
+            val run = {
+                nativeArgs(
+                    list(c.optJSONArray("argv") ?: recipe.getJSONArray("argv")),
+                    map(c.optJSONObject("env") ?: recipe.getJSONObject("env")),
+                    v.getJSONObject("caps").getInt(c.getString("caps")),
+                    File(c.optString("runDir").ifEmpty { v.getString("runDir") }),
+                    strings(c.optJSONArray("link") ?: v.getJSONArray("link")),
+                    audio = c.optString("audio").ifEmpty { null },
+                    dev = c.optBoolean("dev"),
+                )
+            }
+            if (c.has("throws")) {
+                try {
+                    run()
+                    fail("$name: not refused")
+                } catch (e: Refused) {
+                    assertTrue("$name: ${e.message}", e.message!!.contains(c.getString("throws")))
+                }
+                continue
+            }
+            val r = run()
+            assertEquals(name, strings(c.getJSONArray("args")), r.args)
+            val qenv = c.getJSONObject("qenv")
+            assertEquals(name, qenv.keys().asSequence().associateWith { qenv.getString(it) }, r.env)
+        }
+    }
+
+    @Test
+    fun runPaths() {
+        val run = File(v.getString("runDir"))
+        val paths = v.getJSONArray("runPath")
+        for (i in 0 until paths.length()) {
+            val p = paths.getJSONObject(i)
+            val path = p.opt("path").takeUnless { it == JSONObject.NULL }
+            if (p.optBoolean("throws")) {
+                try {
+                    runPath(run, path)
+                    fail("$path: not refused")
+                } catch (e: Refused) {
+                    assertTrue(e.message!!.startsWith("not a run file"))
+                }
+            } else {
+                assertEquals(File(run, p.getString("file")), runPath(run, path))
+            }
+        }
+    }
+
+    @Test
+    fun framesSplitBackOutOfAnyChunking() {
+        val a = frame(0x81, byteArrayOf(1, 2, 3))
+        assertArrayEquals(byteArrayOf(4, 0, 0, 0, 0x81.toByte(), 1, 2, 3), a)
+        val b = frame(0x03, ByteArray(64) { 7 })
+        val all = a + b + frame(0x83)
+        val got = ArrayList<ByteArray>()
+        val d = Deframer { got += it }
+        var i = 0
+        while (i < all.size) {
+            val chunk = all.copyOfRange(i, minOf(i + 3, all.size))
+            d.push(chunk)
+            i += 3
+        }
+        assertEquals(listOf(0x81, 0x03, 0x83), got.map { it[0].toInt() and 0xff })
+        assertEquals(65, got[1].size)
+        // a message bigger than the buffer the deframer starts with
+        val big = frame(0x02, ByteArray(200_000) { (it % 251).toByte() })
+        val one = ArrayList<ByteArray>()
+        Deframer { one += it }.push(big)
+        assertEquals(200_001, one.single().size)
+        assertEquals((199_999 % 251).toByte(), one.single()[200_000])
+    }
+
+    @Test
+    fun aBadLengthIsAProtocolError() {
+        for (len in listOf(0L, (1L shl 20) + 1)) {
+            val b = ByteArray(4)
+            putU32(b, 0, len)
+            try {
+                Deframer {}.push(b)
+                fail("$len accepted")
+            } catch (e: ProtocolException) {
+                assertTrue(e.message!!.contains("a message of $len bytes"))
+            }
+        }
+    }
+}

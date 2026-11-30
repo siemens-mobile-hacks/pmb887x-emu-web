@@ -1,0 +1,150 @@
+// What the app's runs share: the qemu binary, its probed caps, the run
+// directories and what each run's environment gets from the phone.
+package io.github.siemens_mobile_hacks.pmb887x
+
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.res.AssetManager
+import android.net.ConnectivityManager
+import android.webkit.WebResourceResponse
+import androidx.webkit.WebViewAssetLoader
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.IOException
+import java.security.SecureRandom
+
+class Hello(val version: Int, val caps: Int)
+
+class Host(private val ctx: Context) {
+    // Apps targeting API 29+ may not execute files in their data directory;
+    // the native library directory, where the installer extracts jniLibs, is
+    // the exception.
+    val qemu = File(ctx.applicationInfo.nativeLibraryDir, "libqemu-system-arm.so")
+    // a ?qargs=/?env= experiment gets through, as PMB_DEV=1 on the desktop
+    val dev = (ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+    @Volatile private var hello: Hello? = null
+    private val random = SecureRandom()
+
+    // Run directories sit right under the cache directory: the socket in one
+    // must fit sun_path's 108 bytes.
+    fun newRunDir(prefix: String = "run-"): File {
+        val name = prefix + "%08x".format(random.nextInt())
+        return File(ctx.cacheDir, name).apply { mkdirs() }
+    }
+
+    // what the system killed with the app last time
+    fun removeStaleRuns() {
+        ctx.cacheDir.listFiles()?.filter { it.name.startsWith("run-") || it.name.startsWith("probe-") }
+            ?.forEach { it.deleteRecursively() }
+    }
+
+    // What the binary can do: its HELLO, read off a run with no machine, once
+    // per install of the app (the binary comes with it). Blocks: not on the
+    // main thread.
+    fun hello(): Hello {
+        hello?.let { return it }
+        synchronized(this) {
+            hello?.let { return it }
+            val prefs = ctx.getSharedPreferences("probe", Context.MODE_PRIVATE)
+            val key = ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime.toString()
+            val h = if (prefs.getString("key", null) == key) {
+                Hello(prefs.getInt("version", 0), prefs.getInt("caps", 0))
+            } else {
+                probe().also {
+                    prefs.edit().putString("key", key).putInt("version", it.version).putInt("caps", it.caps).apply()
+                }
+            }
+            hello = h
+            return h
+        }
+    }
+
+    private fun probe(): Hello {
+        val dir = newRunDir("probe-")
+        val sock = File(dir, "pg.sock")
+        val cmd = listOf(qemu.path, "-machine", "none", "-nodefaults", "-display", "page,chardev=pg") +
+            linkArgs(sock) + listOf("-monitor", "none", "-serial", "none")
+        val p = qemuProcess(cmd, dir, emptyMap(), runEnv(dir)).start()
+        val err = StringBuffer()
+        Thread {
+            try {
+                p.inputStream.bufferedReader(Charsets.ISO_8859_1).forEachLine { err.append(it).append('\n') }
+            } catch (_: IOException) {
+                // destroyForcibly() below closes the stream under the read; an
+                // exception left to end a thread ends the app
+            }
+        }.start()
+        try {
+            val s = connectLink(sock) { p.isAlive }
+                ?: throw IOException("qemu exited before its HELLO: ${err.trim().lines().lastOrNull() ?: ""}")
+            s.use {
+                it.soTimeout = 15_000
+                var got: Hello? = null
+                val d = Deframer { m ->
+                    if (got == null && m[0].toInt() == Proto.Q_HELLO && m.size >= 9) got = Hello(u16(m, 1), u32(m, 5).toInt())
+                }
+                val buf = ByteArray(4096)
+                val input = it.inputStream
+                while (got == null) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    d.push(buf, n)
+                }
+                return got ?: throw IOException("qemu sent no HELLO: ${err.trim().lines().lastOrNull() ?: ""}")
+            }
+        } finally {
+            p.destroyForcibly()
+            dir.deleteRecursively()
+        }
+    }
+
+    // What a run needs beside the page's recipe. libslirp reads the DNS
+    // servers it forwards to from SLIRP_RESOLV_CONF on Android
+    // (scripts/android/libslirp-resolv-conf.patch): the active network's.
+    fun runEnv(dir: File): Map<String, String> {
+        val resolv = File(dir, "resolv.conf")
+        resolv.writeText(dnsServers().joinToString("") { "nameserver $it\n" })
+        val tmp = File(dir, "tmp").apply { mkdirs() }
+        return mapOf("SLIRP_RESOLV_CONF" to resolv.path, "TMPDIR" to tmp.path)
+    }
+
+    private fun dnsServers(): List<String> {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return emptyList()
+        val lp = cm.getLinkProperties(cm.activeNetwork) ?: return emptyList()
+        return lp.dnsServers.mapNotNull { it.hostAddress }
+    }
+}
+
+// The page from the APK's assets/site/, as nginx and the desktop serve it,
+// minus the cross-origin isolation a WebView cannot have (the native engine
+// does not need it).
+class SiteHandler(private val assets: AssetManager) : WebViewAssetLoader.PathHandler {
+    override fun handle(path: String): WebResourceResponse {
+        var p = path
+        if (p.isEmpty() || p.endsWith("/")) p += "index.html"
+        if (p.split('/').any { it == ".." || it == "." || it.isEmpty() }) return notFound()
+        val ext = p.substringAfterLast('.', "").lowercase()
+        val (type, charset) = TYPES[ext] ?: ("application/octet-stream" to null)
+        return try {
+            WebResourceResponse(type, charset, 200, "OK", HEADERS, assets.open("site/$p"))
+        } catch (e: IOException) {
+            notFound()
+        }
+    }
+
+    private fun notFound() =
+        WebResourceResponse("text/plain", "utf-8", 404, "Not Found", HEADERS, ByteArrayInputStream("not found".toByteArray()))
+
+    private companion object {
+        val TYPES = mapOf(
+            "html" to ("text/html" to "utf-8"), "js" to ("text/javascript" to "utf-8"),
+            "mjs" to ("text/javascript" to "utf-8"), "css" to ("text/css" to "utf-8"),
+            "json" to ("application/json" to null), "wasm" to ("application/wasm" to null),
+            "svg" to ("image/svg+xml" to null), "png" to ("image/png" to null), "webp" to ("image/webp" to null),
+            "woff2" to ("font/woff2" to null), "tar" to ("application/x-tar" to null),
+            "txt" to ("text/plain" to "utf-8"),
+        )
+        val HEADERS = mapOf("X-Content-Type-Options" to "nosniff", "Cache-Control" to "no-cache")
+    }
+}

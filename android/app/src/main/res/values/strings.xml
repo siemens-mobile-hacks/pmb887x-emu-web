@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">pmb887x emulator</string>
+    <string name="no_webview">This phone\'s Android System WebView is too old for the emulator: update it from the store and start again.</string>
+    <string name="no_abi">This app runs on 64-bit phones only (arm64 or x86_64).</string>
+</resources>
