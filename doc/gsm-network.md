@@ -195,7 +195,7 @@ panel on desktop) says the same in rows (`netState` in
 cell, read from the bits below for the whole run: the firmware's
 searching picture until the phone is registered, full signal after, and
 its no-network picture if the phone loses the cell, also while a GPRS link
-is up (the Network row: "searching…", then "local" or the relay's host,
+is up (the Network row: "searching…", then "emulated" or the relay's host,
 or "no network"). The GPRS picture is the data link: dim ("not attached")
 until GPRS attaches, then connecting, connected (its arrows lit for
 traffic each way), offline or refused, the GPRS row adding the reason and

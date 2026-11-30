@@ -446,10 +446,15 @@ function back() {
 
 /* ---------------- popups ---------------- */
 
-// spec: { title, kind: x|i|q|bang, text, small, buttons, onClose, enter, blocking, ... }
+// spec: { title, kind: x|i|q|bang, text, small, buttons, onClose, enter, blocking, ... };
+// with no title, the screen's under it, read at each draw (a run time goes on)
 function popup(spec) {
   const S = U.S;
   if (spec.id && S.popups.some((p) => p.id === spec.id)) return;
+  spec.title ??= popupTitle;
+  // a note that only confirms goes by itself (closeAfter ms), as the
+  // firmware's own do
+  if (spec.closeAfter) setTimeout(() => closePopup(spec), spec.closeAfter);
   // closing returns focus where it was, or nowhere; one a field's own check
   // opens as it loses focus (a bad value) goes back to that field (rule 1)
   spec.returnFocus = U.blurField ? focusRef(U.blurField) : focusRef();
@@ -466,6 +471,7 @@ function popup(spec) {
   invalidate();
 }
 let popupSeq = 0;
+const SAVED_FOR = 3000;   // ms a "saved" note stays
 // a popup's title, text and small print may be functions, read at each draw
 const val = (v) => (typeof v === "function" ? v() : v);
 
@@ -855,6 +861,7 @@ function screenTitle() {
   return ph === "stopped" ? "Phone stopped" : "Phone emulator";
 }
 U.screenTitle = screenTitle;
+const popupTitle = () => (phase() === "running" ? R.popTitle() : screenTitle());
 
 function onError({ msg, block, final, retry }) {
   const S = U.S;
@@ -878,7 +885,7 @@ function onError({ msg, block, final, retry }) {
     }
     return;
   }
-  const title = run?.fromTitle ?? screenTitle();
+  const title = run?.fromTitle ?? popupTitle;
   // an error before a guest runs ends the Start (startended follows)
   if (run && !run.firstFrame && !U.B.s.running) endRun();
   if (wasDownloading) {
@@ -889,14 +896,18 @@ function onError({ msg, block, final, retry }) {
 }
 
 function onNote({ id, kind, text, small }) {
+  if (id === "saved") {
+    popup({ kind: "i", text: fontSafe(text), small: small ? fontSafe(small, true) : null, closeAfter: SAVED_FOR });
+    return;
+  }
   if (id === "save") {
-    popup({ kind: "x", title: screenTitle(), text: fontSafe(text), small: fontSafe(fullStop(small), true),
+    popup({ kind: "x", text: fontSafe(text), small: fontSafe(fullStop(small), true),
       buttons: "retry-ok", onRetry: () => U.B.retrySave() });
     return;
   }
   // a rejected pick stays on the screen it came from; any other note is
   // about a taken file, and sits over Own fullflash, which opens with it (rule 3)
-  const title = kind === "err" ? screenTitle() : "Own fullflash";
+  const title = kind === "err" ? popupTitle : "Own fullflash";
   if (id === "bin" && kind === "err") popup({ kind: "x", title, text: fontSafe(text) });
   else if (id === "bin") popup({ kind: "i", title, text: fontSafe(text) });
   else if (id === "efa" && kind === "err") popup({ kind: "x", title, text: fontSafe(text) });
@@ -962,7 +973,7 @@ function startPressed({ noCard = false } = {}) {
   }
   const dev = s.currentDevice;
   if (!noCard && (s.cardDir || s.cardImage) && dev && B.boardKnown(dev) && !B.boardHasSdSlot(dev)) {
-    popup({ kind: "i", title: screenTitle(), text: "No memory card slot",
+    popup({ kind: "i", text: "No memory card slot",
       small: "This phone does not have one in the emulator, so it starts without the card.",
       buttons: "start-cancel", onStart: () => startPressed({ noCard: true }) });
     return;
@@ -999,7 +1010,7 @@ function micRefused(err) {
     : err?.name === "NotAllowedError" || err?.name === "SecurityError" || !err
       ? hostWords(U.s).micDenied
       : fontSafe(err.message || err.name, true);
-  popup({ kind: "x", title: screenTitle(), text: "Can't use the mic", keep: true, small,
+  popup({ kind: "x", text: "Can't use the mic", keep: true, small,
     buttons: "retry-ok", onRetry: async () => {
       S.set.mic = true; saveSettings(S.set);
       const again = await U.B.micStart();
@@ -1034,7 +1045,7 @@ function onStartEnded({ why }) {
   const popped = S.popups.length > 0;
   endRun();
   if (run.userStop || popped) return;
-  popup({ kind: "x", title: run.fromTitle ?? screenTitle(), text: "The phone couldn't start.",
+  popup({ kind: "x", title: run.fromTitle ?? popupTitle, text: "The phone couldn't start.",
     small: why === "notready" ? "Its fullflash or phone is no longer ready. Pick it again." : null });
 }
 
@@ -1159,11 +1170,15 @@ function onExit({ code, forced, lastLog }) {
   lastLog = lastLog.replace(/^this\.program: /, "");   // qemu's own name for itself
   const stall = run.stallSecs ?? (s.stallSince != null ? Math.round((performance.now() - s.stallSince) / 1000) : 15);
   let reason;
-  if (s.exitReport) reason = { kind: "exit" };
+  if (s.exitReport) reason = { kind: "exit", text: "The firmware stopped the phone.", small: exitNext(s.ranOwnKeys) };
   else if (forced && run.forceFrom === "stopping") reason = { kind: "x", text: "Force stopped", small: "It didn't stop when asked." };
   else if (forced) reason = { kind: "x", text: "Force stopped", small: `It had done nothing for ${stall} s.` };
   else if (run.userStop) reason = { kind: "i", text: "You stopped the phone.", small: `It ran for ${fmtRun(run.secs)}.` };
   else if (code === 0) reason = { kind: "i", text: "The phone turned itself off.", small: `Exit code 0. ${fontSafe(lastLog, true)}`.trim() };
+  // qemu read less flash than the board has (a file of the wrong size)
+  else if (/failed to read the initial flash content|Invalid fullflash size/.test(lastLog)) {
+    reason = { kind: "x", text: "The fullflash doesn't fit this phone.", small: "Its size isn't this phone's flash size. Choose the phone it came from, or another fullflash." };
+  }
   else reason = { kind: "x", text: "The phone quit unexpectedly.", small: `Exit code ${code}. ${fontSafe(lastLog, true)}`.trim() };
   S.layers = [];
   S.menu = null;
@@ -1174,6 +1189,14 @@ function onExit({ code, forced, lastLog }) {
   say(`Phone stopped. ${reason.text ?? "Firmware EXIT"}`);
   P.refreshCache();
   invalidate();
+}
+
+// what to try after a Firmware EXIT, by what Siemens keys the run's own
+// file had (null: a preset, or not a Siemens own file)
+function exitNext(keys) {
+  if (keys === "as-is") return "Its keys may not match the IMEI and ESN. Launch another phone, pick Recalculate keys under Own fullflash and start it again. If it still stops, the fullflash may be damaged.";
+  if (keys) return "Restart it once. If it stops again, try Run as is under Own fullflash: the fullflash may be damaged, or not need new keys.";
+  return "Restart it once. If it stops again, the fullflash may be damaged.";
 }
 
 // What a Start notes while it runs: when its guest launched (Please

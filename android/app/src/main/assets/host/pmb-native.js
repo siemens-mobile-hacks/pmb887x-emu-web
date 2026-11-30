@@ -5,7 +5,8 @@
 //   caps()            { version, caps, link, pageAudio, host, shell }
 //   open()            a WebMessagePort to a new run (site/native-link.js)
 //   save(blob, name)  the host asks where, then takes the bytes in pieces;
-//                     false when the user cancelled
+//                     the name it was saved under, false when the user
+//                     cancelled
 //   onAway(fn)        fn(true) as the app leaves the screen, before the page's
 //                     timers stop; fn(false) when it is back (MainActivity
 //                     calls away())
@@ -73,15 +74,16 @@
       const token = await call("save", { name: String(name), type: blob.type || "" });
       if (token == null) return false;
       let ok = false;
+      let saved = null;
       try {
         for (let at = 0; at < blob.size; at += PIECE) {
           await call("write", { token }, await blob.slice(at, at + PIECE).arrayBuffer());
         }
         ok = true;
       } finally {
-        await call("close", { token, ok });
+        saved = await call("close", { token, ok });
       }
-      return true;
+      return saved || String(name);
     },
   });
 })();

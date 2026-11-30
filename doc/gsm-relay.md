@@ -100,7 +100,7 @@ GSM_RELAY=127.0.0.1:4725 node serve.mjs
   `-chardev wasm-gsm,id=gsmrelay`, `gsm-bts,...,relay=gsmrelay` and
   `gsm-sim,...,imsi=<page IMSI>`. The number shows in the status bar and
   in the Controls screen's Phone number row; its Network row names the
-  relay's host ("local" without the relay). Unticked, or a server
+  relay's host ("emulated" without the relay). Unticked, or a server
   without a relay: the run's arguments are exactly as before.
 - `qemu/ui/page-fork.c` (WASM PORT, removable): chardev type `wasm-gsm`, two
   64 KB byte rings; `qemu/ui/page-wasm.c` exports

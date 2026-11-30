@@ -634,10 +634,3 @@ export class CardSync {
     return this.initialImage();
   }
 }
-
-// the card's image as a download name
-export function cardImageName() {
-  const d = new Date();
-  const p = (n) => String(n).padStart(2, "0");
-  return `card-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.img`;
-}

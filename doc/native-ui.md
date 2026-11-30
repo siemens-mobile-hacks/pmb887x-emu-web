@@ -471,19 +471,28 @@ drive it too.
   through `window.postMessage`, tagged with the id the page asked with. One
   port is one run.
 - **Downloads.** Export, the serial log, screenshots and recordings stay
-  `<a download>` blobs; Electron asks where to save them.
+  `<a download>` blobs; Electron asks where to save them, in Downloads
+  first, then in the folder the last save went to.
   `PMB_DOWNLOAD_DIR` saves without asking, for tools. How each one ended
-  reaches the page (`pmbNative.onSaved`), so a save that could not be
-  written gets the UI's "wasn't saved" popup with Retry.
+  reaches the page (`pmbNative.onSaved`: the name typed and its folder, or
+  why it failed: no permission, the folder gone, the disk full): a save
+  gets a "<name> saved." note that goes by itself after 3 s, one that
+  could not be written the UI's "wasn't saved" popup with Retry.
 - **One app per profile.** A second start focuses the first window and
   quits (`requestSingleInstanceLock`): two instances on one profile lost
-  one's settings.
+  one's settings. Chromium's lock is a socket in a new folder of the temp
+  folder, which a TMPDIR deeper than ~74 bytes takes past `sun_path`
+  (Chromium aborts with no window): the lock is then taken with TMPDIR at
+  `/tmp`, and TMPDIR is put back at once.
 - **The environment.** `PMB_QEMU`, `PMB_SITE`, `PMB_DEV` and `PMB_AUDIO`
   are honoured in a checkout only. A packaged app takes `PMB_AUDIO=none`
   and `PMB_DOWNLOAD_DIR`, so nothing outside it runs with its microphone
   grant.
 - **A qemu that does not answer.** `pmb:caps` answers `{ error }`, and the
-  UI says "The emulator can't start." with qemu's own words and a Retry.
+  UI says "The emulator can't start." with qemu's own words and a Retry;
+  one that cannot be run at all (EACCES, ENOENT) comes with `words`, which
+  the UI shows instead ("The app's qemu isn't allowed to run. Reinstall
+  the app, then press Retry.").
 - **Permissions:** the mic, the folder picker (`showDirectoryPicker`, the
   card's folder sync), the clipboard and fullscreen, for the page's own
   origin only. Links out of the page open in the system browser.

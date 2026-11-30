@@ -104,7 +104,8 @@ export function stoppedView(st = U.S.stopped) {
   if (!st) return null;
   const desk = U.layout === "desktop";
   const head = st.secs != null ? `Last screen · ${fmtRun(st.secs)}:` : "Last screen:";
-  const reason = st.reason.kind === "exit" ? null : reasonView(st.reason);
+  // a Firmware EXIT's own popup is over the last screen; its reason says what next
+  const reason = reasonView(st.reason.kind === "exit" ? { ...st.reason, kind: "x" } : st.reason);
   let body;
   if (desk) {
     body = h("div", { class: "cols stopcols" },

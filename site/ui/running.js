@@ -8,7 +8,6 @@ import { screen, row, lab, txt, infoBox, greenBtn, iconBtn, icon, fw, crop, crop
 import { fmtRun, spokenRun, fmtData, fmtSize } from "./format.js";
 import * as P from "./prestart.js";
 import { copyDiagBtn } from "./help.js";
-import { KBD_KEYBOARDS } from "../keyboards.js";
 import { gprsView } from "../gsm-badge.js";
 import { hostWords } from "./words.js";
 
@@ -179,6 +178,11 @@ function defaultCustom(g) {
 
 /* ---------------- the phone body ---------------- */
 
+// the band the fullscreen view's ✕ (and recording time) sits in, top right:
+// the phone body keeps out of it, under it on a phone, beside it in landscape
+const FSX_BAND = 50;
+const fsBand = () => (U.layout === "desktop" ? null : U.land ? "right" : "top");
+
 function phoneBody({ fullscreen = false } = {}) {
   const { B } = U;
   const g = bodyGeom();
@@ -187,14 +191,15 @@ function phoneBody({ fullscreen = false } = {}) {
     // the landscape body, elsewhere under it
     const fs = { ...g };
     const W = evenDown(innerWidth), H = evenDown(innerHeight);
+    const band = fsBand();
     if (U.land) {
-      fs.availW = W - 2 * g.padX - g.padW - g.gap - 2 * (g.side + 6);
+      fs.availW = W - 2 * g.padX - g.padW - g.gap - 2 * (g.side + 6) - FSX_BAND;
       fs.availH = H - g.padTop - g.padBottom;
     } else {
       fs.availW = W - 2 * g.padX - 2 * (g.side + 6);
       fs.availH = g.desk
         ? tiedMax(g, H - g.padTop - g.padBottom - g.gap - 36, Math.max(0, fs.availW / g.lcd.w)) * g.lcd.h
-        : H - g.padTop - g.padBottom - g.gap - g.padH;
+        : H - g.padTop - g.padBottom - g.gap - g.padH - (band === "top" ? FSX_BAND : 0);
     }
     const max = Math.min(fs.availW / g.lcd.w, fs.availH / g.lcd.h);
     const scale = g.custom && g.fits && g.scale <= max ? g.scale : max;
@@ -276,7 +281,7 @@ function netState() {
   if (registered) {
     const reg = { crop: "sb_signal_full", alt: "Registered:" };
     if (relayOn && relay.state === "online") parts.push({ pic: reg, text: host() });
-    else parts.push({ pic: reg, text: "local" });
+    else parts.push({ pic: reg, text: "emulated" });
   }
   if (relayOn && relay.state === "connecting") {
     parts.push({ pic: { fw: "1728", alt: "Connecting to:" }, text: host() + "…" });
@@ -383,11 +388,14 @@ export function tickRun() {
 const runTime = () => fmtRun(U.S.run?.secs ?? 0);
 
 // "Running 3:12", or "Booting" before the first frame
-export function runTitle() {
+export function runTitle({ slow = true } = {}) {
   const run = U.S.run;
   if (!run?.firstFrame) return "Booting";
-  return `Running ${runTime()}${U.s?.slow ? " · slow" : ""}`;
+  return `Running ${runTime()}${slow && U.s?.slow ? " · slow" : ""}`;
 }
+// a popup's, read at each draw: no "· slow", for which a popup's title bar
+// on a phone has no room
+export const popTitle = () => runTitle({ slow: false });
 const runLabel = () => U.S.run?.firstFrame ? `Running, ${spokenRun(U.S.run.secs ?? 0)}` : "Booting";
 
 /* ---------------- Stop, Stopping, Phone not responding ---------------- */
@@ -398,7 +406,7 @@ function askStop() {
   if (!S.run.firstFrame) { U.stopPressed(); return; }
   if (S.run.stopAt) return;
   U.popup({
-    id: "ask-stop", kind: "q", title: runTitle, titleLabel: runLabel, run: true,
+    id: "ask-stop", kind: "q", title: popTitle, titleLabel: runLabel, run: true,
     text: "Stop the phone?", small: "You can still download the flash after it stops.",
     buttons: "stop-cancel", onStop: () => doStop(),
   });
@@ -422,7 +430,7 @@ function watchStopping() {
   if (now - run.stopAt < STOPPING_AFTER || now < (run.stoppingWaitUntil ?? 0)) return;
   if (S.popups.some((p) => p.id === "stopping")) return;
   U.popup({
-    id: "stopping", kind: "bang", title: runTitle, titleLabel: runLabel, run: true,
+    id: "stopping", kind: "bang", title: popTitle, titleLabel: runLabel, run: true,
     text: "The phone is still stopping.",
     small: () => `It has been trying to stop for ${Math.round((performance.now() - run.stopAt) / 1000)} s.`,
     buttons: "force-wait",
@@ -447,7 +455,7 @@ function watchStall() {
     return t != null ? Math.round((performance.now() - t) / 1000) : 15;
   };
   U.popup({
-    id: "stall", kind: "bang", title: runTitle, titleLabel: runLabel, run: true,
+    id: "stall", kind: "bang", title: popTitle, titleLabel: runLabel, run: true,
     text: "The phone isn't responding.",
     small: () => {
       const n = since();
@@ -753,7 +761,7 @@ function zoomSection({ desk } = {}) {
 }
 
 // The run's downloads (057 Export, Phone stopped): Flash, an LG phone's EFA
-// sidecar, the MMCard image; captions: their second lines
+// sidecar, the memory card; captions: their second lines
 function exportButtons({ captions = true, device = U.s.ranDevice } = {}) {
   const { B } = U;
   const cardSize = B.cardSize();
@@ -762,13 +770,14 @@ function exportButtons({ captions = true, device = U.s.ranDevice } = {}) {
       onClick: () => U.B.saveFlash() }),
     (device ?? "").startsWith("lg-") ? greenBtn({ text: "EFA sidecar", test: "save-efa", line2: captions ? ".cfi-efa, LG's EEPROM" : null,
       onClick: saveEfa }) : null,
-    cardSize ? greenBtn({ text: sized("MMCard image", fmtSize(cardSize)), test: "save-card", onClick: () => B.saveCard() }) : null,
+    cardSize ? greenBtn({ text: sized("Memory card", fmtSize(cardSize)), test: "save-card", line2: captions ? ".img file with phone writes" : null,
+      onClick: () => B.saveCard() }) : null,
   ];
 }
 
 function saveEfa() {
   if (!U.B.hasEfa()) {
-    U.popup({ kind: "i", title: U.screenTitle(), text: "The firmware has not written an EFA block yet." });
+    U.popup({ kind: "i", text: "The firmware has not written an EFA block yet." });
     return;
   }
   U.B.saveEfa();
@@ -899,7 +908,7 @@ export function screenDef(layer) {
 function setupRows() {
   const { s, B } = U;
   const acc = B.accessory();
-  const kbdName = KBD_KEYBOARDS[s.kbd]?.name ?? "";
+  const kbdName = P.kbdValue(s);
   return [
     lab("Setup:"),
     row({ label: "Screen zoom", value: zoomValue(), chev: true, onClick: () => U.open("zoom") }),
@@ -1038,7 +1047,9 @@ export function runningView() {
   const desk = U.layout === "desktop";
   U.tickFor("sec");   // the run time
   if (S.fullscreen) {
-    return h("div", { class: "fsview", key: "fs" },
+    const band = fsBand();
+    return h("div", { class: "fsview", key: "fs",
+      style: { "padding-top": band === "top" ? FSX_BAND + "px" : null, "padding-right": band === "right" ? FSX_BAND + "px" : null } },
       phoneBody({ fullscreen: true }),
       h("div", { class: "fsx" },
         U.s.recording ? h("button", { class: "rect", type: "button", "aria-label": "Stop recording", onClick: toggleRecord },

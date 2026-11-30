@@ -96,8 +96,8 @@ export function recalc(flashBytes, imei, esn) {
       const rc = M._sr_recalc(imeiPtr, esn >>> 0, SKEY, completePtr, logPtr, LOG_CAP);
       const log = M.UTF8ToString(logPtr);
       if (rc < 0) {
-        const e = new Error("Not a recognizable Siemens fullflash layout — "
-          + "pick “Run as is” under Own fullflash, or check the device.");
+        const e = new Error("The keys weren't found in this fullflash: it may be another phone's, or damaged. "
+          + "Check the device, or pick “Run as is” under Own fullflash to start it unchanged.");
         e.recalcLog = log;
         throw e;
       }

@@ -22,7 +22,7 @@ import { GprsNet } from "./gprs-net.js";
 import { GsmRelay, relayOffered, simImsi } from "./gsm-relay.js";
 import { Mic } from "./mic.js";
 import { wasmEngine, wasmOptions } from "./engine-wasm.js";
-import { CardSync, cardImageName } from "./sdcard.js";
+import { CardSync } from "./sdcard.js";
 import { buildShortUA } from "./ua.js";
 import { bootSettings, BOOT_DEFAULTS, store } from "./settings.js";
 import { gprsShown as gprsShownOf, gprsBadge as gprsBadgeOf } from "./gsm-badge.js";
@@ -31,7 +31,7 @@ import { serialMessages, parseExit, EXIT_MARK, EXIT_HEAD } from "./exit-report.j
 import {
   untar, boardText, readPanel, readBoardName, readAccessories,
   boardCpu, gsmBoardHasRadio, boardHasDisplay, boardHasSimSlot, boardHasSdSlot, boardStartups,
-  boardKeys,
+  boardKeys, boardFlashSize, FLASH_MIN,
 } from "./boards.js";
 
 /* ------------------------------------------------------------------ */
@@ -175,6 +175,9 @@ const accChoice = new Map();
 let ranFlashName = null;
 // What Own fullflash ▸ Siemens keys did to this run's image, for Copy diagnostics.
 let keyReport = null;
+// The Siemens keys mode an own file last ran with (a Restart keeps it), else
+// null: what a Firmware EXIT's next step depends on
+let ranOwnKeys = null;
 // The ESN sweep's AbortController while it runs — Cancel uses it, the way
 // downloadAbort works for a preset download.
 let esnAbort = null;
@@ -371,6 +374,13 @@ function applyPicked(list) {
   const tooMany = "Choose one .bin and, optionally, one .cfi-efa.";
 
   if (bins.length > 1 || efas.length > 1) { setNote("bin", "err", tooMany); return; }
+  // one that cannot be a fullflash is refused now, not by qemu after Start
+  const small = bins.find((f) => f.size < FLASH_MIN);
+  if (small) {
+    setNote("bin", "err", `${small.name} is ${small.size ? `only ${sizeWords(small.size)}` : "empty"}. `
+      + `A fullflash is ${sizeWords(FLASH_MIN)} or more.`);
+    return;
+  }
   if (!bins.length) {
     // only sidecars (or nothing usable): fills the sidecar slot, but only
     // on top of a fullflash that is already loaded
@@ -390,6 +400,25 @@ function applyPicked(list) {
   }
   warnEfaDevice();
   render();
+}
+
+// a file's size in words: "1.5 MiB", "300 KiB", "12 bytes"
+const sizeWords = (n) => n >= MiB ? `${+(n / MiB).toFixed(1)} MiB` : n >= 1024 ? `${Math.round(n / 1024)} KiB` : `${n} bytes`;
+const MiB = 1 << 20;
+
+// qemu takes an image exactly the size of the board's flash
+// (boardFlashSize): what to say of one that is not, else null. Own
+// fullflash shows it under the file, and Start refuses with it.
+const flashSizes = new Map();   // board -> boardFlashSize, once boards.tar is in
+function flashSizeOf(device) {
+  if (!flashSizes.has(device) && boardsLoaded) flashSizes.set(device, boardFlashSize(device));
+  return flashSizes.get(device) ?? null;
+}
+function ownSizeProblem(file = ownBin, device = ownDevice || pendingDevice) {
+  const want = file && device ? flashSizeOf(device) : null;
+  if (want == null || file.size === want) return null;
+  return `${file.name} is ${sizeWords(file.size)}, but a ${boardLabel(device)} fullflash is ${sizeWords(want)}. `
+    + "Choose the phone it came from under Device, or another fullflash.";
 }
 
 // An EFA sidecar only means something on an LG board. Re-checked after an
@@ -1166,6 +1195,8 @@ async function boot({ restart = false } = {}) {
 
   const device = restart ? ranDevice : currentDevice();
   if (!device) { render(); return; }
+  const sizeWrong = !restart && ffMode === "own" && ownSizeProblem(ownBin, device);
+  if (sizeWrong) { setError(sizeWrong); return; }
   const preset = selectedPreset;
   // "as-is" wherever the radio is not offered: a non-Siemens board (only
   // Siemens firmware binds itself to the flash ESN) or a preset, which the
@@ -1460,6 +1491,7 @@ async function boot({ restart = false } = {}) {
 
     // the point of no return: this run's image replaces the last one's
     keyReport = report;
+    if (!restart) ranOwnKeys = siemensKeysApply() ? keyMode : null;
     ranDevice = device;
     ranFlashName = flashName;
     // the last run's engine must not hold its heap while the loader allocates
@@ -1777,15 +1809,24 @@ async function startRun(opts) {
 
 // "S75v40lg1.bin" -> "S75v40lg1 modified.bin": the suffix goes on the name, not
 // after the extension, so the file still opens as a .bin
-function modifiedName(orig) {
-  const i = orig.lastIndexOf(".");
-  return i > 0 ? orig.slice(0, i) + " modified" + orig.slice(i) : orig + " modified";
+// One name for every saved file: what it came from (the flash's or the
+// card's own name, else the phone), then the date and time, with no spaces:
+// "S75v40lg1-20261130-132823", "siemens-s75-20261130-132823". A source
+// saved before loses its old stamp (and the " modified" of older pages).
+function savedName(source, fallback) {
+  const t = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  const stem = String(source ?? "").replace(/\.(bin|img)$/i, "")
+    .replace(/[\s<>:"/\\|?*\x00-\x1f]+/g, "_")
+    .replace(/[_ ]modified$/i, "").replace(/-\d{8}-\d{6}$/, "").replace(/^[_.-]+|[_.-]+$/g, "");
+  return `${stem || fallback}-${t.getFullYear()}${p(t.getMonth() + 1)}${p(t.getDate())}`
+    + `-${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}`;
 }
 
 // the name of the flash this run was booted from — read at boot, so changing
 // the selection after stopping cannot rename a dump that is already out
 function savedFlashName() {
-  return modifiedName(ranFlashName ?? "fullflash.bin");
+  return savedName(ranFlashName, "fullflash") + ".bin";
 }
 
 
@@ -1813,6 +1854,7 @@ const CARD_QUIET_MS = 3000;
 const CARD_GONE = new Error("the phone was stopped");   // card work for a run that ended
 let cardDir = null;          // FileSystemDirectoryHandle
 let cardImage = null;        // { name, bytes } chosen image
+let cardSource = null;       // the name of the folder or image the run's card came from
 let cardSync = null;         // CardSync of the running card (folder mode)
 let cardRun = false;         // this run has a card
 let cardTimer = null;
@@ -1866,6 +1908,7 @@ async function cardBootImage(device) {
   cardRun = false;
   cardSync = null;
   if (!cardDir && !cardImage) return null;
+  cardSource = cardDir?.name ?? cardImage.name;
   if (!boardHasSdSlot(device)) {
     cardLog("This phone has no memory card slot in the emulator");
     return null;
@@ -2238,6 +2281,13 @@ function renderAccessory() {
   }
 }
 
+// a save that went through, where the app's own dialog (no downloads list
+// of its own) gives no sign of it: folder, where it went when known
+function saveDone(name, folder) {
+  say(`${name} saved`);
+  uiEmit("note", { id: "saved", kind: "ok", text: `${name} saved.`, small: folder ? `In “${folder}”.` : null });
+}
+
 // a save that did not happen, said in a popup whose Retry saves it again
 function saveFailed(name, why, again) {
   saveRetry = again;
@@ -2251,7 +2301,8 @@ function downloadBlob(blob, name) {
   // a WebView (the Android shell) cannot save a blob: URL; its host asks where
   if (globalThis.pmbNative?.save) {
     globalThis.pmbNative.save(blob, name)
-      .catch((e) => saveFailed(name, e?.message ?? e, () => downloadBlob(blob, name)));
+      .then((saved) => { if (saved) saveDone(typeof saved === "string" ? saved : name); },
+        (e) => saveFailed(name, e?.message ?? e, () => downloadBlob(blob, name)));
     return;
   }
   // the desktop app has no downloads list: how a save ended comes back
@@ -2284,16 +2335,16 @@ function downloadRunFile(path, name) {
 /* LCD capture: a PNG of the screen, or a .mp4/.webm of it            */
 /* ------------------------------------------------------------------ */
 
-// "pmb887x-siemens-s75-20260915-023000" — the run this file came from
+// "siemens-s75-20260915-023000": the phone of the run this file came from
 function captureName() {
-  const t = new Date();
-  const p = (n) => String(n).padStart(2, "0");
-  return `pmb887x-${currentDevice() ?? "phone"}-${t.getFullYear()}${p(t.getMonth() + 1)}${p(t.getDate())}`
-    + `-${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}`;
+  return savedName(ranDevice ?? currentDevice(), "phone");
 }
 
-// MediaRecorder over canvas.captureStream: the same frames the guest paints,
-// at a fixed 30 fps so a still screen still produces a playable file.
+// MediaRecorder over canvas.captureStream: the frames the guest paints, at
+// most 30 fps. Only a paint makes a frame (Chromium's requestFrame() does not
+// for an unchanged canvas), so a still screen would give none, and a file
+// with no video track: startRecording repaints one pixel of the screen onto
+// itself at the start and every REC_STILL_MS.
 // "Finish" is the only verb for ending a capture — "Stop" belongs to the
 // emulator, and on a phone the two controls sit side by side.
 const REC_TYPES = [
@@ -2317,6 +2368,8 @@ const recType = (sound = true) => recTypes[sound ? 1 : 0];
 const recExt = (t) => t?.startsWith("video/mp4") ? ".mp4" : ".webm";
 let recorder = null;
 let recDone = [];     // run after the file has been handed over
+let recStill = 0;     // the interval asking for a frame of a still screen
+const REC_STILL_MS = 250;
 const recSupported = typeof MediaRecorder !== "undefined";
 
 function say(msg) { $("live-region").textContent = msg; }
@@ -2350,6 +2403,7 @@ function startRecording() {
   const chunks = [];
   recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
   recorder.onstop = () => {
+    clearInterval(recStill);
     for (const t of stream.getTracks()) t.stop();
     endRecordSound();
     recorder = null;
@@ -2370,6 +2424,9 @@ function startRecording() {
     say("Recording could not start");
     return;
   }
+  const still = () => ctx.drawImage(canvas, 0, 0, 1, 1, 0, 0, 1, 1);
+  still();
+  recStill = setInterval(still, REC_STILL_MS);
   render();
   say("Recording started");
 }
@@ -3352,6 +3409,15 @@ function sendKey(phoneKey, down, after) {
   if (!down) lastRelease = { m, key: phoneKey, at: m.vclock(), queued: after != null };
 }
 
+// A key let go sooner than this after its press (a click with no travel,
+// adb's tap) is still held this long in the phone's own time: the CX70 scans
+// its keypad too seldom to see a shorter press. A longer hold is let go at
+// once (the release's spacing is from the edge before it, the press).
+const MIN_HOLD_MS = 40;
+function releaseKey(key) {
+  sendKey(key, false, canQueueKeys(liveEmu()) ? MIN_HOLD_MS : undefined);
+}
+
 const KEY_SELECTOR =
   "#keypad button[data-key], .aux-keys-left button[data-key], .aux-keys-right button[data-key]";
 
@@ -3377,7 +3443,7 @@ function bindKey(btn, key) {
     // for a key that was never down.
     if (!btn.classList.contains("pressed")) return;
     btn.classList.remove("pressed");
-    sendKey(key, false);
+    releaseKey(key);
   };
   btn.addEventListener("pointerdown", press);
   btn.addEventListener("pointerup", release);
@@ -3428,7 +3494,7 @@ function syncLcdSoft() {
 function releaseLcdSoft() {
   for (const btn of $("lcd-soft").querySelectorAll(".pressed")) {
     btn.classList.remove("pressed");
-    sendKey(btn.dataset.soft, false);
+    releaseKey(btn.dataset.soft);
   }
 }
 
@@ -3603,6 +3669,8 @@ async function pumpTyping() {
         if (!(await keysTaken(m))) break;
         continue;
       }
+      // a key let go just before is dated once the phone has it (releaseKey)
+      if (lastRelease?.m === m && lastRelease.queued && !(await keysTaken(m))) break;
       const { before, after } = casePresses(a, m);
       // A letter still pending on the key just used would take these taps as
       // its own. Before a # that is any pending letter: a Siemens # does not
@@ -3638,7 +3706,7 @@ async function pumpTyping() {
 }
 
 function pressPhysical(key, down) {
-  if (!typeBusy) { sendKey(key, down); return; }
+  if (!typeBusy) { if (down) sendKey(key, true); else releaseKey(key); return; }
   typeQueue.push({ key, down });
 }
 
@@ -3812,16 +3880,17 @@ function probeNative() {
     render();
   }, (e) => {
     capsFailed = true;
-    setError("The emulator can't start. Its qemu did not start or did not answer: " + (e?.message ?? e),
+    setError("The emulator can't start. " + (e?.words ?? "Its qemu did not start or did not answer: " + (e?.message ?? e)),
       { block: true, retry: probeNative });
   });
 }
 
 let lastDownload = null;   // the desktop's save under way, for a Retry
-globalThis.pmbNative?.onSaved?.(({ name, error }) => {
+globalThis.pmbNative?.onSaved?.(({ name, savedAs, folder, error }) => {
   const d = lastDownload?.name === name ? lastDownload : null;
   if (d) lastDownload = null;
-  if (error) saveFailed(name, error, d && (() => downloadBlob(d.blob, d.name)));
+  if (error) saveFailed(savedAs || name, error, d && (() => downloadBlob(d.blob, d.name)));
+  else saveDone(savedAs || name, folder);
 });
 
 setMode("preset");   // Preset, with the last-used entry selected
@@ -3908,7 +3977,7 @@ const uiBridge = {
       dlWhat, dlLoaded, dlTotal, esnPct,
       errorMsg, errorFinal, startBlocked, errorRetry: !!errorRetry,
       exitReport, slow, stalled, stallSince: stallMark?.t ?? null, fatalMsg,
-      detect: detectInfo, bootKeyMode, ranDevice,
+      detect: detectInfo, bootKeyMode, ranDevice, ranOwnKeys, ownSizeWrong: ffMode === "own" ? ownSizeProblem() : null,
       siemensMode: siemensMode(), siemensKeys: siemensKeysApply(), esnCached: cachedEsnCount(),
       cardDir: cardDir?.name ?? null, cardImage: cardImage && { name: cardImage.name, size: cardImage.bytes.length },
       cardRun, cardBusy, cardState, cardRetryAt, cardStep, cardManual,
@@ -4116,7 +4185,7 @@ const uiBridge = {
   saveFlash: () => downloadRunFile(FULLFLASH_PATH, savedFlashName()),
   saveEfa: () => downloadRunFile(FULLFLASH_PATH + ".cfi-efa", savedFlashName() + ".cfi-efa"),
   saveCard() {
-    return downloadRunFile(CARD_PATH, cardImageName());
+    return downloadRunFile(CARD_PATH, savedName(cardSource, "card") + ".img");
   },
   flashSize: () => fileSize(FULLFLASH_PATH),
   cardSize: () => fileSize(CARD_PATH),

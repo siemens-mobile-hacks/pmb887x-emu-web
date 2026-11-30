@@ -31,7 +31,7 @@ const MAX_MSG = 1 << 20;
 const PIECE = 8 << 20;   // engine-native.js PIECE
 const WIN = process.platform === "win32";
 // sockaddr_un's sun_path with its NUL: 108 bytes on Linux, 104 on macOS and the BSDs
-const SUN_PATH = process.platform === "linux" ? 108 : 104;
+export const SUN_PATH = process.platform === "linux" ? 108 : 104;
 
 export function frame(type, payload = Buffer.alloc(0)) {
   const b = Buffer.allocUnsafe(5 + payload.length);

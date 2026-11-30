@@ -173,7 +173,22 @@ recalculating the keys. Closing or reloading the tab never asks.
   this page." with no ✕ and no soft keys. An error with a retry
   (`setError(msg, { block: true, retry })`, the apps' qemu that did not
   answer) offers Retry only (`retryError`), and a save that failed says
-  "<name> wasn't saved." with Retry (`retrySave`) and OK.
+  "<name> wasn't saved." with Retry (`retrySave`) and OK. In the apps,
+  whose save dialogs leave no sign, a save that went through says
+  "<name> saved." in a popup that closes itself after 3 s (`closeAfter`).
+- A popup with no title takes the screen's under it, read at each draw, so
+  a run time in it goes on; a popup's run time leaves out "· slow".
+- An own fullflash under the smallest flash of any board (32 MiB) is
+  refused when it is picked; one that is not its board's flash size
+  (`boardFlashSize`) is said so when the device is known, and refused at
+  Start.
+- Saved files are named after what they came from, then the date and
+  time, with no spaces: the flash's or card's own name (`S75v40lg1-20261130-132823.bin`),
+  the phone for screenshots, recordings and the serial log
+  (`siemens-s75-20261130-132823.png`).
+- A phone key let go sooner than 40 ms after its press is held 40 ms of
+  the phone's own time (`MIN_HOLD_MS`, the timed key queue): the CX70
+  misses shorter presses.
 
 ## Test hooks
 

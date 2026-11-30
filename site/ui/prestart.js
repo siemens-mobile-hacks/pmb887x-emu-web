@@ -36,6 +36,16 @@ function cacheLine(p) {
 
 const modelLabel = (dev) => (dev ? U.B.boardLabel(dev) : "");
 
+// the Keyboard row's value: "Generic" for a Siemens phone's "Siemens
+// Generic", the brand being the phone's own, so the row keeps to one line on
+// a phone; the brand stays for another's keyboard
+export function kbdValue(s = U.s) {
+  const name = KBD_KEYBOARDS[s.kbd]?.name ?? "";
+  const brand = name.split(" ")[0];
+  const dev = s.running ? s.ranDevice : s.currentDevice;
+  return dev && brand && name.includes(" ") && familyOf(modelLabel(dev)) === brand ? name.slice(brand.length + 1) : name;
+}
+
 // the selected phone's name, as titles and Please wait write it
 export function pickedName() {
   const { s, B } = U;
@@ -76,7 +86,7 @@ async function cacheWork(fn) {
   try {
     await fn();
   } catch (e) {
-    U.popup({ kind: "x", title: U.screenTitle(), text: "The cache couldn't be cleared.", small: fontSafe(String(e?.message ?? e), true) });
+    U.popup({ kind: "x", text: "The cache couldn't be cleared.", small: fontSafe(String(e?.message ?? e), true) });
   }
   await refreshCache();
 }
@@ -132,9 +142,14 @@ function pickEfa() {
 
 // a .bin (and its .cfi-efa) picked or dropped
 export function picked(files) {
-  const { B } = U;
-  // Own fullflash opens only for a selection the rules took
-  if (B.pickFiles(files) && U.S.layers.at(-1)?.id !== "own") U.open("own");
+  const { B, S } = U;
+  // Own fullflash opens only for a selection the rules took; one already
+  // open comes back to the top (a pick from Device over it)
+  if (B.pickFiles(files)) {
+    const at = S.layers.findIndex((l) => l.id === "own");
+    if (at < 0) U.open("own");
+    else while (S.layers.length > at + 1) U.back();
+  }
   U.invalidate();
 }
 
@@ -187,7 +202,7 @@ function setupRows() {
   const noSlot = dev && B.boardKnown(dev) && !B.boardHasSdSlot(dev);
   const acc = B.accessory();
   const plugged = acc?.names?.includes(acc.plugged) ? acc.plugged : null;
-  const kbdName = KBD_KEYBOARDS[s.kbd]?.name ?? "";
+  const kbdName = kbdValue(s);
   return [
     row({ label: "Memory card", test: "row-card", value: cardValue(), chev: true, disabled: !!noSlot, onClick: () => U.open("card") }),
     row({ label: "SIM & network", test: "row-sim", value: simValue(), chev: true, onClick: () => U.open(U.layout === "desktop" ? "simadv" : "sim") }),
@@ -346,6 +361,7 @@ function ownSections() {
   const fullflash = [
     lab("Fullflash:"),
     bin ? infoBox([["File", fname(bin.name)], ["Size", fmtSize(bin.size)], ["Detected", detectedText()]]) : null,
+    s.ownSizeWrong ? txt(fontSafe(s.ownSizeWrong), "warn") : null,
     greenBtn({ text: "Choose another…", aria: "Choose another fullflash…", onClick: pickBin }),
     greenBtn({ text: "Remove", aria: "Remove the fullflash", onClick: () => { B.clearBin(); B.usePreset(); U.back(); } }),
   ];
@@ -536,10 +552,10 @@ export function cardSections() {
   ];
   const folder = mode === "folder" ? [
     desk ? infoBox([["Name", fname(s.cardDir)]]) : null,
-    greenBtn({ text: "Change Memory card folder…", onClick: pickFolder }),
+    greenBtn({ text: "Choose another folder…", onClick: pickFolder }),
   ] : mode === "image" ? [
     desk && s.cardImage ? infoBox([["Name", fname(s.cardImage.name)], ["Size", fmtSize(s.cardImage.size)]]) : null,
-    greenBtn({ text: "Other image…", onClick: pickImage }),
+    greenBtn({ text: "Choose another image…", onClick: pickImage }),
   ] : [];
   const how = mode === "folder"
     ? "Phone writes reach the folder a few seconds after the phone stops writing. For new files in the folder to reach the phone, use the \"Refresh contents\" button."

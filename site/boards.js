@@ -192,6 +192,42 @@ export function boardHasSimSlot(device) {
   return boardChain(device + ".toml").some(([, txt]) => SIM_SLOT_RE.test(txt));
 }
 
+// Each flash chip's size, 2^n at its CFI query's byte 0x27
+// (qemu/hw/block/cfi-flash/parts.c), keyed "vid:pid" as the boards name them
+const FLASH_CHIPS = new Map([
+  ["0001:227e", 32 << 20], ["0020:8819", 64 << 20], ["0089:880d", 32 << 20], ["0089:8819", 32 << 20],
+  ["0089:881c", 32 << 20], ["0089:887e", 64 << 20], ["0089:88b0", 128 << 20],
+]);
+// the smallest flash any board has: a file under it is no fullflash
+export const FLASH_MIN = Math.min(...FLASH_CHIPS.values());
+
+// The size of the board's fullflash: its cfi-flash chips together, as qemu
+// lays them out in the one image, which must be exactly that big
+// (board/devices.c). Sections merge across the extends chain, the board's
+// own first. null for a chip the table lacks, or a board with none.
+export function boardFlashSize(device) {
+  const sections = new Map();   // "peripheral.FLASH0" -> { type, chip }
+  for (const [, txt] of boardChain(device + ".toml")) {
+    const parts = txt.split(/^[ \t]*\[([^\]\n]+)\][ \t]*(?:#.*)?$/m);
+    for (let i = 1; i < parts.length; i += 2) {
+      const sec = sections.get(parts[i]) ?? { type: null, chip: null };
+      sections.set(parts[i], sec);
+      const body = parts[i + 1];
+      sec.type ??= body.match(/^[ \t]*type[ \t]*=[ \t]*"([^"]+)"/m)?.[1] ?? null;
+      const f = body.match(/^[ \t]*flash[ \t]*=[ \t]*\{[^}]*?vid[ \t]*=[ \t]*0x([0-9a-f]+)[^}]*?pid[ \t]*=[ \t]*\[?[ \t]*0x([0-9a-f]+)/im);
+      if (f) sec.chip ??= `${f[1].padStart(4, "0")}:${f[2].padStart(4, "0")}`.toLowerCase();
+    }
+  }
+  let size = 0;
+  for (const { type, chip } of sections.values()) {
+    if (type !== "cfi-flash") continue;
+    const n = FLASH_CHIPS.get(chip);
+    if (!n) return null;
+    size += n;
+  }
+  return size || null;
+}
+
 // The keys the board has, by the names qemu gives them
 // (hw/arm/pmb887x/board/keyboard.c): every `keys.NAME` of a key-matrix and
 // the `key = "NAME"` of every key-switch, over the extends chain. A section

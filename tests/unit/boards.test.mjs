@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   untar, boardText, boardChain, readPanel, readBoardName, readAccessories, boardCpu, gsmBoardHasRadio, boardHasDisplay, boardHasSimSlot,
-  boardKeys,
+  boardKeys, boardFlashSize, FLASH_MIN,
 } from "../../site/boards.js";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 
@@ -217,4 +217,41 @@ test("boardKeys on the bsp's boards", { skip: !existsSync(BSP_BOARDS) && "no bsp
   lacks("siemens-m72", "MUSIC", "PLAY_PAUSE", "CAMERA", "PTT");
   has("siemens-sk65ru", "QWERTY_MINUS", "QWERTY_Q");
   assert.equal(boardKeys("siemens-pmb8876"), null);
+});
+
+test("boardFlashSize: the cfi-flash chips together, the board's own section first", () => {
+  load({
+    "include/x75.toml": [
+      "[peripheral.FLASH0]", 'type = "cfi-flash"', "flash = { vid = 0x0089, pid = 0x880D }",
+      "[peripheral.FLASH1]", 'type = "cfi-flash"', "flash = { vid = 0x0089, pid = 0x881C }",
+    ].join("\n"),
+    "x75.toml": 'extends = "include/x75.toml"\n',
+    // its own chip in its include's section, one with a pid list, one unknown
+    "own.toml": ['extends = "include/x75.toml"', "[peripheral.FLASH1]", "flash = { vid = 0x0020, pid = 0x8819 }"].join("\n"),
+    "list.toml": ["[peripheral.FLASH0]", 'type = "cfi-flash"', "flash = { vid = 0x0001, pid = [0x227E, 0x2230, 0x2200] }"].join("\n"),
+    "odd.toml": ["[peripheral.FLASH0]", 'type = "cfi-flash"', "flash = { vid = 0x00AA, pid = 0x1234 }"].join("\n"),
+    "chip.toml": "[board]\nmodel = \"PMB8876\"\n",
+  });
+  assert.equal(boardFlashSize("x75"), 64 << 20);
+  assert.equal(boardFlashSize("own"), 96 << 20);
+  assert.equal(boardFlashSize("list"), 32 << 20);
+  assert.equal(boardFlashSize("odd"), null);
+  assert.equal(boardFlashSize("chip"), null);
+  assert.equal(FLASH_MIN, 32 << 20);
+});
+
+test("boardFlashSize on the bsp's boards: the presets' sizes", { skip: !existsSync(BSP_BOARDS) && "no bsp checkout" }, () => {
+  const files = {};
+  const walk = (dir) => {
+    for (const e of readdirSync(new URL(dir, BSP_BOARDS), { withFileTypes: true })) {
+      if (e.isDirectory()) walk(dir + e.name + "/");
+      else if (e.name.endsWith(".toml")) files[dir + e.name] = readFileSync(new URL(dir + e.name, BSP_BOARDS), "utf8");
+    }
+  };
+  walk("");
+  load(files);
+  for (const [dev, mib] of [["siemens-cx70", 32], ["siemens-sl65", 32], ["siemens-s75", 64], ["siemens-el71", 64],
+    ["siemens-c81", 64], ["siemens-s66", 32], ["lg-ke800", 128], ["lg-ke970", 128]]) {
+    assert.equal(boardFlashSize(dev), mib << 20, dev);
+  }
 });

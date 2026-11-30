@@ -61,9 +61,10 @@ let capsP = null;
 // its own name ("electron", "android"), for the UI's words about the app.
 export function nativeCaps() {
   if (!nativeHost) return Promise.resolve(null);
-  // a shell answers { error } for a qemu that cannot start
+  // a shell answers { error } for a qemu that cannot start, with `words`
+  // when it can say why in a user's terms
   return (capsP ??= Promise.resolve(nativeHost.caps()).then((info) => {
-    if (info?.error) throw new Error(info.error);
+    if (info?.error) throw Object.assign(new Error(info.error), { words: info.words ?? null });
     return info;
   }).catch((e) => {
     capsP = null;

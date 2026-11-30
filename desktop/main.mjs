@@ -13,10 +13,12 @@
 // (tools).
 
 import { app, BrowserWindow, ipcMain, MessageChannelMain, protocol, session, shell } from "electron";
+import fs from "node:fs";
 import fsp from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { probe, Session, sweepRuns } from "./bridge.mjs";
+import { probe, Session, SUN_PATH, sweepRuns } from "./bridge.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ORIGIN = "app://localhost";
@@ -71,6 +73,32 @@ async function serveSite(req) {
 
 let capsP = null;
 const caps = () => (capsP ??= probe(QEMU).catch((e) => { capsP = null; throw e; }));
+
+// a qemu that cannot be run at all, in the page's words (it shows them after
+// "The emulator can't start."); null for any other failure
+function qemuWords(e) {
+  if (e?.code === "EACCES" || e?.code === "EPERM") return "The app's qemu isn't allowed to run. Reinstall the app, then press Retry.";
+  if (e?.code === "ENOENT") return "The app's qemu is missing. Reinstall the app, then press Retry.";
+  return null;
+}
+
+// why a save was interrupted: Electron says only that it was
+async function whyNotSaved(file, size) {
+  const dir = path.dirname(file);
+  const where = `the folder “${path.basename(dir) || dir}”`;
+  try {
+    await fsp.access(dir, fs.constants.W_OK);
+  } catch (e) {
+    return e.code === "ENOENT" ? `${where} is gone` : `there is no permission to write to ${where}`;
+  }
+  try {
+    const st = await fsp.statfs(dir);
+    if (size > 0 && st.bavail * st.bsize < size) return "the disk is full";
+  } catch { /* no answer: the plain words below */ }
+  return `it could not be written to ${where}`;
+}
+// the folder the last save went to, where the next save dialog opens
+let saveDir = null;
 
 // every run not yet cleaned up, for the app's quit
 const sessions = new Set();
@@ -203,8 +231,16 @@ const ALLOWED = new Set(["media", "fileSystem", "clipboard-sanitized-write", "cl
 const fromPage = (wc, url) => (url ?? wc?.getURL() ?? "").startsWith(ORIGIN + "/");
 
 // One app per profile: a second start shows the first's window (two would
-// each keep the page's settings and overwrite the other's)
+// each keep the page's settings and overwrite the other's). Chromium's lock
+// is a socket in a new folder of the temp folder, and past sun_path's room (a
+// TMPDIR deeper than ~74 bytes) Chromium aborts before any window: the lock
+// is taken in /tmp then, and TMPDIR is the user's again for everything else.
+const LOCK_SOCKET = "/scoped_dirXXXXXX/SingletonSocket";
+const tmpKept = process.platform !== "win32" && Buffer.byteLength(os.tmpdir() + LOCK_SOCKET) >= SUN_PATH
+  ? process.env.TMPDIR : undefined;
+if (tmpKept !== undefined) process.env.TMPDIR = "/tmp";
 const first = app.requestSingleInstanceLock();
+if (tmpKept !== undefined) process.env.TMPDIR = tmpKept;
 if (!first) app.quit();
 app.on("second-instance", () => {
   const w = BrowserWindow.getAllWindows()[0];
@@ -221,13 +257,25 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler((wc, perm, origin) =>
     ALLOWED.has(perm) && (origin ?? "").startsWith(ORIGIN));
   // Electron has no downloads list: how each save ended goes back to the
-  // page, which says so when it failed. A save dialog cancelled is no news
+  // page, which says where it went, or why it failed. A save dialog
+  // cancelled is no news. name: the page's; savedAs: the one typed
+  // with no XDG user-dirs.dirs, Electron's "downloads" is home itself
+  const downloadsDir = () => {
+    const d = app.getPath("downloads"), own = path.join(app.getPath("home"), "Downloads");
+    return d === app.getPath("home") && fs.existsSync(own) ? own : d;
+  };
   session.defaultSession.on("will-download", (e, item, wc) => {
     if (DOWNLOAD_DIR) item.setSavePath(path.join(DOWNLOAD_DIR, item.getFilename()));
-    item.once("done", (_, state) => {
-      const error = state === "interrupted"
-        ? `it could not be written to ${item.getSavePath() || "the folder"} (is the disk full?)` : null;
-      if (!wc.isDestroyed()) wc.send("pmb:saved", { name: item.getFilename(), error });
+    else item.setSaveDialogOptions({ defaultPath: path.join(saveDir ?? downloadsDir(), item.getFilename()) });
+    item.once("done", async (_, state) => {
+      if (state === "cancelled") return;
+      const file = item.getSavePath();
+      const error = state === "completed" ? null : await whyNotSaved(file, item.getTotalBytes());
+      if (state === "completed") saveDir = path.dirname(file);
+      if (!wc.isDestroyed()) {
+        wc.send("pmb:saved", { name: item.getFilename(), savedAs: path.basename(file) || item.getFilename(),
+          folder: path.basename(path.dirname(file)), error });
+      }
     });
   });
   // a qemu that cannot start is an answer, not an error: an invoke's error
@@ -236,7 +284,7 @@ app.whenReady().then(() => {
     try {
       return { ...(await caps()), shell: "electron" };
     } catch (e) {
-      return { error: String(e?.message ?? e) };
+      return { error: String(e?.message ?? e), words: qemuWords(e) };
     }
   });
   ipcMain.on("pmb:open", (e, id) => {

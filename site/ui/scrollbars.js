@@ -17,7 +17,9 @@ function measure(pane, bar) {
   if (!(full - view > 1 && view > 0)) return { parent, over: false };
   const pr = parent.getBoundingClientRect(), r = pane.getBoundingClientRect();
   const track = Math.max(0, view - 8);
-  const thumb = Math.max(12, Math.round((view / full) * track));
+  // a pane only a little too tall still gets a thumb clearly shorter than
+  // its track (a quarter of it free), or the bar reads as a border
+  const thumb = Math.max(12, Math.min(Math.round(track * 0.75), Math.round((view / full) * track)));
   const z = parseInt(getComputedStyle(pane).zIndex, 10);
   return {
     parent, over: true, track, thumb,

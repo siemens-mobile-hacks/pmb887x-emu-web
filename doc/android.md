@@ -268,7 +268,9 @@ All of it is `android/app/src/main/java/.../MainActivity.kt`.
   window (`postWebMessage`, tagged `pmbPort:<id>`); `site/native-link.js`
   makes it the port `engine-native.js` expects.
 - `save(blob, name)` → the host asks where to save (`ACTION_CREATE_DOCUMENT`)
-  first, so a cancel costs nothing, then takes the bytes in 4 MiB pieces. A
+  first, so a cancel costs nothing, then takes the bytes in 4 MiB pieces. It
+  resolves to the name the file was saved under (the picker can rename it),
+  which the page says in a popup, or false for a cancel. A
   save that fails half way deletes its file. It asks for the type the
   name's extension maps to, else `application/octet-stream`: the provider
   appends its type's extension to a name that does not match it.

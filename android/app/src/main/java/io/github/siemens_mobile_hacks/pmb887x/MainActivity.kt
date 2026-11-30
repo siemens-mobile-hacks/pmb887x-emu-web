@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -282,10 +283,19 @@ class MainActivity : Activity(), LinkListener {
                     }
                     // a save that failed half way leaves no half file
                     if (s != null && (!ok || error != null)) deleteSave(s.first)
-                    if (error != null) answer(reply, id, error = error) else answer(reply, id)
+                    // the name it was saved under (the picker can rename it)
+                    if (error != null) answer(reply, id, error = error) else answer(reply, id, s?.let { savedName(it.first) })
                 }
             }
         }
+    }
+
+    private fun savedName(uri: Uri): String? = try {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null
+        }
+    } catch (_: Exception) {
+        null
     }
 
     private fun emptyDocument(uri: Uri): Boolean = try {

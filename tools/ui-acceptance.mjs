@@ -12,6 +12,9 @@
 // Everything else is pure UI.
 import { chromium } from "playwright-core";
 import { readFile, stat } from "node:fs/promises";
+import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { bootOwnFlash, pageCall, sel, setSettings, toBase, pressStart, pressStop } from "./lib/page.mjs";
 import { parseArgs } from "./lib/argv.mjs";
 import { flashFiles } from "./lib/boards.mjs";
@@ -296,7 +299,37 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
 /* ---------------- 4.2: own fullflash ---------------- */
 {
   const page = await open(PHONE);
-  const files = (names) => names.map((name) => ({ name, mimeType: "application/octet-stream", buffer: Buffer.alloc(32) }));
+  // a .bin the size of the smallest flash (sparse, on disk: handed over as
+  // a path), anything else 32 bytes; each pick gets a folder of its own
+  const fakeDir = mkdtempSync(path.join(os.tmpdir(), "ui-acc-ff-"));
+  let picks = 0;
+  const files = (names, binSize = 32 << 20) => {
+    const dir = path.join(fakeDir, String(++picks));
+    mkdirSync(dir);
+    return names.map((name) => {
+      const f = path.join(dir, name);
+      writeFileSync(f, "");
+      truncateSync(f, /\.bin$/i.test(name) ? binSize : 32);
+      return f;
+    });
+  };
+  // under the smallest flash of any board: refused when picked, in words
+  await page.setInputFiles(sel("fullflash-input"), files(["empty.bin"], 0));
+  await page.waitForTimeout(300);
+  let s0 = await st(page);
+  ok("4.2 an empty .bin is refused when picked: empty, a fullflash is 32 MiB or more",
+    /^empty\.bin is empty\. A fullflash is 32 MiB or more\.$/.test(s0.popups[0]?.text ?? "") && (await ui(page)).mode === "preset",
+    JSON.stringify(s0.popups));
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(600);
+  await page.setInputFiles(sel("fullflash-input"), files(["junk.bin"], 1 << 20));
+  await page.waitForTimeout(300);
+  s0 = await st(page);
+  ok("4.2 a 1 MiB .bin is refused when picked: only 1 MiB",
+    /^junk\.bin is only 1 MiB\. A fullflash is 32 MiB or more\.$/.test(s0.popups[0]?.text ?? "") && (await ui(page)).mode === "preset",
+    JSON.stringify(s0.popups));
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(600);
   await page.setInputFiles(sel("fullflash-input"), files(["a.bin", "b.bin"]));
   await page.waitForTimeout(300);
   let s = await st(page);
@@ -393,6 +426,22 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
     devRows.join(", "));
   await ev(page, () => window.__uiCtx.B.setDevice("siemens-cx70"));
   ok("4.2 a device picked by hand makes it ready", await ev(page, () => window.__ui.ready && window.__ui.device === "siemens-cx70"));
+  await ev(page, () => window.__uiCtx.B.setDevice("siemens-s75"));
+  await toBase(page);
+  await ev(page, () => window.__uiCtx.open("own"));
+  await page.waitForTimeout(200);
+  const sizeWarn = await ev(page, () => [...document.querySelectorAll("#ui-own .txt.warn")].map((e) => e.textContent).join(" | "));
+  ok("4.2 a fullflash not the device's flash size: Own fullflash says so",
+    /^dump\.bin is 32 MiB, but a Siemens S75 fullflash is 64 MiB\. Choose the phone it came from under Device, or another fullflash\.$/.test(sizeWarn),
+    sizeWarn);
+  await page.locator(sel("start-here")).last().click();
+  await page.waitForTimeout(600);
+  const sizeStart = await st(page);
+  ok("4.2 ...and Start refuses it with the same words, nothing started",
+    sizeStart.popups.some((p) => /^dump\.bin is 32 MiB, but a Siemens S75 fullflash is 64 MiB\.$/.test(p.text)) && (await ui(page)).state === "idle",
+    JSON.stringify(sizeStart.popups));
+  await toBase(page);
+  await ev(page, () => window.__uiCtx.B.setDevice("siemens-cx70"));
   ok("4.2 the keyboard follows the device", await ev(page, () => window.__uiCtx.B.s.kbd === "siemens"));
   await ev(page, () => window.__uiCtx.B.setDevice("siemens-s75"));
   ok("4.12 a board with its own keypad gets it", await ev(page, () => window.__uiCtx.B.s.kbd === "s75"));
@@ -478,6 +527,7 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   ok("4.2 Remove falls back to the preset picked before", await ev(page, () =>
     window.__ui.mode === "preset" && !!window.__ui.preset && window.__ui.ready && !document.querySelector('[data-test="own-row"]')));
   await page.context().close();
+  rmSync(fakeDir, { recursive: true, force: true });
 }
 
 /* ---------------- typing: the tables (site/keyboards.js) ---------------- */
@@ -804,8 +854,10 @@ if (!process.env.SKIP_BOOT) {
   await fitChecks(page, "S75");
   // F6 is the phone's play key while the guest runs; F5 stays the browser's
   ok("6 F6 is a phone key while the guest runs, F5 the browser's", await ev(page, () => {
-    const m = window.__qemu, send = m._wasm_send_key, sent = [];
+    // a release goes through the timed queue (the page's minimum hold)
+    const m = window.__qemu, send = m._wasm_send_key, after = m._wasm_send_key_after, sent = [];
     m._wasm_send_key = (k, d) => { sent.push([k, d]); };
+    m._wasm_send_key_after = (k, d) => { sent.push([k, d]); };
     try {
       const taken = (code) => {
         const e = new KeyboardEvent("keydown", { code, key: code, bubbles: true, cancelable: true });
@@ -814,7 +866,7 @@ if (!process.env.SKIP_BOOT) {
         return e.defaultPrevented;
       };
       return !taken("F5") && taken("F6") && JSON.stringify(sent) === "[[64,1],[64,0]]";
-    } finally { m._wasm_send_key = send; }
+    } finally { m._wasm_send_key = send; m._wasm_send_key_after = after; }
   }));
   ok("6 GSM: the cell knows the phone, no GPRS link dialled", await ev(page, () =>
     window.__ui.gsm.known && window.__ui.gprs.state === "idle"));
@@ -910,7 +962,7 @@ if (!process.env.SKIP_BOOT) {
     const d = await recDl;
     const size = d ? (await stat(await d.path())).size : 0;
     ok("record: Stop recording downloads the video: " + (d?.suggestedFilename() ?? "no download"),
-      /^pmb887x-siemens-[\w-]+-\d{8}-\d{6}\.(mp4|webm)$/.test(d?.suggestedFilename() ?? "") && size > 1000, `${size} bytes`);
+      /^siemens-[\w-]+-\d{8}-\d{6}\.(mp4|webm)$/.test(d?.suggestedFilename() ?? "") && size > 1000, `${size} bytes`);
     await page.waitForTimeout(500);
     ok("record: save is announced, the status bar is back", (await live()) === "Recording saved" && await ev(page, () =>
       !window.__uiCtx.B.s.recording && !!document.querySelector(".stbar") && !document.querySelector(".stbar.recbar")),
