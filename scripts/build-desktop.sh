@@ -41,7 +41,8 @@
 #              (the dmg made with libdmg-hfsplus)
 #       desktop/package.json names build/desktop-*, so pack refuses a
 #       WEB_BUILD elsewhere.  It refuses a staged qemu built from another
-#       source than the submodule's gitlink (or QEMU_SRC as it is), checks
+#       source than the submodule's gitlink (or QEMU_SRC as it is) and a
+#       staged site that is not site/ and the bsp as they are now, checks
 #       each package's Electron fuses, and makes the .deb depend on the
 #       glibc its qemu needs.
 #
@@ -294,6 +295,21 @@ build_site() {
   note "site: $SSTAGE ($(du -sh "$SSTAGE" | cut -f1), $(tar tf "$SSTAGE/dist/boards.tar" | grep -c '\.toml$') board configs)"
 }
 
+# The staged site is site/ and the bsp's boards as they are now: a page or a
+# board config changed since `site` ran would otherwise ship as it was.
+site_check() {
+  local boards="$BSP_DIR/lib/data/board" tmp f stale
+  stale="$(diff -rq -x 'dist*' "$WEB_DIR/site" "$SSTAGE" 2>&1 || true)"
+  tmp="$(mktemp -d)"
+  tar -xf "$SSTAGE/dist/boards.tar" -C "$tmp" 2>/dev/null &&
+    stale+="$(diff -rq "$boards" "$tmp" 2>&1 || true)" || stale+="no boards.tar"
+  rm -rf "$tmp"
+  for f in siemens-recalc.js siemens-recalc.wasm; do
+    cmp -s "$WEB_DIR/site/dist/$f" "$SSTAGE/dist/$f" || stale+="$f differs"
+  done
+  [ -z "$stale" ] || die "the staged site is not site/ and the bsp as they are now: run $0 site first"
+}
+
 # the signed .app in a zip and a dmg: an HFS+ image with the app and a link
 # to /Applications, made without mounting anything
 mac_package() {
@@ -356,6 +372,7 @@ pack() {
   have="$(cat "$QSTAGE/qemu-source.txt" 2>/dev/null || true)"
   [ "$have" = "$want" ] ||
     die "the staged qemu is built from ${have:-an unknown source}, not $want: run $0 --target $TARGET qemu first"
+  site_check
   cd "$WEB_DIR/desktop"
   # node_modules as package-lock.json has it, after any change to it (an
   # Electron bump): electron-builder packs node_modules/electron's

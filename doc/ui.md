@@ -29,7 +29,12 @@ and no toggle.
     card, relay and GPRS state, keyboard, sound and mic, …), read once per
     draw as `U.s`;
   - the emulator's nodes (`canvas`, `lcdWrap`, `keypad`, `auxLeft`,
-    `auxRight`), which the UI places in its phone body;
+    `auxRight`), which the UI places in its phone body. On the generic
+    Siemens keypad they hold only the keys the phone's board has
+    (`boardKeys` in `site/boards.js`, from the boards pack): a missing side
+    key is left out, a missing key in a row leaves its cell empty, and no
+    PC key presses it. A phone's own keypad (S75, KE800, KE970) is drawn
+    as it is;
   - actions: `selectPreset`, `useOwn`, `pickFiles`, `setDevice`,
     `setSiemensMode`, `start`, `restart`, `stop`, `forceStop`, `screenshot`,
     `record`, `setSound`, `micStart`, `setHud`, `setKeyboard`, `setHints`,
