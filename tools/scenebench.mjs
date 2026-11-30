@@ -356,9 +356,17 @@ async function runOnce(spec, run) {
                    null, { timeout: 240000 }),
                    "waiting for the engine", 245000);
 
+    // read through a canvas of its own: getImageData on the page's canvas
+    // makes Chromium take that canvas off the GPU for good, and the run then
+    // measures a paint path no user has (doc/android.md section 7)
     const grab = () => pageCall(p.evaluate(() => {
       const c = document.querySelector('[data-test="lcd"]');
-      const d = c.getContext("2d").getImageData(0, 0, c.width, c.height);
+      const o = (window.__sbGrab ??= document.createElement("canvas"));
+      o.width = c.width;
+      o.height = c.height;
+      const x = o.getContext("2d", { willReadFrequently: true });
+      x.drawImage(c, 0, 0);
+      const d = x.getImageData(0, 0, c.width, c.height);
       return { width: d.width, height: d.height, data: Array.from(d.data) };
     }), "LCD grab");
     // % of pixels over rows [y0, y1) with any channel off by > 48

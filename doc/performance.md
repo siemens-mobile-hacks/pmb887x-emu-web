@@ -284,6 +284,13 @@ all (lessons.md). V8 flags work through the debug-app command line
   also the state a player gets, log the cap with every run, and read a
   run against its two neighbours: the series drifts down as the body
   warms. The Motorola (Snapdragon 750G) did not throttle in a night.
+- **Never read the page's canvas back.** Chromium takes a 2D canvas off the
+  GPU after a few `getImageData` calls and keeps it there. Until
+  2026-11-30 scenebench's LCD check read the page's canvas, so every
+  scenebench run painted on a path no user has (on the Android app the
+  difference is several percent of guest speed on towerblox,
+  android.md § 7 "The readback"). It now copies the canvas into one of its
+  own and reads that.
 - **Look at the threads, not only the profile.**
   `tools/perf/phonethreads.sh` reads per-thread CPU of the renderer from
   `/proc` (Android's `top` hides app threads from the shell); `dumpsys
@@ -1312,6 +1319,7 @@ contention, free-run) and do not compare across rows.
 | 2026-11-21 | `94754705d1` (`133f91266b`) | Review of the fork against smh/master `3403936c99`: 29 defects fixed, 49 reductions towards upstream (version-pins.md has the list, wasm-fast-paths.md the rows; the numbers are in 2026-11-21 review cleanup, below). Whole candidate against `133f91266b`, free-run, 4 pairs a round: towerblox +1.5 % (4 rounds), bobby +1.7 % (2), midi +0.7 % (2), video MIPS −0.5 % over 12 rounds (se ~0.35; 8 of them on the scene-identical tree `bf626e1fcd`). Boot (bootab.sh, lower = faster): S75 burst +0.1 %, audioMs +0.5 % (4 rounds); KE970 burst −0.35 %, audioMs +1.5 % (2 rounds, se ~3). stopwatch, music, idle and the EL71 boot were not measured: `EL71v41lg91.bin` was missing from the container |
 | 2026-11-27 | `6d45a4d9ca` (`94754705d1`) | The gsm-relay branch as a whole: smh/master `827e5a7e62` (the PL180 MCI and the sd-slot, bsp `502d8d7`), the card assist, the mic and the relay as fork features, the SCCU re-sleep fix, and `vcpu-timers-deterministic` (lockstep's clock in place of `-icount`; in shipped mode it only keeps the sub-ns remainder of the anchor). The legs need a page server each (`PORT_A`/`PORT_B`): the old qemu stops at the new bsp's `sd-slot`. Free-run, 4 pairs a round, one round in each order (this host read the B side ~2–3 % fast whichever dist it was): towerblox −0.1 %, midi −0.7 %, bobby −0.7 % (4 rounds), video MIPS −0.4 %. Boot (bootab.sh, lower = faster): S75 burst −2.5 % (se 1.4); KE970 burst +1.5 % and −1.2 % in the two orders, so +1.35 %, of which the new bsp alone (new qemu, old board configs against new) is +0.9 % (se 1.4). Paired V8 profiles of bobby and towerblox have the same shares to within 0.3 % per function; the clock reads moved from `cpu_clock_position` into `cpu_get_clock` and `cpu_clock_owner_position` (inlining) and come to +0.03–0.08 % of the vCPU. stopwatch, music, idle and the EL71 boot were not measured (no `EL71v41lg91.bin`) |
 | 2026-11-29 | `77925a314d`..`fdf6fe0f6a` (`ce3057f60c`) | Not a speed change: `ui/wasm.c` split into the page's display core (`ui/page.c`), its wasm transport (`ui/page-wasm.c`, the same 38 exports) and this fork's features (`ui/page-fork.c`), and `-display page` for native builds (`ui/page-ipc.c`, [native-ui.md](native-ui.md)). What the wasm build runs differently: two stores per key edge (its seq) and one atomic read of the output mute per mixing pass. `tools/perf/freerun.diff` now adds its export to `ui/page-wasm.c`. Free-run, bobby, 4 pairs a round: +0.26, +0.78, +2.02 % with the series as B, +0.25, −0.18 % with it as A; +0.6 % (se 0.4) over the five rounds. stopwatch was not measured (no `EL71v41lg91.bin`) |
+| 2026-11-30 | `577339fc5c` (`81bf353aaa`) | Not a speed change: the review rounds as a whole (main `a0da587` → `da56a2c`, bsp `502d8d7` → `e0a5937`), each side built with its own bsp and served from its own site root. Free-run (swab.sh), 3 pairs in each order, each order's B/A then averaged so a leg's bias cancels: stopwatch +0.1 % (−2.2 % and +2.5 % by order), towerblox −0.5 % (+2.2 % and −3.2 %). The EL71 boot, paced (bootab.sh), 3 pairs an order: speed +2.2 %, burst −1.5 %, audioMs −4.9 %. One order alone would have read −2.2 % on stopwatch, se 0.7. The native builds: native-ui.md (desktop) and android.md § 7 (the Motorola) |
 
 ## 2026-11-04 deviation cleanup
 

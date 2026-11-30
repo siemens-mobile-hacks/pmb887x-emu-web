@@ -11,8 +11,8 @@ branch `page-upstream`) runs the app without the fork's features.
 Recordings keep the sound qemu plays (section 6). The relay on the desktop,
 runs on real Windows and Macs, signing, CI and upstreaming are still ahead
 (section 12). Android, with the
-same page and qemu: [android.md](android.md) (built, working on two phones, its speed still to
-measure).
+same page and qemu: [android.md](android.md) (built, working on two phones,
+its speed in its section 7).
 
 ## 1. The request
 
@@ -46,6 +46,30 @@ could also be the native build's UI, in Electron or something like it.
 
 Running that UI over a native qemu gives desktop users the native JIT's speed
 and leaves one UI to maintain for the web and the desktop.
+
+**Speed on Linux** (2026-11-30, the Linux x64 build as `build-desktop.sh`
+made it then, gcc 15 with LTO, on a Ryzen 9 5950X, two whole cores a leg).
+Every scene below keeps real time, so the measure is CPU seconds per guest
+second:
+
+| Scene | qemu's vCPU thread | qemu | qemu and Electron |
+|---|---|---|---|
+| stopwatch (EL71), in the app | 0.41–0.47 | 0.44–0.51 | 0.65–0.74 |
+| towerblox (S75), in the app | 0.53–0.59 | 0.55–0.61 | 0.73–0.81 |
+| the EL71 boot, guest 0–15 s, qemu alone | 0.37–0.39 | 0.37–0.39 | |
+| the KE970 boot, the same | 0.57–0.61 | 0.54–0.60 | |
+
+- **Against the tree before the review rounds** (main `a0da587`, qemu
+  `81bf353aaa`, bsp `502d8d7`), paired runs in both orders: no change.
+  The boots differ by −0.2 % (EL71) and +1.0 % (KE970) of the vCPU's CPU;
+  the scenes (two pairs an order) by −4 % (stopwatch) and −1 %
+  (towerblox), se 0.6–5.6 %.
+- **The compiler.** clang with ThinLTO costs what gcc's LTO does (+0.4 %
+  and +0.8 % on the two boots, both orders). clang with ThinLTO and the
+  Android build's PGO (trained the same way, `tools/android-pgo-train.mjs`
+  on the six presets) takes 10–12 % less: −10.8 % and −9.8 % on the EL71
+  boot, −11.5 % and −11.9 % on the KE970's, se under 1.5, and passes
+  `page-proto-check` (23 of 23). Not in the build yet.
 
 ## 2. The proposal in brief
 

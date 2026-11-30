@@ -669,7 +669,9 @@ with the landed PGO build (qemu `9be6615d90`) and the fast cores.
 
 **The frame path**, A/B'd inside single towerblox runs (behind real time):
 the page's paint loop swapped for a variant every 10–12 s, two windows
-each.
+each. These runs had a flaw found later (below, "The readback"): scenebench
+read the page's canvas back, so the page painted off the GPU, as no user's
+page does, and the gains below are measured against that slower path.
 - **Painting nothing** makes the guest 15 % faster: x0.768 against x0.667.
   With no frames over the link at all, x0.797 against x0.629. The vCPU's
   CPU time stays at 96–98 % either way: painting costs it speed per cycle,
@@ -696,6 +698,35 @@ each.
   (`startPainting`): in alternate runs x0.671 and x0.686 against x0.659 and
   x0.660 (+2.9 %), the app's threads at 58 % of a core instead of 88 %, the
   renderer's at 36 % instead of 49 %.
+
+**The readback** (2026-11-30). scenebench checks the LCD with
+`getImageData`, and it used to read the page's own canvas. Chromium takes a
+2D canvas off the GPU after a few readbacks and keeps it there, so every
+run with scenebench attached painted on the CPU path. The page reads its
+canvas only for a screenshot (`toBlob`). scenebench now reads the LCD
+through a canvas of its own (`drawImage`, then `getImageData`). Again in
+single towerblox runs, 12 s windows, with a fresh plain canvas as the
+control (the same paint loop on a new `<canvas>`), the phone at 74–75 %,
+saver off, thermal 0, cpu6 at 2208 MHz, 27–28.5 °C:
+
+| Variant | Before the fix | After it |
+|---|---|---|
+| the page's canvas as it is | x0.667, 0.723 | x0.713, 0.745, 0.707 |
+| a fresh plain canvas (control) | x0.722, 0.713 | x0.742, 0.753 |
+| `desynchronized: true, alpha: false` | x0.737, 0.723 | x0.748, 0.729, 0.745 |
+| `alpha: false` alone | x0.736, 0.702 | x0.748, 0.730, 0.748 |
+| `desynchronized` alone | x0.736, 0.738 | |
+| painting every other display frame (30 fps) | x0.708, 0.711 | x0.732, 0.741, 0.755 |
+
+- **A desynchronized canvas** gains nothing over the control: x0.741 on the
+  means against 0.748. It takes 4–5 points of a core off the renderer, not
+  speed. Dropped, and `alpha: false` with it; the 6.5 % above was the
+  readback.
+- **A 30 fps cap behind real time** reads x0.743 against the control's
+  0.748, and halves the frames a player sees. Dropped.
+- The page's own canvas reads 2–3 % under the fresh one on the means, but
+  its three windows (the run's 1st, 10th and 11th) spread from x0.707 to
+  0.745 by themselves, so this is within a window's noise.
 
 **qemu builds**, A/B'd as whole APKs in alternate runs with the same page,
 2026-11-30 01:30–04:15, the phone state as above: stopwatch measured for
@@ -732,7 +763,66 @@ the boot decides. It spreads ±4 % run to run.
   hooks when both lists are empty, as on the ARM926. It is 2.3 % of the
   vCPU on stopwatch, inclusive, which runs at real time; the boot shows no
   gain within its noise.
-- **`-mtune=cortex-a76`** built (+0.5 % size) and was not measured.
+- **`-mtune=cortex-a76`** (+0.5 % size; the phone's big cores are A77s,
+  which LLVM schedules as A76s), against a baseline built the same way,
+  2026-11-30, 2 + 2 runs: the KE970 boot x0.813 and 0.811 against 0.809 and
+  0.812, stopwatch x0.978 and 0.980 against 0.975 and 0.979. +0.2 %:
+  dropped.
+- **`tlb_reset_dirty` on boots** (2026-11-30). The full walk now skips the
+  MMU modes that have had no entry since their last flush, as the
+  ram-watch path beside it already did. On the host's native build, a
+  KE970 boot calls it 4000 times in its first 15 guest seconds, and the
+  skip cuts the entries walked from 59.5 M to 38.4 M (35 %): the modes in
+  use have grown their TLBs, and those are walked as before. Paired on the
+  host, both orders, three pairs each: −0.3 % and −1.6 % of the vCPU's CPU
+  on the KE970 boot, −0.8 % and −1.7 % on the EL71's, se 1.0–3.7. About
+  1 %, within the noise; not landed. What would pay is not walking at all:
+  a code page's protection could drop only the entries that map that page
+  (a reverse map, or the page's own few TLB indices); upstream's design,
+  and a large change.
+- **`lcd-ram-writer`'s 1 ms poll** (`hw/lcd/lcd.c`, the wasm port's fast
+  path, 1.8 % of a core, off the vCPU thread). Waking on the guest's
+  writes, as upstream does per 4 KiB, wakes more often while the guest
+  draws, and writing the pixels on the vCPU thread puts the work where the
+  time is short. Kept as it is.
+- **The TB lookup** (7–10 % of the vCPU): no small fix. 35 % of the helper
+  calls go to a TB with a memory-timing class, which a link may not cache
+  because `tcg_memory_timing_fetch` charges the fetch on entry. Emitting
+  that charge inline in the TB would let links cache those TBs too: a
+  change to upstream's memory-timing code, for the owner to decide. A
+  2-way jump cache is the other lever; the 16-bit one above lost.
+
+**Before the review rounds against after them** (2026-11-30 15:33–17:00).
+Before: main `a0da587`, qemu `81bf353aaa`, bsp `502d8d7`; now: main
+`da56a2c`, qemu `577339fc5c`, bsp `e0a5937`. Each side's APK was built by
+its own scripts in a worktree of its own, PGO=1, the profile trained on
+this host for each. Whole APKs in alternate runs (stopwatch and towerblox
+30 s measured, `--keyscale 3`; the KE970 boot's first 15 s from its first
+guest clock). The phone at 72–75 %, on USB, saver off, thermal 0, cpu6 at
+2208 MHz, 28.5–29.2 °C; the vCPU on 6–7 in every run.
+
+| Scene | Before | Now | Now against before |
+|---|---|---|---|
+| stopwatch | x0.976, 0.977 | x0.971, 0.976 | −0.3 % |
+| towerblox | x0.736, 0.727, 0.740 | x0.733, 0.712, 0.730 | −1.3 % (pairs −0.4, −2.1, −1.4) |
+| the KE970 boot | x0.842, 0.879, 0.843, 0.814, 0.810, 0.880: 0.845 | x0.815, 0.835, 0.808, 0.791, 0.790, 0.833, 0.816: 0.813 | −3.8 % |
+| the KE970 boot, PGO=0 both | x0.730, 0.749 | x0.756, 0.711 | −0.8 % |
+| the KE970 boot, now with `build/`'s profile | | x0.828, 0.842 | −1.1 % |
+
+- **The code is not slower:** without a profile the two read the same
+  (and qemu just before the smh merge, `24456b8d36`, x0.785 and 0.721).
+  Two profiles of the same tree, trained hours apart, differ by 3 % on the
+  KE970 boot: the one trained here for this check, and the one in
+  `build/android-deps/pgo` that the 14:42 APK carries.
+- **Why a profile varies:** `tools/android-pgo-train.mjs` runs each preset
+  for 40 s of wall time on a paced guest, so a busy host (this one runs
+  other agents' builds) gets less of each boot into the profile. Stopping
+  each preset at 40 s of guest time (its `STATUS` clock) instead would make
+  the profile depend on the guest alone. Not done: it retrains every
+  build's profile and wants its own A/B.
+- The preset download (section 5) took 162 s and more on this Wi-Fi on the
+  first starts after an install; the window opens at the first guest
+  clock, so it does not count.
 
 The web and desktop gates are unchanged: `gate.sh keep` and `close`,
 `tools/ui-acceptance.mjs`, `tools/desktop-smoke.mjs`, and a web A/B for
