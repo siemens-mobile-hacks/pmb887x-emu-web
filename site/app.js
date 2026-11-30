@@ -2786,29 +2786,39 @@ function startPainting() {
     if (!m.fbTakeDirty()) return;
     const w = m.fbWidth(), h = m.fbHeight(), stride = m.fbStride();
     if (w <= 0 || h <= 0) return;
+    let fresh = false;
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w; canvas.height = h;
+      fresh = true;
       // the guest's panel ratio is the real one, for this board's later boots too
       if (ranDevice) panelCache.set(ranDevice, { w, h });
     }
     const tPaint = performance.now();
     if (img?.width !== w || img.height !== h) {
       img = ctx.createImageData(w, h);
-      dst = new Uint32Array(img.data.buffer);
+      dst = new Int32Array(img.data.buffer);
+      fresh = true;
     }
     // the engine's screen: XRGB8888 words, rows stride bytes apart
     const rowWords = stride >> 2;
     const src = m.fbPixels(rowWords * h);
+    // dst still holds the frame painted last. A guest often sends its screen
+    // again unchanged (towerblox: 4 frames in 10), and a canvas update costs
+    // the compositor and the GPU far more than this compare: on a phone it
+    // takes the emulator's speed with it (doc/android.md section 7).
+    let changed = 0;
     for (let y = 0, i = 0; y < h; y++) {
       for (let o = y * rowWords, end = o + w; o < end; o++) {
         const px = src[o];
         // XRGB8888 (LE u32 0x00RRGGBB) -> canvas RGBA (LE u32 0xffBBGGRR):
         // swap R and B, then set alpha.
-        dst[i++] = 0xff000000 | ((px & 0x000000ff) << 16)
-                 | (px & 0x0000ff00) | ((px >>> 16) & 0x000000ff);
+        const v = 0xff000000 | ((px & 0x000000ff) << 16)
+                | (px & 0x0000ff00) | ((px >>> 16) & 0x000000ff);
+        changed |= dst[i] ^ v;
+        dst[i++] = v;
       }
     }
-    ctx.putImageData(img, 0, 0);
+    if (changed || fresh) ctx.putImageData(img, 0, 0);
     paintMs += performance.now() - tPaint;
     if (firstFrameV == null) {
       firstFrameV = m.vclock();
