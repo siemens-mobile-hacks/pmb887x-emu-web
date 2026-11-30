@@ -168,15 +168,20 @@ pushed), one commit per mechanism:
 | `1e997250e5` | `ui/page.c`, `page.h`, `page-ipc.c` as of the fork's `e0fe2217ae`; `CONFIG_PAGE_DISPLAY`; the QAPI display `page` | `0x3`: KEYS_TIMED, ACCESSORY |
 | `adab0e4b48` | the output mute (`audio_set_output_muted`), `MUTE` | `0x103` |
 | `fb1d83e0e0` | `REC`, `REC_AUDIO` | `0x303` |
+| `2c4665b6f9` | `REC_AUDIO`'s `END` (the fork's `d5cdf391b9`) | `0x303` |
+| `f5dc5905a7` | `PAUSE` (`d7cdfa36b1`) | `0x703` |
+| `dd270263d8` | `token-secret=`, the Windows link's token (`9be6615d90`) | `0x703` |
+| `93aaaedb02` | a paused qemu sends no `STATUS` and polls the console every 3 s; the relay goes on after a backlog (`b781d4a2ce`) | `0x703` |
+| `4811045603` | the key ring's comments: drained under the BQL (`354c7fbd99`) | `0x703` |
 
-- **The code is the fork's.** `page-ipc.c` differs from the fork's
-  `fdf6fe0f6a` in two header comment lines. Comments that pointed at
-  `page-wasm.c` or `page-fork.c` now name the browser build from outside,
-  and the fork's `PMB887X-WEB FEATURE` markers are gone. `PageFeatures`
-  stays: it is how a tree adds the card, mic, relay and cell state, and it is
-  NULL here.
-- **Not on it:** `page-fork.c`, `page-wasm.c`, anything wasm, and protocol
-  additions made on `wasm-browser-port` after `fdf6fe0f6a`.
+- **The code is the fork's.** `ui/page.c`, `page.h` and `page-ipc.c` are
+  the fork's (`41f1722973`) byte for byte: the fork took upstream's
+  comments, which name the browser build from outside. The mute differs by
+  the fork's `PMB887X-WEB FEATURE` markers only, `qapi/ui.json` by them and
+  the wasm display. `PageFeatures` stays: it is how a tree adds the card,
+  mic, relay and cell state, and it is NULL here.
+- **Not on it:** `page-fork.c`, `page-wasm.c` and anything wasm. A change
+  to the core or the protocol goes to both branches (`git cherry-pick -x`).
 - **Checked.** It builds with `--without-default-features` plus tcg, pixman,
   slirp and pa; the page files compile without a warning. Upstream's own
   `hw/arm/pmb887x/board/cpu_module.c:84` fails `-Werror` under GCC 15
@@ -186,8 +191,10 @@ pushed), one commit per mechanism:
   from `HELLO` on as many bytes at rms 0; `REC` on from `HELLO` brought
   329904 bytes of `REC_AUDIO` at rms 68, as many as the wav backend wrote in
   that run, and none after `REC` off. The app on it: section 12, step 3.
-  `tools/page-proto-check.mjs` boots with the fork's options (the relay
-  chardev, the banked clock), so it does not run on this qemu.
+  `tools/page-proto-check.mjs --caps 0x703` boots it without the fork's
+  options (icount in place of the banked clock, no relay): 22/22 with
+  `--mute` at `4811045603`, and `tools/desktop-smoke.mjs --qemu` on it
+  13/13. Without `token-secret=` the Windows app could not start on it.
 
 **Why stock qemu isn't enough**, given that upstream's configure already turns
 VNC and the D-Bus display off (`--without-default-features`):
@@ -245,8 +252,11 @@ no new audio path. Three things need care:
 **What goes away natively:** the worklet's time stretching, and the
 stretched, cut and drained figures it reports to the audio tools (the HUD
 never showed them). Stretching exists for a guest slower than real time,
-which the native JIT is not. The page creates no AudioContext for a native
-run.
+which the native JIT is not. Where qemu plays the sound (the desktop), the
+page creates an AudioContext only to record: a recording's sound is qemu's
+`REC_AUDIO` through a worklet wired to the recording alone. Where the page
+plays it (`pageAudio`, the Android app's `-audio none`), it has one from the
+start, as for the wasm engine.
 
 ## 7. The page: the native engine
 
@@ -297,7 +307,11 @@ knows what draws the UI.
   (`/boards`, `/data`) goes to the bridge before the start message; a
   `/data` file written during the run (a card image before an insert) goes
   at once. Files travel in pieces of at most 8 MiB both ways (a fullflash
-  can be hundreds of MB, more than one IPC message should carry). When the
+  can be hundreds of MB, more than one IPC message should carry), at most
+  two on their way at a time: the bridge answers each piece the page puts
+  with `took` once written, and a card command or the start waits behind
+  the pieces before it. Without that a 512 MiB card ran the Android app's
+  Java heap out of memory before its run started. When the
   run ends, the bridge sends the run directory's `/data` back before the
   exit, so Restart, Phone stopped's Export and the card's last pull read
   them synchronously, as on wasm. While the run lasts, Export and the card
@@ -328,7 +342,7 @@ knows what draws the UI.
 | `forceStop` | `m.kill()` ends the process |
 | `cardPull`, `cardInsertNow`, `downloadRunFile` | read the run directory with `readRunFile()` |
 | `cardStop` | a qemu without card assist counts no writes, so its folder card is pulled at the end of every run |
-| `startRun`, `attachAudio`, `setSound` | no AudioContext; the Sound switch sends `MUTE` |
+| `startRun`, `attachAudio`, `setSound` | where qemu plays the sound, no AudioContext but a recording's, and the Sound switch sends `MUTE`; with `pageAudio` the `REC_AUDIO` stream plays through the worklet |
 | `metricTokens`, `hudTick`, `trackStall` | no MIPS token, halt/s only with the halts cap; the stall check also watches the guest clock |
 | `GprsNet` | local mode: it follows the cell's state and dials nothing, since slirp is inside qemu; the GPRS row says "Connected to: this computer" |
 | `diagnostics()` | `engine: { native, version, caps }` |
@@ -589,18 +603,19 @@ runs in this container, so that is untried.
   ended up, so qemu crashed instead of exiting), and `token-secret=`. The
   first two touch fork code (the relay, the lazy BQL). The `__try1` code
   is upstream's too, and `token-secret=` belongs to `-display page`
-  itself, so it goes to `page-upstream` with it (not ported yet).
+  itself, so it is on `page-upstream` too (section 4).
 - **Packaging.** `electron-builder --win nsis zip` runs rcedit under wine
   10.0 here. The installer is NSIS's one-click per-user one, with no
   blockmap (no updater reads it). Unsigned, it meets SmartScreen.
 - **Checked under wine, x64** (the arm64 build is only inspected: its exe
-  and qemu are `coff-arm64`). The app needs wine 11.0 (below); the Node
-  checks ran under Ubuntu's wine 10.0:
+  and qemu are `coff-arm64`). The app needs wine 11.0 (below), and the
+  Node checks run under it too:
   - the packaged app, by `scripts/desktop-wine.sh smoke`: WineHQ's
     wine-stable 11.0 on Xvfb, a new prefix,
     `tools/desktop-smoke.mjs --app "win-unpacked/pmb887x emulator.exe"
-    --wine`: 14/14 in 42 s, the same checks as on Linux. Caps `0x77f`; the
-    fullflash boots to a drawn LCD in 0.6 s on the packaged
+    --wine`: 15/15, the same checks as on Linux. The Electron fuses (no
+    Node mode, no `NODE_OPTIONS`, no `--inspect`, the asar checked); caps
+    `0x77f`; the fullflash boots to a drawn LCD in 0.7 s on the packaged
     `qemu-system-arm.exe`; the guest clock and timed keys; a recording with
     the jingle (-35.6 dB); Export ▸ Flash; Stop (exit 0) and Restart; no
     wasm fetched; no run directory left in the prefix's `%TEMP%`;
@@ -609,14 +624,20 @@ runs in this container, so that is untried.
     the cache after a restart;
   - the app started as a user starts it (no flags, the sandbox on): its
     window shows the page;
-  - `tools/page-proto-check.mjs`, run by Windows' Node (22.22.1,
-    nodejs.org's win-x64 zip) against the staged qemu: 23/23 with `--mute` (HELLO 40 bytes with its token; the probe and
-    a booted qemu both exit 0 when the link closes);
-  - `tools/desktop-bridge-check.mjs`, the same way: 8/8 (caps `0x77f`,
-    20 s of guest time in 20.2 s, keys, the card ejected and inserted, QUIT
-    0, the run directory gone, all under a Cyrillic folder name);
-  - the packaged app's own exe as Node (`ELECTRON_RUN_AS_NODE=1`) with the
-    packaged qemu: the bridge checks pass too;
+  - `tools/desktop-bridge-check.mjs` and `tools/page-proto-check.mjs`, by
+    `scripts/desktop-wine.sh bridge`: Windows' Node (22.22.1, nodejs.org's
+    win-x64 zip, pinned by SHA-256) against the packaged
+    `qemu-system-arm.exe`. The bridge check 9/9 (caps `0x77f`, 20 s of
+    guest time in 20.2 s, keys, the card ejected and inserted, a CARD the
+    page builds refused, QUIT 0, the fullflash back through `pieces()`,
+    the run directory gone, all under a Cyrillic folder name); the
+    protocol check 24/24 with `--mute` (HELLO 40 bytes with its token, a
+    card insert of another file refused, no `STATUS` while paused; the probe and a
+    booted qemu both exit 0 when the link closes). The packaged app's own
+    exe no longer runs as Node: its RunAsNode fuse is off. Two wine
+    quirks the step works around: Windows' Node cannot take a pipe as its
+    stdout (EBADF), so its output goes to a file; and in the C locale wine
+    cannot name the Cyrillic folder, so the step runs in C.UTF-8;
   - the unit tests under Windows' Node: 16 pass, the 21 shared POSIX
     vectors skip;
   - the installer's payload is the same files as `win-unpacked/`.
@@ -822,8 +843,9 @@ Each step ends on a gate; nothing moves on while a gate is red.
    inspection. Left: runs on real Windows and Macs, Developer ID signing
    and notarization, Windows code signing, CI.
 6. **Upstreaming:** `ui/page.c`, `page-ipc.c` and the output mute go to
-   qemu-pmb887x, as the three commits of `page-upstream`. The app and its packages are built and released from this
-   repo. The fork features stay in this fork.
+   qemu-pmb887x, as the commits of `page-upstream` (section 4). The app and
+   its packages are built and released from this repo. The fork features
+   stay in this fork.
 
 ## 13. Open questions for upstream
 

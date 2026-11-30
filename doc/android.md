@@ -178,8 +178,9 @@ build is this fork's, so the app always has it.
 
 ## 4. Sound: the page plays it
 
-**qemu runs with `-audio none`**, and the host sends `REC on` right after
-`HELLO`.
+**qemu runs with `-audio none`**, and the page turns `REC` on as its
+engine starts (`attachFeed`, through `engine-native.js`, which sends it
+once the link is up).
 - **The pacing is right.** The null backend and the audio timer run on
   `QEMU_CLOCK_VIRTUAL` (`audio/noaudio.c:52`,
   `audio/audio-mixeng-be.c:610, 1476, 1746`), so the mix arrives in guest
@@ -286,7 +287,10 @@ All of it is `android/app/src/main/java/.../MainActivity.kt`.
   app's private directory is reachable by its own uid only, where an
   abstract socket the app listened on would be reachable by any app. It
   delivers stdout and stderr lines and the exit code, and passes files in
-  8 MiB pieces both ways.
+  8 MiB pieces both ways, two in flight at a time: `Link.kt` answers each
+  piece the page puts with `took`, and posts the next piece back only once
+  the main thread has passed one on. The app's heap limit is 192 MiB on
+  the Motorola, and a 512 MiB card arriving unpaced ran it out.
 - **`Link.kt`:** one page port, one run, as `main.mjs`'s `wire()`; the
   page's messages in order on a worker thread.
 - **Kill** is `destroyForcibly()` (`SIGKILL`), which closes qemu's output
@@ -430,7 +434,7 @@ APK unless noted, 2026-11-29, battery 11–23 %, in short batches.
 |---|---|---|---|
 | Install | `adb install -r` over the app keeps its data | smoke `install` (a marker file through `run-as`) | pass |
 | | The release (R8) APK, signed with the debug key (`apksigner`, `~/.android/debug.keystore`), over the debug one, then the core checks | smoke `install,release` with `--apk` | pass: starts in 412–945 ms, Start runs qemu, the page plays (an AAudio player of the app's uid, `dumpsys audio`), Home pauses it (1 tick in 4 s), a force-stop leaves no qemu |
-| Launch | The page at its origin, the caps probe, no run or probe directory left | smoke `launch` | pass: cold start 594–899 ms, caps 0x77f, `pageAudio` |
+| Launch | The page at its origin, the caps probe (its cached answer deleted first, so the app runs it), no run or probe directory left | smoke `launch` | pass: cold start 594–899 ms, caps 0x77f, `pageAudio` |
 | | A WebView without the features the app checks gets the update message | needs an un-updated Android 10 WebView | not run |
 | Presets | Cancel mid-download | smoke `preset` | pass: at 1.7 of 32 MiB, nothing cached, no qemu |
 | | A download with its progress, then the cache | smoke `preset` (the box's text sampled every 250 ms) | pass: CX70, 25 steps of "Downloading CX70v56 x of 32 MiB" over 7 s, then 0.3 s of "reading fullflash" |
@@ -450,9 +454,11 @@ APK unless noted, 2026-11-29, battery 11–23 %, in short batches.
 | Captures | A recording with sound, a screenshot, Export ▸ Flash, the serial log, each through Android's save dialog | smoke `capture` (the file found by its name, pulled, ffmpeg) | pass after a fix (below): MP4 with audio at -35 dB, a 132x176 PNG, the whole 64 MiB flash, the log under its own name |
 | Mic | Android's prompt denied, then allowed | smoke `mic` (`pm revoke`, then the prompt's buttons) | pass: `NotAllowedError` on deny; 71 `MIC` messages in 3 s once allowed. While the mic is on, WebView's WebRTC puts the phone in communication mode with the speaker forced; the mode is normal again when the app stops |
 | Card | A card image on the EL71 | smoke `card` (a 16 MiB FAT16 image) | pass: in, 18 writes by the phone 3 s after its first frame |
+| | A 512 MiB card image | smoke `card --card-mib 512` (made in the app's files, deleted after) | pass after a fix (the pieces paced both ways, `took`): in, 42 writes 3 s after the first frame, all 536870912 bytes back in the page, the app the same process. Before it the main thread ran out of its 192 MiB heap and the page was gone |
 | | The folder card | a probe calling `showDirectoryPicker()` on a real click | fixed (below): no longer offered |
 | Accessory | Plugging one | smoke `accessory` | pass: data cable to USB cable and back |
 | Network | The cell, and the run's DNS servers | smoke `gsm` | pass: the EL71 registers by guest 9 s; `resolv.conf` has the phone's servers |
+| | The DNS servers following the network | smoke `dns` (opt-in: Wi-Fi off at Start, then on) | pass: none at Start, the network's two once Wi-Fi was back |
 | | GPRS end to end | smoke `gprs`: `tools/gprscheck.mjs`'s S75 walk; the page served here, reached through `adb reverse` from slirp's 10.0.2.2 | pass: registered 17 s after Start, `GET /` from `SIE-S75/40 UP.Browser/7.1.0.e.20` at 136 s |
 | | A public URL | | not run: a native run shows the page no traffic, and the WAP browser opens no HTTPS site of today |
 | Lifecycle | Home | smoke `pause` (qemu's CPU every 250 ms) | pass: idle 1.4 s after the key, 0 ticks in 4 s; running 0.36 s after `am start`; the guest moved 2.58 s while qemu ran 2.9 s |
@@ -464,6 +470,7 @@ APK unless noted, 2026-11-29, battery 11–23 %, in short batches.
 | | Reload | smoke `reload` | pass: no qemu, no run directory |
 | | Force-stop | smoke `forcestop` | pass: no qemu; the next start removes the run directory |
 | | `am send-trim-memory` (`RUNNING_CRITICAL` in front, `COMPLETE` behind) | smoke `trim` | pass: the run goes on |
+| | A font size change while away (a configuration change the activity takes itself) | smoke `settings` (`font_scale` changed and put back) | pass: the same qemu and app, the page running; with the old `configChanges` the activity was recreated and the run ended |
 | | Killed by the system in the background (`am kill`) | smoke `killed` | pass: no qemu; the next start removes the run directory |
 | | The renderer gone | smoke `crash` (DevTools `Page.crash`) | pass: the same app process, a new page, the run ended |
 | qemu | The protocol on the phone | `page-proto-check --adb` | pass: 21 of 21 in 31 s (battery 11 %) |
@@ -563,7 +570,7 @@ median of five rounds) on a C81 boot, which the profile never saw, and to
 0.83x on the KE800's. ThinLTO without the profile changed nothing there.
 
 The build as the script now makes it (qemu `9be6615d90`, trained on the
-presets) passes `page-proto-check` on Android 9's bionic, 21 of 21 on both
+presets) passes `page-proto-check` on Android 10's bionic (API 29, ELF TLS), 21 of 21 on both
 ABIs, and on the Motorola every check of `tools/android-smoke.mjs`
 (2026-11-30).
 
@@ -754,7 +761,7 @@ over adb.
 1. **qemu:** the bionic fixes, `PAUSE`, the `REC_AUDIO` `END` flag, libslirp's
    DNS. *Built.*
    - Gate: the wasm export list is unchanged (195 exports), `gate.sh keep`
-     is green, `page-proto-check` passes on the host, on Android 9's
+     is green, `page-proto-check` passes on the host, on Android 10's
      bionic, and on the Motorola with `--adb` (21 of 21, 2026-11-29).
 2. **Page:** `native-link.js`, the `open()` seam, the worklet's feed mode
    with `pageAudio`, and `save()`; the desktop's recording sound through the
