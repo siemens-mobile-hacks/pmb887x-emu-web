@@ -3,12 +3,18 @@
 // (tools/lib/page.mjs).
 //
 //   xvfb-run -a node tools/desktop-smoke.mjs [--app PATH] [--qemu PATH]
-//       [--flash FILE] [--preset ID] [--secs 120] [--keep]
+//       [--flash FILE] [--preset ID] [--secs 120] [--keep] [--wine WINE]
 //
 // --app runs a packaged app instead of desktop/ with the checkout's Electron:
 // its executable (build/desktop-dist/linux-unpacked/pmb887x-desktop) or its
 // AppImage (run with --appimage-extract-and-run, so no FUSE is needed). The
 // app then runs its own qemu and page, unless --qemu says otherwise.
+// --wine runs a Windows app's exe (build/desktop-dist/win-unpacked) through
+// that wine (scripts/desktop-wine.sh sets one up): the paths the app is
+// handed are Z:\ ones, the run directories are looked for in the prefix's
+// own %TEMP% (wine sets TEMP from its registry), the downloads are saved by
+// the app (PMB_DOWNLOAD_DIR), not into Playwright's host folder, and the app
+// is quit by closing its window, which wine needs where Linux takes SIGTERM.
 // --qemu defaults to build/qemu-native-build's binary (it needs -display
 // page), --flash to tools/testflash.local.json's fullflash (an S75 dump: the
 // key check presses that phone's keys). The shell runs with -audio none,
@@ -43,8 +49,8 @@ import { leaveStopped, pressStart, pressStop, sel } from "./lib/page.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const a = parseArgs(process.argv.slice(2), {
-  values: ["app", "qemu", "flash", "preset", "secs"], flags: ["keep"],
-  usage: "xvfb-run -a node tools/desktop-smoke.mjs [--app PATH] [--qemu PATH] [--flash FILE] [--preset ID] [--secs 120] [--keep]",
+  values: ["app", "qemu", "flash", "preset", "secs", "wine"], flags: ["keep"],
+  usage: "xvfb-run -a node tools/desktop-smoke.mjs [--app PATH] [--qemu PATH] [--flash FILE] [--preset ID] [--secs 120] [--keep] [--wine WINE]",
 });
 const APP = a.opt("app") ? path.resolve(a.opt("app")) : null;
 const QEMU = a.opt("qemu") || !APP ? path.resolve(a.opt("qemu", path.join(ROOT, "build", "qemu-native-build", "qemu-system-arm"))) : null;
@@ -55,6 +61,10 @@ const FLASH = path.resolve(ROOT, a.opt("flash", (() => {
 const PRESET = a.opt("preset", null);
 const SECS = Number(a.opt("secs", "120"));
 const ELECTRON = path.join(ROOT, "desktop", "node_modules", "electron", "dist", process.platform === "win32" ? "electron.exe" : "electron");
+const WINE = a.opt("wine", null);
+if (WINE && !APP) throw new Error("--wine runs a Windows app: give it --app");
+// what a wine process calls a host path: Z: is the host's root
+const hostPath = (p) => WINE ? "Z:" + p.replaceAll("/", "\\") : p;
 // site/fullflashes.js FULLFLASH_REPO
 const PRESET_REPO = "https://git.siepatch.dev/api/v1/repos/siepatch/fullflashes/raw/";
 
@@ -64,9 +74,23 @@ const check = (name, ok, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  " + detail : ""}`);
 };
 
-// The qemu-system-arm a process tree runs, by its executable (Linux only)
+// The qemu-system-arm a process tree runs, by its executable (Linux only).
+// Wine parents every process to init, so there it is the qemu-system-arm.exe
+// running in this wine prefix, by its argv[0] (every exe is wine's loader)
 function qemuUnder(rootPid) {
   if (process.platform !== "linux") return null;
+  if (WINE) {
+    const prefix = process.env.WINEPREFIX ?? path.join(os.homedir(), ".wine");
+    for (const d of fs.readdirSync("/proc").filter((d) => /^\d+$/.test(d))) {
+      try {
+        const argv0 = fs.readFileSync(`/proc/${d}/cmdline`, "utf8").split("\0")[0];
+        if (!/\\qemu-system-arm\.exe$/i.test(argv0)) continue;
+        const environ = fs.readFileSync(`/proc/${d}/environ`, "utf8").split("\0");
+        if (environ.includes(`WINEPREFIX=${prefix}`) || (!process.env.WINEPREFIX && !environ.some((e) => e.startsWith("WINEPREFIX=")))) return argv0;
+      } catch { /* not ours to read, or gone */ }
+    }
+    return null;
+  }
   const kids = new Map();
   for (const d of fs.readdirSync("/proc")) {
     if (!/^\d+$/.test(d)) continue;
@@ -93,23 +117,37 @@ function qemuUnder(rootPid) {
 // exists: a debugger that attaches while the window is being created (as
 // Playwright's _electron.launch does) hangs it now and then.
 async function launchApp(env, profile) {
-  const flags = ["--no-sandbox", "--remote-debugging-port=0", `--user-data-dir=${profile}`];
+  const flags = ["--no-sandbox", "--remote-debugging-port=0", `--user-data-dir=${hostPath(profile)}`];
   const [cmd, args] = !APP ? [ELECTRON, [...flags, path.join(ROOT, "desktop")]]
     : /\.AppImage$/i.test(APP) ? [APP, ["--appimage-extract-and-run", ...flags]]
+    : WINE ? [WINE, [APP, ...flags]]
     : [APP, flags];
   // its own process group: an AppImage's runtime waits for the app it runs
-  // without passing signals on, so the whole group is signalled
-  const proc = spawn(cmd, args, { env, stdio: ["ignore", "ignore", "pipe"], detached: true });
+  // without passing signals on, so the whole group is signalled. Under wine
+  // the app writes to a file: a pipe or /dev/null becomes a handle Node on
+  // Windows cannot open, and the main process dies on its first stderr write
+  const log = WINE ? fs.openSync(path.join(scratch, `app-${Date.now()}.log`), "w+") : null;
+  const proc = spawn(cmd, args, { env, stdio: ["ignore", log ?? "ignore", log ?? "pipe"], detached: true });
   const exited = new Promise((resolve) => proc.once("exit", resolve));
   const ws = await new Promise((resolve, reject) => {
     let err = "";
     const t = setTimeout(() => reject(new Error("Electron printed no DevTools address in 60 s")), 60000);
-    proc.stderr.on("data", (d) => {
+    const seen = (d) => {
       err += d;
       const m = /DevTools listening on (ws:\/\/\S+)/.exec(err);
-      if (m) { clearTimeout(t); resolve(m[1]); }
+      if (m) { clearTimeout(t); clearInterval(poll); resolve(m[1]); }
+    };
+    // read at offsets of its own: the app's writes move the shared file offset
+    let at = 0;
+    const poll = log === null ? null : setInterval(() => {
+      const b = Buffer.alloc(65536);
+      for (let n; (n = fs.readSync(log, b, 0, b.length, at)) > 0; at += n) seen(b.toString("utf8", 0, n));
+    }, 100);
+    proc.stderr?.on("data", seen);
+    exited.then((code) => {
+      clearInterval(poll);
+      reject(new Error(`Electron exited (${code}): ${err.trim().split("\n").pop()}`));
     });
-    exited.then((code) => reject(new Error(`Electron exited (${code}): ${err.trim().split("\n").pop()}`)));
   });
   const http = ws.replace(/^ws:\/\/([^/]+)\/.*$/, "http://$1");
   for (const t0 = Date.now(); ;) {
@@ -120,6 +158,10 @@ async function launchApp(env, profile) {
   }
   const browser = await chromium.connectOverCDP(ws, { timeout: 60000 });
   const page = browser.contexts()[0].pages().find((p) => p.url().startsWith("app://localhost/"));
+  // Playwright's downloads go to a host folder of its own, which the Windows
+  // app cannot open: give them back to the app, which saves them into
+  // PMB_DOWNLOAD_DIR
+  if (WINE) await (await browser.newBrowserCDPSession()).send("Browser.setDownloadBehavior", { behavior: "default" });
   const signal = (sig) => { try { process.kill(-proc.pid, sig); } catch { /* gone */ } };
   const groupAlive = () => { try { process.kill(-proc.pid, 0); return true; } catch { return false; } };
   const settle = async (ms) => {
@@ -130,6 +172,15 @@ async function launchApp(env, profile) {
   // leader can go first (an AppImage's runtime does), so the wait is for
   // the whole group: the profile is removed only once nothing writes to it
   const close = async () => {
+    if (WINE) {
+      await page.evaluate(() => window.close()).catch(() => {});
+      await Promise.race([exited, new Promise((r) => setTimeout(r, 20000))]);
+      // the app's other processes are not in its group: wait for the prefix
+      // to empty, or end what is left in it
+      const ws = path.join(path.dirname(WINE), "wineserver");
+      const wineserver = fs.existsSync(ws) ? ws : "wineserver";
+      if (spawnSync(wineserver, ["-w"], { timeout: 20000 }).status !== 0) spawnSync(wineserver, ["-k"]);
+    }
     await browser.close().catch(() => {});
     signal("SIGTERM");
     const t = setTimeout(() => signal("SIGKILL"), 10000);
@@ -143,6 +194,16 @@ async function launchApp(env, profile) {
   return { page, close, pid: proc.pid };
 }
 
+// the host folder behind the wine prefix's %TEMP%
+function wineTemp() {
+  const run = (args) => {
+    const r = spawnSync(WINE, args, { encoding: "utf8", env: { ...process.env, WINEDEBUG: "-all" } });
+    if (r.status !== 0) throw new Error(`${WINE} ${args.join(" ")}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  return run(["winepath.exe", "-u", run(["cmd.exe", "/c", "echo", "%TEMP%"])]);
+}
+
 const firstFrame = (page, ms) => page.waitForFunction(
   () => window.__uiCtx.B.s.firstFrameV != null && window.__ui.state === "running",
   null, { timeout: ms }).then(() => true, () => false);
@@ -152,17 +213,40 @@ const stopRun = async (page) => {
   return page.waitForFunction(() => window.__ui.state === "idle", null, { timeout: 30000 }).then(() => true, () => false);
 };
 
+// A download the page starts in trigger(), saved into the smoke's folder: by
+// Playwright, or under wine by the app itself (PMB_DOWNLOAD_DIR, see
+// launchApp). Its path, or null.
+async function download(page, trigger, ms = 30000) {
+  if (!WINE) {
+    const d = page.waitForEvent("download", { timeout: ms });
+    await trigger();
+    return d.then(async (d) => {
+      const to = path.join(downloads, d.suggestedFilename());
+      await d.saveAs(to);
+      return to;
+    }, () => null);
+  }
+  const old = new Set(fs.readdirSync(downloads));
+  await trigger();
+  for (const t0 = Date.now(); Date.now() - t0 < ms; await new Promise((r) => setTimeout(r, 500))) {
+    const f = fs.readdirSync(downloads).find((f) => !old.has(f) && !/\.(crdownload|tmp)$/i.test(f));
+    if (!f) continue;
+    const to = path.join(downloads, f);
+    // done once its size holds for a second
+    for (let size = -1; size !== fs.statSync(to).size;) {
+      size = fs.statSync(to).size;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    return to;
+  }
+  return null;
+}
+
 // The recording started at the first frame, stopped once the jingle is over:
 // its audio track's peak, by ffmpeg ([ok, detail])
 async function recordedSound(page) {
   await page.waitForFunction(() => window.__qemu._wasm_vclock() >= 7e9, null, { timeout: SECS * 1000 }).catch(() => {});
-  const download = page.waitForEvent("download", { timeout: 30000 });
-  await page.evaluate(() => window.__uiCtx.B.record());
-  const file = await download.then(async (d) => {
-    const to = path.join(downloads, d.suggestedFilename());
-    await d.saveAs(to);
-    return to;
-  }, () => null);
+  const file = await download(page, () => page.evaluate(() => window.__uiCtx.B.record()));
   if (!file) return [false, "no recording saved"];
   const r = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", file, "-map", "0:a", "-af", "volumedetect", "-f", "null", "-"],
     { encoding: "utf8" });
@@ -186,7 +270,7 @@ async function ownFlash(app) {
   const cdp = await page.context().newCDPSession(page);
   const { root } = await cdp.send("DOM.getDocument", { depth: 0 });
   const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: sel("fullflash-input") });
-  await cdp.send("DOM.setFileInputFiles", { nodeId, files: [FLASH] });
+  await cdp.send("DOM.setFileInputFiles", { nodeId, files: [hostPath(FLASH)] });
   await cdp.detach();
   await page.waitForFunction(() => window.__ui?.mode === "own" && window.__ui.ready, null, { timeout: 30000 });
   const t0 = Date.now();
@@ -196,7 +280,8 @@ async function ownFlash(app) {
   check("boots to a drawn LCD", drew, `${((Date.now() - t0) / 1000).toFixed(1)} s${ran ? ", " + ran : ""}`);
   if (!drew) throw new Error("no first frame: " + JSON.stringify(await page.evaluate(() => window.__ui)));
   if (APP && !QEMU && process.platform === "linux") {
-    check("the app runs its own qemu", ran && ran.endsWith(path.join("resources", "qemu", "qemu-system-arm")), ran ?? "no qemu found");
+    const own = WINE ? /\\resources\\qemu\\qemu-system-arm\.exe$/i : /\/resources\/qemu\/qemu-system-arm$/;
+    check("the app runs its own qemu", ran && own.test(ran), ran ?? "no qemu found");
   }
   // a recording from the first frame spans the S75's power-on jingle (guest
   // 4-6 s); qemu plays the sound, and its mix (REC_AUDIO) reaches the
@@ -264,13 +349,8 @@ async function ownFlash(app) {
   // flash comes back from the run directory in pieces and is saved through
   // the page's download
   const flashSize = fs.statSync(FLASH).size;
-  const download = page.waitForEvent("download", { timeout: 30000 });
-  await page.evaluate(() => window.__uiCtx.B.saveFlash());
-  const saved = await download.then(async (d) => {
-    const to = path.join(downloads, d.suggestedFilename());
-    await d.saveAs(to);
-    return fs.statSync(to).size === flashSize ? d.suggestedFilename() : null;
-  }, () => null);
+  const got = await download(page, () => page.evaluate(() => window.__uiCtx.B.saveFlash()));
+  const saved = got && fs.statSync(got).size === flashSize ? path.basename(got) : null;
   check("Export ▸ Flash saves the run's flash", saved, saved ?? `no download of ${flashSize} bytes`);
 
   await pressStop(page);
@@ -335,8 +415,12 @@ const downloads = subdir("dl"), profile = subdir("profile"), tmp = subdir("tmp")
 // the app's temp folder (its run directories, an AppImage's extraction) is
 // the smoke's, so what the app leaves there is seen and then removed
 const env = { ...process.env, PMB_AUDIO: "none", TMPDIR: tmp };
-if (QEMU) env.PMB_QEMU = QEMU;
-const leftRuns = () => fs.readdirSync(tmp).filter((f) => /^pmb887x-(run|probe)-/.test(f));
+if (QEMU) env.PMB_QEMU = hostPath(QEMU);
+if (WINE) env.PMB_DOWNLOAD_DIR = hostPath(downloads);
+const appTmp = WINE ? wineTemp() : tmp;
+const runDirs = () => fs.readdirSync(appTmp).filter((f) => /^pmb887x-(run|probe)-/.test(f));
+const before = new Set(WINE ? runDirs() : []);
+const leftRuns = () => runDirs().filter((f) => !before.has(f));
 const wasmFetches = [];
 const watch = (page) => {
   page.on("request", (r) => { if (/qemu-system-arm\.(wasm|js)/.test(r.url())) wasmFetches.push(r.url()); });
