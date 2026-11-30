@@ -49,7 +49,7 @@ const QUERY = [opt("query", ""), process.env.EXTRA_Q || ""].filter(Boolean).join
 const HOLD = Number(opt("hold", 60));
 // linux keycodes, as the page's own keypad sends them (KEY_TO_LINUX in site/app.js)
 const KEYCODE = {
-  up: 103, down: 108, left: 105, right: 106, center: 28,
+  up: 103, down: 108, left: 105, right: 106, center: 96,
   left_soft: 59, right_soft: 60, send: 61, end: 62, clear: 14,
   music: 63, play: 64, ptt: 65, camera: 66, browser: 67,
   vol_up: 78, vol_down: 74,

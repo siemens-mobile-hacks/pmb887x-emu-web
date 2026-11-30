@@ -64,7 +64,7 @@ const firedAt = await pageCall(p.evaluate(async () => {
     const m = window.__qemu;
     if (m && m._wasm_send_key) {
       const insns = m._wasm_insns ? Number(m._wasm_insns()) : -1;
-      m._wasm_send_key(28, 0);
+      m._wasm_send_key(96, 0);
       return insns;
     }
     await new Promise((r) => setTimeout(r, 0));
@@ -77,8 +77,8 @@ await new Promise((r) => setTimeout(r, 20000));
 const after = await pageCall(p.evaluate(() => {
   const m = window.__qemu;
   const i0 = Number(m._wasm_insns());
-  m._wasm_send_key(28, 1);
-  m._wasm_send_key(28, 0);
+  m._wasm_send_key(96, 1);
+  m._wasm_send_key(96, 0);
   return i0;
 }), "the press").catch((e) => { errs.push("post-press: " + String(e).slice(0, 200)); return -1; });
 await new Promise((r) => setTimeout(r, 5000));

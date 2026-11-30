@@ -39,7 +39,7 @@ import {
 
 // phone key -> linux keycode (qemu converts lnx->qcode internally)
 const KEY_TO_LINUX = {
-  up: 103, down: 108, left: 105, right: 106, center: 28, // KEY_UP.. KEY_ENTER
+  up: 103, down: 108, left: 105, right: 106, center: 96, // KEY_UP.., KEY_KPENTER
   left_soft: 59, right_soft: 60, // KEY_F1, KEY_F2
   send: 61, end: 62,             // KEY_F3, KEY_F4
   clear: 14,                     // KEY_BACKSPACE (LG "C" key)
