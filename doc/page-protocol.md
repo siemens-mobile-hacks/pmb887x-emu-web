@@ -35,17 +35,34 @@ qemu-system-arm … -display page,chardev=pg -chardev socket,id=pg,path=<sock>
   `-display page,chardev=pg,token-secret=<id>` with `-object
   secret,id=<id>,data=<token>` puts the token's bytes at the end of `HELLO`,
   and the bridge drops a connection whose `HELLO` does not end with this
-  run's token.
+  run's token. A connection that has sent nothing yet waits as long as the
+  run's qemu lives: `HELLO` comes only after machine init (below), which a
+  slow or busy PC can stretch past any fixed deadline.
+- **Android:** qemu serves the socket, in the run directory
+  (`-chardev socket,id=pg,path=<sock>,server=on,wait=on`: the machine waits
+  for the app), and the app connects to it
+  (`android/…/Session.kt`). A socket file in the app's private directory is
+  reachable by the app's own uid only.
 
-On Linux and macOS only the bridge's own child can be on the other end;
-qemu itself listens on nothing.
+On Linux and macOS only the bridge's own child can be on the other end, and
+on Android only the app's.
+
+**What the page may send.** The page builds most host messages itself
+(`site/engine-native.js`), and the host passes on, as they are, only whole
+messages of the types `KEY`, `FB_CREDIT`, `QUIT`, `ACCESSORY`, `MIC`,
+`MUTE`, `CHAN`, `CHAN_OPEN` and `REC` (`desktop/bridge.mjs` `pageMessage`,
+`Bridge.kt` `pageMessage`). `CARD` names a file qemu opens, so the host
+builds it from a run path it checked; `PAUSE` is the host's own.
 
 **qemu's half of the lifecycle.**
-- It sends `HELLO` as soon as the stream is open (at display init when it
-  is open already), before anything else and before it checks for a graphic
-  console. That lets the bridge probe a binary's caps with `-machine none`:
-  it reads `HELLO`, then ends the process. Without a graphic console qemu
-  sends no `FB` and nothing else of the display.
+- It sends `HELLO` from display init (`qemu_init_displays()`), which comes
+  after machine init: the board, the flash and the card have been read in by
+  then. A client socket is connected well before (the chardev is created
+  early), so the host sees the connection first and `HELLO` up to the whole
+  machine init later. `HELLO` comes before anything else and before qemu
+  checks for a graphic console. That lets the bridge probe a binary's caps
+  with `-machine none`: it reads `HELLO`, then ends the process. Without a
+  graphic console qemu sends no `FB` and nothing else of the display.
 - The caps are decided once, at `HELLO`; a command whose cap is clear is
   ignored.
 - Serial output written before `HELLO` (up to 1 MiB) is kept and sent as
@@ -81,9 +98,10 @@ u8  type
 
 **A host that stops reading.** When more than 8 MiB of qemu's output is
 unsent, `STATUS`, serial `CHAN 0` and `REC_AUDIO` are dropped until the
-backlog drains; the relay's bytes wait in its ring, and `FB` is paced by
-credits anyway. On a chardev without write watches (Windows' pipe chardev,
-which the bridge does not use) qemu's write would wait for the host instead.
+backlog drains; the relay's bytes wait in its ring and go out as soon as it
+has, and `FB` is paced by credits anyway. On a chardev without write
+watches (Windows' pipe chardev, which the bridge does not use) qemu's write
+would wait for the host instead.
 
 ## qemu → host
 
@@ -173,13 +191,13 @@ a command has been applied, so that nothing waits a full period for those.
 | 0x82 | `FB_CREDIT` | `u32 count` |
 | 0x83 | `QUIT` | none: `qemu_system_shutdown_request(SHUTDOWN_CAUSE_HOST_QMP_QUIT)` |
 | 0x84 | `ACCESSORY` | `u32 seq`, then the profile name (ASCII, < 64 bytes) for the accessory connector (wasm: `wasm_accessory_plug`) |
-| 0x85 | `CARD` | `u32 seq`, `u8 op` (1 eject, 2 insert, 3 unmount), `u8[3] 0`, then for insert the image path (UTF-8, < 512 bytes); wasm: `wasm_card_eject`/`_insert`/`_unmount` |
+| 0x85 | `CARD` | `u32 seq`, `u8 op` (1 eject, 2 insert, 3 unmount), `u8[3] 0`, then for insert the image path (UTF-8, < 512 bytes): the `file=` of the `-drive if=sd` qemu was booted with, as given there; qemu refuses any other path (it says so on stderr, and `card_done` does not count it); wasm: `wasm_card_eject`/`_insert`/`_unmount` |
 | 0x86 | `MIC` | S16LE mono samples at 8 kHz for the mic ADC (`page_mic_put`); an empty payload drops what is queued (wasm: `wasm_mic_put`) |
 | 0x87 | `MUTE` | `u8 on`: every mixing-engine output plays silence in place of the mix, at the same rate. A voice opened with `mixing-engine=off` is not covered, and `REC_AUDIO` still gets the mix. |
 | 0x88 | `CHAN` | `u8 channel`, then the bytes (relay input); bytes the relay's input ring has no room for are dropped |
 | 0x89 | `CHAN_OPEN` | `u8 channel`, `u8 open` (wasm: `wasm_gsmrelay_open`) |
 | 0x8A | `REC` | `u8 on`: a capture on the default audio backend, the one the board's sound plays through |
-| 0x8B | `PAUSE` | `u8 on`: QMP's `stop` (`vm_stop(RUN_STATE_PAUSED)`): guest time stops with the guest, so keys, sound and the cell hold too; off restarts a guest this message stopped and nothing else. The Android app's host sends it while the app is off screen. |
+| 0x8B | `PAUSE` | `u8 on`: QMP's `stop` (`vm_stop(RUN_STATE_PAUSED)`): guest time stops with the guest, so keys, sound and the cell hold too; off restarts a guest this message stopped and nothing else. Paused, qemu sends one `STATUS` with the stopped clock and then none until `PAUSE` off, and polls the console every 3 s. The Android app's host sends it while the app is off screen. |
 
 **Keys.**
 - `seq` increases by one per `KEY`.
