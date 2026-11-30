@@ -497,7 +497,7 @@ SHA-256 (`scripts/desktop-cross.sh`).
 |---|---|---|---|
 | qemu | built natively | cross-built, llvm-mingw | cross-built, zig cc, no Apple SDK |
 | packages | .deb, AppImage, x64 | NSIS installer and zip, x64 and arm64 | .app in a zip and a dmg, arm64 and x64, ad hoc signed |
-| checked | `tools/desktop-smoke.mjs --app` on all three forms | x64 under wine: qemu and the bridge pass; the app's window does not start (Electron fails under wine) | by inspection: Mach-O, imports, signatures, entitlements |
+| checked | `tools/desktop-smoke.mjs --app` on all three forms | x64 under wine 11.0: `tools/desktop-smoke.mjs --app --wine`, unpacked and installed | by inspection: Mach-O, imports, signatures, entitlements |
 | CI | none | none | none |
 
 **Linux: `scripts/build-desktop.sh [qemu|site|pack|all]`.**
@@ -570,8 +570,22 @@ runs in this container, so that is untried.
 - **Packaging.** `electron-builder --win nsis zip` runs rcedit under wine
   10.0 here. The installer is NSIS's one-click per-user one, with no
   blockmap (no updater reads it). Unsigned, it meets SmartScreen.
-- **Checked under wine 10.0, x64** (the arm64 build is only inspected: its
-  exe and qemu are `coff-arm64`):
+- **Checked under wine, x64** (the arm64 build is only inspected: its exe
+  and qemu are `coff-arm64`). The app needs wine 11.0 (below); the Node
+  checks ran under Ubuntu's wine 10.0:
+  - the packaged app, by `scripts/desktop-wine.sh smoke`: WineHQ's
+    wine-stable 11.0 on Xvfb, a new prefix,
+    `tools/desktop-smoke.mjs --app "win-unpacked/pmb887x emulator.exe"
+    --wine`: 14/14 in 42 s, the same checks as on Linux. Caps `0x77f`; the
+    fullflash boots to a drawn LCD in 0.6 s on the packaged
+    `qemu-system-arm.exe`; the guest clock and timed keys; a recording with
+    the jingle (-35.6 dB); Export ▸ Flash; Stop (exit 0) and Restart; no
+    wasm fetched; no run directory left in the prefix's `%TEMP%`;
+  - the same with `--preset cx70v56lg3`: 17/17. The preset is 32 MB from its
+    repo, booted under COEP, kept in the Cache API, and booted again from
+    the cache after a restart;
+  - the app started as a user starts it (no flags, the sandbox on): its
+    window shows the page;
   - `tools/page-proto-check.mjs`, run by Windows' Node (22.22.1,
     nodejs.org's win-x64 zip) against the staged qemu: 23/23 with `--mute` (HELLO 40 bytes with its token; the probe and
     a booted qemu both exit 0 when the link closes);
@@ -583,13 +597,104 @@ runs in this container, so that is untried.
   - the unit tests under Windows' Node: 16 pass, the 21 shared POSIX
     vectors skip;
   - the installer's payload is the same files as `win-unpacked/`.
-- **Does not work under wine: the app itself.** Electron 45's browser
-  process stops on a Chromium CHECK at startup (exit 3, no window), stock
-  Electron 45.5.0 as much as this app; `--in-process-gpu`, `--disable-gpu`,
-  `--single-process` and SwiftShader change nothing, and only `--version`
-  runs. The installer stops too (exit 2): its check for a running copy of
-  the app needs PowerShell, which wine lacks. So the app on Windows is
-  unproven until it runs on a real Windows.
+- **Why the app needs wine 11.0.** Chromium 156 delay-loads user32's
+  `IsWindowArranged`, and wine 10.0's user32 lacks it. Chromium's
+  delay-load failure hook (`HandleDelayLoadFailureCommon`,
+  `chrome/common/win/delay_load_failure_support.cc:34`) then ends the
+  browser process with an int3: exit 3, no window. No flag helps.
+  - Found by looking up the int3's address (RVA `0x6D0AAE2`) in Electron's
+    Breakpad symbols for 45.5.0, with `WINEDEBUG=+loaddll,+seh` showing
+    `"IsWindowArranged" not found`.
+  - Wine has had the function since 10.10; 11.0 is the first stable release
+    with it.
+  - `scripts/desktop-wine.sh setup` installs WineHQ's `wine-stable`
+    11.0.0.0 into `/opt/wine-stable`, beside the distribution's wine. The
+    repository's key is checked against fingerprint
+    `D43F 6401 4536 9C51 D786 DDEA 76F1 A20F F987 672F` first.
+  - The app runs unchanged; nothing in it checks for wine.
+- **What the smoke does differently under wine** (`--wine`; none of it is
+  in the app):
+  - It gives the app `Z:\` paths.
+  - The app's stdio goes to a file. A pipe or `/dev/null` handed to a
+    Windows process is a handle Node cannot open (`EBADF`), and the main
+    process dies on its first stderr write.
+  - It looks for run directories in the prefix's own `%TEMP%`: wine sets
+    `TEMP` from its registry, not from `TMPDIR`.
+  - It finds the qemu by its `argv[0]` within the prefix, since wine
+    parents every process to init.
+  - It quits the app by closing its window, then waits on `wineserver -w`.
+    There is no process group to signal.
+  - The app saves the downloads itself (`PMB_DOWNLOAD_DIR`, with
+    `Browser.setDownloadBehavior` set back to `default`). Playwright's
+    download folder is a host path.
+  - `--no-sandbox` is passed, as on Linux.
+  - The script sets `WINEDLLOVERRIDES=mscoree,mshtml=`, so a new prefix
+    raises no Mono or Gecko prompts. It also turns winedbg's crash dialog
+    off in the prefix, so a crash ends the process instead of waiting on a
+    "Program Error" dialog.
+- **Where wine still differs from Windows:**
+  - **Drawing.** Chromium composites on the GPU through ANGLE's D3D11, on
+    wined3d over Mesa's software GL on Xvfb (no DRI3). wined3d presents
+    itself as a GeForce GTX 470. GPU rasterization is unavailable, and
+    there is no DirectComposition (`DCompositionCreateDevice3`: not
+    implemented).
+  - **Sound.** There is no sound card in this container. The smoke runs
+    qemu with `-audio none`, as on Linux, and the recording is qemu's own
+    mix (`REC_AUDIO`), so qemu's dsound output and the mic are untried.
+  - **A wine bug in downloads.** Chromium moves each finished download into
+    place with `IFileOperation`. When that move fails, wine's
+    `copy_engine_move` releases a NULL `IShellItem`
+    (`dlls/shell32/shlfileop.c:1967`, in 11.0 and master), and the browser
+    process crashes. Windows would just fail the download. It happened
+    with Playwright's host folder as the target. A writable folder works.
+  - **The save dialog.** It is untried under wine, because the smoke always
+    sets `PMB_DOWNLOAD_DIR`.
+  - **First-run crash.** Once, the first launch in a prefix made moments
+    before stopped at `ui/gfx/win/hwnd_util.cc:65` (`CheckWindowCreated`,
+    error 1400, `ERROR_INVALID_WINDOW_HANDLE`). The script now waits for
+    `wineserver -w` after `wineboot -i`, and the crash has not come back.
+- **The installer under wine** (`scripts/desktop-wine.sh installer`, on a
+  new prefix, 71 s):
+  - `pmb887x-desktop-0.1.0-win-x64.exe /S` installs into
+    `%LOCALAPPDATA%\Programs\pmb887x-desktop`. Its `app.asar` is
+    `win-unpacked/`'s.
+  - The smoke passes 14/14 on the installed app.
+  - Run again over the running app, the installer closes it and installs.
+    The app exits 0, so it was closed by its window, not terminated.
+  - The uninstaller, run with `/S`, removes the app.
+- **Why the installer needs its own running-app check.** The check is
+  `desktop/installer.nsh`, wired in through `nsis.include`.
+  - electron-builder's own check asks PowerShell (`Get-CimInstance
+    Win32_Process`) for the processes under the install folder. Wine's
+    `powershell.exe` is a stub that exits 0 to everything, so that check
+    always sees the app running. The installer then gives up with exit 2.
+  - electron-builder's fallback without PowerShell (`tasklist | findstr`)
+    fails under wine too: wine's `findstr` ignores `/B` and exits 0 with no
+    match.
+- **How the replacement works.** `customCheckAppRunning` asks Windows
+  directly, through NSIS's System plugin.
+  - It finds the app's processes by a Toolhelp32 snapshot and
+    `QueryFullProcessImageNameW`, matching any image under `$INSTDIR\`. It
+    leaves out itself and the uninstaller's image.
+  - It first posts `WM_CLOSE` to their visible windows, as `taskkill`
+    without `/F` does. The app then quits the usual way, and its
+    `will-quit` removes the runs' copies of the user's flash.
+  - Whatever is left after 10 s is ended with `TerminateProcess`, as
+    `Stop-Process` does.
+  - The prompts and their silent answers are electron-builder's.
+- **Why this rather than a PowerShell installed for the test.** It is the
+  same installer users run, not a wine-only path. On Windows it also:
+  - saves a PowerShell start per check;
+  - does not depend on PowerShell being allowed;
+  - catches any process under the install folder, such as a qemu left
+    running. electron-builder's fallback matches the app's exe name only.
+- **How far it is checked.** A test installer ran the macros under wine
+  against three processes:
+  - a windowed process: closed by `WM_CLOSE` in 0.1 s;
+  - a windowless one: terminated after the 10 s;
+  - the uninstaller's image: left alone.
+
+  It is not yet run on a real Windows.
 
 **macOS (`--target mac-arm64`, `mac-x64`), without Apple's SDK.**
 - **The route.** zig 0.17.1's `zig cc` carries macOS's libc headers and a
@@ -688,8 +793,8 @@ Each step ends on a gate; nothing moves on while a gate is red.
    `REC_AUDIO`, is built and checked by the smoke.
 5. **Packaging:** Linux, then Windows, then macOS, and CI that builds each.
    All built from Linux alone (section 10). Linux: .deb and AppImage, x64,
-   checked by the smoke. Windows: installer and zip, x64 and arm64; qemu and
-   the bridge pass under wine, the app's window does not start there.
+   checked by the smoke. Windows: installer and zip, x64 and arm64; the x64
+   app passes the smoke under wine 11.0.
    macOS: .app in a zip and a dmg, arm64 and x64, ad hoc signed, checked by
    inspection. Left: runs on real Windows and Macs, Developer ID signing
    and notarization, Windows code signing, CI.
