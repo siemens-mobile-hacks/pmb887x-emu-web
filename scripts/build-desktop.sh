@@ -40,7 +40,10 @@
 #              rcodesign, and pmb887x-desktop-<version>-mac-<arch>.{zip,dmg}
 #              (the dmg made with libdmg-hfsplus)
 #       desktop/package.json names build/desktop-*, so pack refuses a
-#       WEB_BUILD elsewhere.
+#       WEB_BUILD elsewhere.  It refuses a staged qemu built from another
+#       source than the submodule's gitlink (or QEMU_SRC as it is), checks
+#       each package's Electron fuses, and makes the .deb depend on the
+#       glibc its qemu needs.
 #
 # Check the result: xvfb-run -a node tools/desktop-smoke.mjs --app
 #   build/desktop-dist/linux-unpacked/pmb887x-desktop   (or the AppImage)
@@ -137,7 +140,7 @@ build_qemu() {
   exec 8>"$QBUILD.lock"
   flock 8
 
-  local args=() want=(CONFIG_PAGE_DISPLAY CONFIG_SLIRP) target=qemu-system-arm env=() triple deps=""
+  local args=() want=(CONFIG_PAGE_DISPLAY CONFIG_SLIRP) target=qemu-system-arm env=() triple deps="" tc=""
   case "$OS" in
     linux)
       args=(--enable-lto --enable-pa)
@@ -148,8 +151,8 @@ build_qemu() {
       cross_msys2 "$ARCH"
       triple=x86_64-w64-mingw32
       [ "$ARCH" = arm64 ] && triple=aarch64-w64-mingw32
-      env=(PATH="$MINGW_TC/bin:$PATH" PKG_CONFIG=pkg-config PKG_CONFIG_LIBDIR="$MSYS2_PREFIX/lib/pkgconfig"
-        PKG_CONFIG_SYSROOT_DIR="$MSYS2_SYSROOT")
+      tc="$MINGW_TC/bin"
+      env=(PKG_CONFIG=pkg-config PKG_CONFIG_LIBDIR="$MSYS2_PREFIX/lib/pkgconfig" PKG_CONFIG_SYSROOT_DIR="$MSYS2_SYSROOT")
       args=(--cross-prefix="$triple-" --enable-lto --enable-dsound)
       want+=(CONFIG_AUDIO_DSOUND)
       target=qemu-system-arm.exe
@@ -157,7 +160,7 @@ build_qemu() {
       ;;
     mac)
       cross_macos "$ARCH"
-      env=(PATH="$MAC/bin:$PATH")
+      tc="$MAC/bin"
       # zig cc defines NDEBUG when optimizing, and qemu wants its assertions
       args=(--cross-prefix="$MAC_TRIPLE-" --cc="$MAC_TRIPLE-cc" --cxx="$MAC_TRIPLE-c++"
         --objcc="$MAC_TRIPLE-cc" --extra-cflags=-UNDEBUG --extra-objcflags=-UNDEBUG)
@@ -172,15 +175,17 @@ build_qemu() {
     --disable-user --disable-qom-cast-debug --enable-trace-backends=nop
     --enable-tcg --enable-pixman --enable-slirp "${args[@]}")
   # A build directory is configured once, for one source tree, these options
-  # and these cross libraries (meson cannot move one to another tree): one
-  # configured otherwise is made afresh
+  # and these cross libraries and toolchain (meson cannot move one to another
+  # tree): one configured otherwise is made afresh.  The rest of PATH (another
+  # shell's, a venv's) does not count
   local stamp
-  stamp="$(printf '%s\n' "$(realpath -- "$SRC")" "${args[@]}" "${env[@]}" "$deps")"
+  stamp="$(printf '%s\n' "$(realpath -- "$SRC")" "${args[@]}" "${env[@]}" "$tc" "$deps")"
   [ "$(cat "$QBUILD/.configured" 2>/dev/null)" = "$stamp" ] || rm -rf "$QBUILD"
   mkdir -p "$QBUILD"
   (
     cd "$QBUILD"
     [ ${#env[@]} -eq 0 ] || export "${env[@]}"
+    [ -z "$tc" ] || export PATH="$tc:$PATH"
     if [ ! -f .configured ]; then
       "$SRC/configure" "${args[@]}"
       echo "$stamp" > .configured
@@ -193,10 +198,16 @@ build_qemu() {
     ninja -j"$(nproc)" "$target" || ninja -j"$(nproc)" "$target"
   )
 
+  # staged beside the last good stage, which it replaces once its checks pass
+  local final="$QSTAGE"
+  QSTAGE="$final.new"
   rm -rf "$QSTAGE"
   mkdir -p "$QSTAGE"
   "stage_$OS"
   bash "$WEB_DIR/scripts/qemu-source-id.sh" "$SRC" > "$QSTAGE/qemu-source.txt"
+  rm -rf "$final"
+  mv "$QSTAGE" "$final"
+  QSTAGE="$final"
 }
 
 stage_linux() {
@@ -315,12 +326,36 @@ mac_package() {
   rm -rf "$work"
 }
 
+# the Electron of a packed app has the fuses desktop/package.json sets
+fuses_check() {
+  node -e '
+    const { getCurrentFuseWire, FuseV1Options } = require("@electron/fuses");
+    const { FuseState } = require("@electron/fuses/dist/constants");
+    const want = require("./package.json").build.electronFuses;
+    getCurrentFuseWire(process.argv[1]).then((wire) => {
+      const bad = Object.entries(want).filter(([k, on]) =>
+        wire[FuseV1Options[k[0].toUpperCase() + k.slice(1)]] !== (on ? FuseState.ENABLE : FuseState.DISABLE));
+      if (bad.length) throw new Error("fuses not as package.json sets them: " + bad.map(([k]) => k).join(", "));
+    }).catch((e) => { console.error(process.argv[1] + ": " + e.message); process.exit(1); });
+  ' "$1" || die "$1: its Electron fuses are not set"
+}
+
 pack() {
   # desktop/package.json names ../build/desktop-{site,qemu*,dist}
   [ "$(realpath -m -- "$BUILD")" = "$(realpath -- "$WEB_DIR/build")" ] \
     || die "pack takes build/desktop-* (desktop/package.json): run it without WEB_BUILD"
   [ -x "$QSTAGE/$EXE" ] || die "no staged qemu: run $0 --target $TARGET qemu first"
   [ -f "$SSTAGE/index.html" ] || die "no staged site: run $0 site first"
+  # the qemu this tree pins (the submodule's gitlink), or QEMU_SRC as it is now
+  local want have
+  if [ "$(realpath -- "$SRC")" = "$(realpath -- "$WEB_DIR/qemu")" ]; then
+    want="$(git -C "$WEB_DIR" rev-parse HEAD:qemu)"
+  else
+    want="$(bash "$WEB_DIR/scripts/qemu-source-id.sh" "$SRC")"
+  fi
+  have="$(cat "$QSTAGE/qemu-source.txt" 2>/dev/null || true)"
+  [ "$have" = "$want" ] ||
+    die "the staged qemu is built from ${have:-an unknown source}, not $want: run $0 --target $TARGET qemu first"
   cd "$WEB_DIR/desktop"
   # node_modules as package-lock.json has it, after any change to it (an
   # Electron bump): electron-builder packs node_modules/electron's
@@ -337,7 +372,16 @@ pack() {
   case "$OS" in
     linux)
       rm -rf "$out/linux-unpacked" "$out"/*.deb "$out"/*.AppImage
-      "$eb" --linux deb AppImage "--$ARCH" --publish never
+      # the .deb installs only where qemu's (and Electron's) glibc is
+      local floor deps=()
+      floor="$(objdump -T "$QSTAGE/qemu-system-arm" "$QSTAGE"/lib/*.so* node_modules/electron/dist/electron |
+        grep -o 'GLIBC_[0-9.]*' | sed 's/^GLIBC_//' | sort -uV | tail -1)"
+      [ -n "$floor" ] || die "no glibc version found in the staged qemu"
+      mapfile -t deps < <(node -p 'require("./package.json").build.deb.depends.join("\n")')
+      deps+=("libc6 (>= $floor)")
+      "$eb" --linux deb AppImage "--$ARCH" --publish never "${deps[@]/#/-c.deb.depends=}"
+      dpkg-deb -f "$out"/*.deb Depends | grep -qF "libc6 (>= $floor)" || die "the .deb does not depend on glibc $floor"
+      fuses_check "$out/linux-unpacked/pmb887x-desktop"
       note "packages: $(cd "$out" && ls -1 ./*.deb ./*.AppImage | xargs du -h | tr '\n' ' ')"
       ;;
     win)
@@ -345,6 +389,7 @@ pack() {
       [ "$ARCH" = arm64 ] && dir=win-arm64-unpacked
       rm -rf "${out:?}/$dir" "$out"/*-win-"$ARCH".*
       "$eb" --win nsis zip "--$ARCH" --publish never
+      fuses_check "$out/$dir/$PRODUCT.exe"
       note "packages: $(cd "$out" && ls -1 ./*-win-"$ARCH".exe ./*-win-"$ARCH".zip | xargs du -h | tr '\n' ' ')"
       ;;
     mac)
@@ -354,6 +399,7 @@ pack() {
       "$eb" --mac dir "--$ARCH" --publish never
       app="$out/$dir/$PRODUCT.app"
       [ -d "$app" ] || die "electron-builder made no $app"
+      fuses_check "$app"
       mac_package "$app" "$out/pmb887x-desktop-$version-mac-$ARCH"
       note "packages: $(cd "$out" && ls -1 ./*-mac-"$ARCH".zip ./*-mac-"$ARCH".dmg | xargs du -h | tr '\n' ' ')"
       ;;
