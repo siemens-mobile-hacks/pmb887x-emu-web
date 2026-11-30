@@ -118,8 +118,21 @@ plain values from `B.s`.
 - **Linking:** `-Wl,-z,max-page-size=16384`, so the binary loads on devices
   with 16 KB pages. Google Play would require it, and Android 15+ devices can
   run with 16 KB pages.
-- **Result:** 30.6 MB stripped per ABI, 6.1 MB gzipped; its only `NEEDED`
-  are `libc.so` and `libm.so`, its interpreter `/system/bin/linker64`.
+- **PGO and ThinLTO** (`PGO=1`, the default). An instrumented x86_64 build
+  boots the page's six presets (CX70, EL71, SL65, S75, KE800, KE970), 40 s
+  each, on Android 9's bionic on the build host (`scripts/android-bionic.sh
+  --wrap`, `tools/android-pgo-train.mjs`). It runs qemu as the app does:
+  `-display page`, the page's `-accel`, `-audio none` with `REC` on, a
+  credit per frame. Both ABIs are built with the merged profile: arm64's hot
+  files take it as x86_64's do (`cputlb.c` 27 of x86_64's 31 profiled
+  functions, `memory.c` 45 of 46, `cpu-exec.c` and `qemu-timer.c` all), the
+  TCG backend being what differs. The profile is kept until qemu's tree,
+  the script or the tool changes; a training costs about 6 minutes of the
+  build and needs node, debugfs, patchelf and the presets (470 MB, pinned
+  by SHA-256). `PGO=0` builds without it. Speed: section 7.
+- **Result:** 29.5 MB stripped per ABI (30.6 MB without PGO), 5.9 MB
+  gzipped (arm64); its `NEEDED` are `libc.so`, `libm.so` and `libdl.so`, its
+  interpreter `/system/bin/linker64`.
 
 **Only 64-bit.** qemu removed 32-bit hosts in 11.0
 (`qemu/docs/about/removed-features.rst:575`), and the fork is at 11.0.92. So
@@ -524,6 +537,28 @@ Results:
 
 The wrapper is on by default.
 
+**PGO** (section 3), measured with a base and a PGO APK installed in
+alternate runs, both with the fast cores, 2026-11-30. The profile came from
+the same six phones' boots on other dumps of their firmware; the build now
+trains on the presets themselves. The phone state, read before and after
+every run: battery 26–28 % and charging, battery saver off, thermal status
+0, cpu6 at 2208 MHz; the vCPU thread on 6–7 in every run.
+- **Stopwatch:** x0.914 and x0.915, with PGO x0.970 and x0.970: +6.1 %.
+- **The KE970 boot** (LG): x0.654 and x0.673, with PGO x0.760 and x0.757:
+  +14 %.
+- **The EL71 boot** keeps real time either way: qemu took 0.85–0.86 of a
+  core, with PGO 0.80–0.81 (−6 %).
+
+On the build host, the x86_64 build on bionic, under a load of 11–25 from
+other builds, the vCPU thread's CPU per guest second fell to 0.80x (paired
+median of five rounds) on a C81 boot, which the profile never saw, and to
+0.83x on the KE800's. ThinLTO without the profile changed nothing there.
+
+The build as the script now makes it (qemu `9be6615d90`, trained on the
+presets) passes `page-proto-check` on Android 9's bionic, 21 of 21 on both
+ABIs, and on the Motorola every check of `tools/android-smoke.mjs`
+(2026-11-30).
+
 **The app against Chrome**, measured 2026-11-29 23:43 to 2026-11-30 00:23.
 - **The two sides.**
   - The app: the debug build, fast cores on, with scenebench attached
@@ -559,7 +594,7 @@ id and the same key forever, or users must uninstall first.
 | Build | `scripts/build-android.sh [qemu\|site\|apk\|release\|test]`: the qemu cross-build, the page staged, then Gradle 9.9.3 (fetched by URL and SHA-256, no wrapper jar in the repo) with the Android Gradle plugin 9.5.3 and its built-in Kotlin, androidx.webkit 1.18.0. JDK 17 or newer. The SDK platform 37 and build-tools 37.0.0 come from `scripts/android-sdk.sh`, by URL and SHA-256. APKs land in `$WEB_BUILD/android-apk/`. |
 | Versions | minSdk 28 (Android 9): bionic has `iconv` from 28 on, which glib needs; below it libiconv would join the build. Older phones can use the web page in Chrome. targetSdk 37. `PMB_VERSION`/`PMB_VERSION_CODE` set the version. |
 | Contents | `assets/site/`: the page as `scripts/build-desktop.sh` stages it for desktop (site/ without its build outputs, so without the wasm engine), with `dist/boards.tar` and the key calculator. `assets/host/pmb-native.js`. `lib/<abi>/libqemu-system-arm.so`. |
-| Size | qemu is 30.6 MB stripped per ABI and 6.1 MB gzipped. The release APKs are 6.8 MB (arm64-v8a) and 7.1 MB (x86_64): R8 and resource shrinking take the dex from 3.6 MB to 128 KB (webkit's boundary interfaces are kept by the rules its AAR carries). The debug APKs, unshrunk, are 11 MB. Installed, about 35 MB, because the binary is extracted (measured 2026-11-29). |
+| Size | qemu is 29.5 MB stripped per ABI and 5.9 MB gzipped (arm64) with PGO and ThinLTO, 30.6 and 6.1 MB without. The release APKs are 6.8 MB (arm64-v8a) and 7.1 MB (x86_64): R8 and resource shrinking take the dex from 3.6 MB to 128 KB (webkit's boundary interfaces are kept by the rules its AAR carries). The debug APKs, unshrunk, are 11 MB. Installed, about 35 MB, because the binary is extracted (measured 2026-11-29). |
 | Signing | A release build is signed when `PMB_KEYSTORE`, `PMB_KEYSTORE_PASSWORD`, `PMB_KEY_ALIAS` and `PMB_KEY_PASSWORD` name a key the owner holds outside the repo (later a CI secret), and left unsigned otherwise. Debug builds use the debug key. |
 | The SDK licence | Using the SDK is subject to the Android SDK licence; the owner accepted it for this checkout (`$WEB_BUILD/android-sdk/licenses/android-sdk-license`, 2026-11-29), and the scripts accept nothing themselves. The platform zip, unlike build-tools', carries no `package.xml`: without one the Android Gradle plugin takes the platform for missing and sets out to install it, so `scripts/android-sdk.sh` writes the one an install records. |
 

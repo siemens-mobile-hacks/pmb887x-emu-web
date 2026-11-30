@@ -20,6 +20,15 @@
 #   coroutines (bionic has no ucontext) trip over: qemu links the checks-free
 #   setjmp in scripts/android/setjmp-aarch64, as Termux's qemu does.
 # - The bionic fixes in qemu's own sources are commits on the fork's branch.
+#
+# PGO=1 (the default) builds both ABIs with a profile and ThinLTO: an
+# instrumented x86_64 build boots the page's presets on Android's bionic on
+# this host (scripts/android-bionic.sh --wrap, tools/android-pgo-train.mjs),
+# and the profile it writes serves arm64 as well, whose hot files match it
+# but for the TCG backend. On the Motorola One 5G Ace it ran stopwatch 6 % and
+# the KE970's boot 14 % faster (doc/android.md section 7). The profile is
+# kept until qemu's tree, this script or the training changes; it needs node,
+# debugfs, patchelf and the presets' 470 MB. PGO=0 builds without it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -70,16 +79,30 @@ unpack_src "$DL/pixman-$PIXMAN_VER.tar.xz" "pixman-$PIXMAN_VER"
 unpack_src "$DL/libslirp-v$SLIRP_VER.tar.gz" "libslirp-v$SLIRP_VER" "$ROOT/scripts/android/libslirp-resolv-conf.patch"
 
 LDFLAGS_ANDROID="-Wl,-z,max-page-size=16384"   # devices with 16 KB pages
+PGO=${PGO:-1}
+PGO_DIR="$DEPS/pgo"
+# the page's presets (site/fullflashes.js): board, then each file and its SHA-256
+PRESETS_URL=https://git.siepatch.dev/api/v1/repos/siepatch/fullflashes/raw
+PGO_TRAIN=(
+  "siemens-cx70 CX70v56lg3.bin c09757db1e7ee6c47bfc09bd8e1aa7a8264d71da0969921e7fa92271b57612ff"
+  "siemens-el71 EL71v41lg91.bin edd28e68f70071bbed4d25ee396a8d83cb54ee8f5cc2561a394695a68748abe0"
+  "siemens-sl65 SL65v49lg1_TIM.bin f12958e9500d0e2eb6c7d20750d956037f8022c72b8930e7191f5ae2bdf8a6ee"
+  "siemens-s75 S75v40lg1.bin ac28e7b1744c4413702f8be815f9d3fb0de51abb1ceb10b04b3f77530cd177d9"
+  "lg-ke800 KE800v11b.bin 8393d82336bb380efcba2037844633682af0d3fc88af44c5ced05421dbd16137 KE800v11b.bin.cfi-efa c1c79e8f006ad6ceb119ef28e703ca643e5d9ba76fa3c1fc067fcea0935aeb6f"
+  "lg-ke970 KE970v10d.bin 87ea47f6b1cf9dde68d34ad3567840fa53f4a06bf747ad5b77eb907b4e652e55 KE970v10d.bin.cfi-efa 55ba7207e818b6c30b2b3cdcc2d726a3baee76554fe98e56a88e5e85007df43f"
+)
 
-build_abi() {
+# deps_abi <abi>: glib, pixman and libslirp for it; sets cc, cxx, dir and
+# extra_ld for qemu_abi
+deps_abi() {
   local abi=$1 triple cpu
   case "$abi" in
     arm64-v8a) triple=aarch64-linux-android; cpu=aarch64 ;;
     x86_64) triple=x86_64-linux-android; cpu=x86_64 ;;
     *) echo "$(basename "$0"): no ABI $abi (arm64-v8a, x86_64)" >&2; exit 2 ;;
   esac
-  local dir="$DEPS/$abi" prefix="$DEPS/$abi/prefix"
-  local cc="$NDK_TC/bin/$triple$API-clang" cxx="$NDK_TC/bin/$triple$API-clang++"
+  dir="$DEPS/$abi" cc="$NDK_TC/bin/$triple$API-clang" cxx="$NDK_TC/bin/$triple$API-clang++"
+  local prefix="$DEPS/$abi/prefix"
   mkdir -p "$dir" "$prefix"
   # The prefix holds static libraries only, and their private dependencies
   # must be on qemu's link line: pkg-config answers --static always. (qemu's
@@ -137,7 +160,7 @@ EOF
     -Dtests=disabled -Ddemos=disabled -Dgtk=disabled -Dlibpng=disabled -Dopenmp=disabled
   meson_dep slirp "$DEPS/src/libslirp-v$SLIRP_VER"
 
-  local extra_ld="$LDFLAGS_ANDROID"
+  extra_ld="$LDFLAGS_ANDROID"
   if [ "$abi" = arm64-v8a ]; then
     local sj="$dir/setjmp"
     mkdir -p "$sj/private"
@@ -148,11 +171,17 @@ EOF
     "$NDK_TC/bin/llvm-ar" rcs "$sj/libandroid-setjmp.a" "$sj/setjmp.o"
     extra_ld+=" -L$sj -l:libandroid-setjmp.a"
   fi
+}
 
-  local qb="$dir/qemu-build" conf
+# qemu_abi <build dir> <cflags> <ldflags> <stamp> [configure options...]:
+# qemu-system-arm for the ABI deps_abi set up
+qemu_abi() {
+  local qb=$1 cflags=$2 ldflags=$3 conf
+  shift 3
   mkdir -p "$qb"
   # one configure per tree, ABI and option set, as build-native.sh keeps its dir
-  conf="$(realpath "$SRC") $(sha256sum "$0" | cut -c1-16)"
+  conf="$(realpath "$SRC") $(sha256sum "$0" | cut -c1-16) $*"
+  shift
   if [ ! -f "$qb/build.ninja" ] || [ "$(cat "$qb/.src" 2>/dev/null)" != "$conf" ]; then
     rm -rf "$qb"
     mkdir -p "$qb"
@@ -162,15 +191,53 @@ EOF
       --disable-werror --disable-docs --disable-install-blobs --disable-qom-cast-debug \
       --disable-tools --enable-trace-backends=nop --audio-drv-list= \
       --enable-tcg --enable-pixman --enable-slirp \
-      --extra-ldflags="$extra_ld")
+      --extra-cflags="$cflags" --extra-ldflags="$extra_ld $ldflags" "$@")
     echo "$conf" > "$qb/.src"
   fi
   ninja -C "$qb" qemu-system-arm
+}
+
+# the profile in $PGO_DIR/qemu.profdata, trained again when its key changes
+pgo_profile() {
+  local key
+  key="$(git -C "$SRC" rev-parse HEAD 2>/dev/null || echo "$SRC") $(git -C "$SRC" diff HEAD 2>/dev/null | sha256sum | cut -c1-12)"
+  key+=" $(cat "$0" "$ROOT/tools/android-pgo-train.mjs" | sha256sum | cut -c1-16)"
+  [ "$(cat "$PGO_DIR/qemu.profdata.key" 2>/dev/null)" = "$key" ] && return 0
+  local train=() t
+  for t in "${PGO_TRAIN[@]}"; do
+    set -- $t
+    train+=("$1=$PGO_DIR/flashes/$2")
+    shift
+    while [ $# -gt 0 ]; do
+      android_fetch "$PRESETS_URL/$1" "$PGO_DIR/flashes/$1" "$2"
+      shift 2
+    done
+  done
+  deps_abi x86_64
+  rm -rf "$PGO_DIR/raw"
+  mkdir -p "$PGO_DIR/raw"
+  qemu_abi "$dir/qemu-build-pgo-gen" "-fprofile-generate=$PGO_DIR/raw" "-fprofile-generate" gen
+  "$ROOT/scripts/android-bionic.sh" --wrap "$dir/qemu-build-pgo-gen/qemu-system-arm" "$PGO_DIR/qemu-gen"
+  node "$ROOT/tools/android-pgo-train.mjs" --qemu "$PGO_DIR/qemu-gen" "${train[@]}"
+  "$NDK_TC/bin/llvm-profdata" merge -o "$PGO_DIR/qemu.profdata" "$PGO_DIR"/raw/*.profraw
+  echo "$key" > "$PGO_DIR/qemu.profdata.key"
+}
+
+build_abi() {
+  local abi=$1
+  deps_abi "$abi"
+  if [ "$PGO" = 1 ]; then
+    qemu_abi "$dir/qemu-build" "-fprofile-use=$PGO_DIR/qemu.profdata -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date -Wno-backend-plugin" "" \
+      "pgo $(cat "$PGO_DIR/qemu.profdata.key")" -Db_lto=true -Db_lto_mode=thin
+  else
+    qemu_abi "$dir/qemu-build" "" "" plain
+  fi
   mkdir -p "$OUT/$abi"
-  "$NDK_TC/bin/llvm-strip" -o "$OUT/$abi/libqemu-system-arm.so" "$qb/qemu-system-arm"
+  "$NDK_TC/bin/llvm-strip" -o "$OUT/$abi/libqemu-system-arm.so" "$dir/qemu-build/qemu-system-arm"
   echo "$abi: $OUT/$abi/libqemu-system-arm.so ($(stat -c %s "$OUT/$abi/libqemu-system-arm.so") bytes)"
 }
 
+[ "$PGO" = 1 ] && pgo_profile
 for abi in "${ABIS[@]}"; do
   build_abi "$abi"
 done

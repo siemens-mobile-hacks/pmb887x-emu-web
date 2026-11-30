@@ -11,6 +11,10 @@
 #   node tools/page-proto-check.mjs --qemu build/android-bionic/x86_64/qemu
 #   node tools/page-proto-check.mjs --qemu build/android-bionic/arm64-v8a/qemu --secs 600
 #
+#   scripts/android-bionic.sh --wrap BIN OUT
+#     -> OUT, a wrapper running another x86_64 build BIN the same way (the PGO
+#        training of scripts/build-android-qemu.sh)
+#
 # Not a phone: no SELinux app domain, no W^X rules for app files, and the
 # kernel is this host's. It catches what bionic changes (libc, the linker,
 # setjmp, the coroutines) before a device is at hand (doc/android.md § 7).
@@ -36,11 +40,10 @@ QEMU_OUT="$BUILD/android-qemu"
 die() { echo "$(basename "$0"): $*" >&2; exit 1; }
 command -v debugfs >/dev/null || die "no debugfs (e2fsprogs)"
 
-setup() {
+# the image's linker and libraries under $DIR/<abi>/root
+root() {
   local abi=$1 zip=${IMG_ZIP[$1]} d="$DIR/$1" off
   [ -n "$zip" ] || die "no ABI $abi (x86_64, arm64-v8a)"
-  local bin="$QEMU_OUT/$abi/libqemu-system-arm.so"
-  [ -f "$bin" ] || die "no $bin: scripts/build-android-qemu.sh $abi"
   android_fetch "$IMG_REPO/$zip" "$DIR/downloads/$zip" "${IMG_SHA[$abi]}"
   if [ "$(cat "$d/root/.from" 2>/dev/null)" != "$zip" ]; then
     rm -rf "$d"
@@ -63,11 +66,26 @@ print(0x100000 if f.read(2) == b"\x53\xef" else 0)' "$d/system.img")
     [ -f "$d/root/system/lib64/libc.so" ] || die "$zip: no libc.so in its /system/lib64"
     echo "$zip" > "$d/root/.from"
   fi
+}
+
+# wrap_x86_64 <bin> <wrapper>: a copy of bin beside the wrapper, its
+# interpreter the image's linker
+wrap_x86_64() {
+  local d="$DIR/x86_64" out=$2
+  command -v patchelf >/dev/null || die "no patchelf"
+  cp "$1" "$out.bin"
+  patchelf --set-interpreter "$d/root/system/bin/linker64" "$out.bin"
+  printf '#!/bin/sh\nLD_LIBRARY_PATH=%s/root/system/lib64 exec %s "$@"\n' "$d" "$(realpath "$out.bin")" > "$out"
+  chmod +x "$out"
+}
+
+setup() {
+  local abi=$1 d="$DIR/$1"
+  local bin="$QEMU_OUT/$abi/libqemu-system-arm.so"
+  [ -f "$bin" ] || die "no $bin: scripts/build-android-qemu.sh $abi"
+  root "$abi"
   if [ "$abi" = x86_64 ]; then
-    command -v patchelf >/dev/null || die "no patchelf"
-    cp "$bin" "$d/qemu-system-arm"
-    patchelf --set-interpreter "$d/root/system/bin/linker64" "$d/qemu-system-arm"
-    printf '#!/bin/sh\nLD_LIBRARY_PATH=%s/root/system/lib64 exec %s/qemu-system-arm "$@"\n' "$d" "$d" > "$d/qemu"
+    wrap_x86_64 "$bin" "$d/qemu"
   else
     command -v qemu-aarch64 >/dev/null || die "no qemu-aarch64 (qemu-user)"
     printf '#!/bin/sh\nexec qemu-aarch64 -L %s/root %s "$@"\n' "$d" "$bin" > "$d/qemu"
@@ -75,6 +93,13 @@ print(0x100000 if f.read(2) == b"\x53\xef" else 0)' "$d/system.img")
   chmod +x "$d/qemu"
   echo "$abi: $d/qemu ($("$d/qemu" -version | head -1))"
 }
+
+if [ "${1:-}" = --wrap ]; then
+  [ $# -eq 3 ] || die "usage: --wrap BIN OUT"
+  root x86_64
+  wrap_x86_64 "$2" "$3"
+  exit 0
+fi
 
 ABIS=("$@")
 [ ${#ABIS[@]} -gt 0 ] || ABIS=(x86_64 arm64-v8a)
