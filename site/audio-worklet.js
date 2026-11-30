@@ -120,6 +120,12 @@ class QemuAudio extends AudioWorkletProcessor {
         this.mask = cap - 1;
         this.pcm = new Int16Array(d.buffer, d.ptr + HDR_BYTES, cap * 2);
         this.gen = -1;
+      } else if (d?.type === "feed") {
+        this.feedStart(d);
+      } else if (d?.type === "pcm") {
+        if (this.feeding) this.feed(d);
+      } else if (d?.type === "active") {
+        if (this.feeding) this.hdr[H_ACTIVE] = d.on ? 1 : 0;
       } else if (d?.type === "stop") {
         this.dead = true;
       }
@@ -141,19 +147,7 @@ class QemuAudio extends AudioWorkletProcessor {
     // A (re)opened voice resets both cursors and republishes the format.
     const gen = Atomics.load(hdr, H_GEN);
     if (gen !== this.gen) {
-      this.gen = gen;
-      this.freq = hdr[H_FREQ];
-      this.channels = hdr[H_CH] || 1;
-      this.read = Atomics.load(hdr, H_WRITE);
-      Atomics.store(hdr, H_READ, this.read);
-      this.pos = 0;
-      this.priming = true;
-      this.dropout = false;
-      this.resetRate(this.read);
-      this.resetDrain();
-      if (this.freq > 0) {
-        this.configureSplice();
-      }
+      this.resync(gen);
     }
 
     if (!(this.freq > 0)) {
@@ -238,6 +232,83 @@ class QemuAudio extends AudioWorkletProcessor {
     return true;
   }
 }
+
+// Feed mode, for a native run (doc/android.md § 4): no shared heap, so the
+// worklet keeps the ring itself, in the layout of qemu's wasm ring, and is
+// its producer too. qemu's mix comes over the port as REC_AUDIO payloads
+// (engine-native.js onAudio), in guest time as the wasm ring is filled. Both
+// sides run on this thread, so plain stores do.
+const FEED_FRAMES = 262144;    // as WASM_AUDIO_RING_FRAMES (qemu/audio/wasmaudio.c)
+
+// { freq, channels }: the stream's format, known before its first frames, so
+// the consumer is in step at once and the first sound plays from its start
+QemuAudio.prototype.feedStart = function (d) {
+  if (!warmedUp) {
+    warmedUp = true;
+    this.warmUp();
+  }
+  const buf = new ArrayBuffer(HDR_BYTES + FEED_FRAMES * 2 * 2);
+  this.hdr = new Int32Array(buf, 0, HDR_WORDS);
+  this.hdr[H_CAP] = FEED_FRAMES;
+  this.hdr[H_FREQ] = d.freq;
+  this.hdr[H_CH] = d.channels;
+  this.mask = FEED_FRAMES - 1;
+  this.pcm = new Int16Array(buf, HDR_BYTES, FEED_FRAMES * 2);
+  this.resync(0);
+  this.feeding = true;
+};
+
+// { freq, channels, end, pcm: S16LE frames }. A new format, or a backlog
+// past the ring (a suspended context renders nothing), starts the consumer
+// again from the write cursor.
+QemuAudio.prototype.feed = function (d) {
+  const hdr = this.hdr, ch = d.channels;
+  if (!(ch > 0 && ch <= 2)) {
+    return;
+  }
+  const frames = (d.pcm.byteLength / (2 * ch)) | 0;
+  if (d.freq !== hdr[H_FREQ] || ch !== hdr[H_CH]) {
+    hdr[H_FREQ] = d.freq;
+    hdr[H_CH] = ch;
+    hdr[H_GEN]++;
+  }
+  const write = hdr[H_WRITE];
+  if (((write - hdr[H_READ]) | 0) + frames > FEED_FRAMES) {
+    hdr[H_GEN]++;
+  }
+  if (frames > 0) {
+    const src = new Int16Array(d.pcm, 0, frames * ch);
+    const at = write & this.mask;
+    const run = Math.min(frames, FEED_FRAMES - at);
+    this.pcm.set(src.subarray(0, run * ch), at * ch);
+    if (run < frames) {
+      this.pcm.set(src.subarray(run * ch), 0);
+    }
+    hdr[H_WRITE] = (write + frames) | 0;
+    hdr[H_STREAMING] = 1;
+  }
+  if (d.end) {
+    hdr[H_STREAMING] = 0;
+  }
+};
+
+// Takes the ring's format and goes on from its write cursor.
+QemuAudio.prototype.resync = function (gen) {
+  const hdr = this.hdr;
+  this.gen = gen;
+  this.freq = hdr[H_FREQ];
+  this.channels = hdr[H_CH] || 1;
+  this.read = Atomics.load(hdr, H_WRITE);
+  Atomics.store(hdr, H_READ, this.read);
+  this.pos = 0;
+  this.priming = true;
+  this.dropout = false;
+  this.resetRate(this.read);
+  this.resetDrain();
+  if (this.freq > 0) {
+    this.configureSplice();
+  }
+};
 
 // The bank ran out: silence until the cushion is banked again.
 QemuAudio.prototype.underrun = function (n) {

@@ -1,9 +1,10 @@
-// The emulator engine as a native qemu run by the desktop shell (desktop/):
-// a Module-shaped object with the wasm build's export ABI (qemu/ui/page-wasm.c's
-// _wasm_* functions, HEAPU8, ENV and the bits of MEMFS app.js uses), so
-// app.js drives a native qemu exactly as it drives the wasm one. The calls
-// become doc/page-protocol.md's messages, which desktop/bridge.mjs relays to
-// qemu's -display page over a MessagePort.
+// The emulator engine as a native qemu run by a shell: the desktop's
+// (desktop/) or the Android app's (android/). A Module-shaped object with the
+// wasm build's export ABI (qemu/ui/page-wasm.c's _wasm_* functions, HEAPU8,
+// ENV and the bits of MEMFS app.js uses), so app.js drives a native qemu
+// exactly as it drives the wasm one. The calls become doc/page-protocol.md's
+// messages, which the shell's bridge relays to qemu's -display page over a
+// MessagePort (desktop) or a WebMessagePort (Android, native-link.js).
 //
 // What the qemu cannot do is left out of the object: app.js already checks
 // for an export before it offers what needs it, so a qemu without card
@@ -16,11 +17,14 @@ export const nativeHost = globalThis.pmbNative ?? null;
 export const CAP = {
   KEYS_TIMED: 0x1, ACCESSORY: 0x2, CARD: 0x4, MIC: 0x8, RELAY: 0x10,
   GSM_STATE: 0x20, BANKED: 0x40, HALTS: 0x80, MUTE: 0x100, REC_AUDIO: 0x200,
+  // the shell's, not the page's: the Android app pauses qemu while off screen
+  PAUSE: 0x400,
 };
 
-const Q_HELLO = 0x01, Q_FB = 0x02, Q_STATUS = 0x03, Q_CHAN = 0x04;
+const Q_HELLO = 0x01, Q_FB = 0x02, Q_STATUS = 0x03, Q_CHAN = 0x04, Q_REC_AUDIO = 0x05;
 const H_KEY = 0x81, H_FB_CREDIT = 0x82, H_QUIT = 0x83, H_ACCESSORY = 0x84,
-  H_MIC = 0x86, H_MUTE = 0x87;
+  H_MIC = 0x86, H_MUTE = 0x87, H_REC = 0x8a;
+const REC_END = 0x1;   // REC_AUDIO flags: the output voice stopped
 const PROTOCOL_VERSION = 1;
 const CHAN_SERIAL = 0;
 // files cross the port in pieces: one IPC message has a size limit, and a
@@ -41,7 +45,10 @@ const dec = new TextDecoder();
 
 let capsP = null;
 // what the shell's qemu can do: { version, caps } once per page (the bridge
-// probes the binary), null when there is no shell
+// probes the binary), null when there is no shell. The Android shell adds
+// link: "webmessage" (its port carries strings and ArrayBuffers only),
+// pageAudio (the page plays qemu's mix, which qemu streams as REC_AUDIO) and
+// host (what the UI calls the machine qemu runs on).
 export function nativeCaps() {
   if (!nativeHost) return Promise.resolve(null);
   return (capsP ??= Promise.resolve(nativeHost.caps()).catch((e) => {
@@ -50,9 +57,14 @@ export function nativeCaps() {
   }));
 }
 
-// a MessagePort to a new bridge session: the preload posts it to the window
-// (a port cannot cross contextBridge)
-function openPort() {
+// a MessagePort to a new bridge session. Electron's preload posts it to the
+// window (a port cannot cross contextBridge); the Android shell's open()
+// resolves to its WebMessagePort, which native-link.js makes one.
+async function openPort(info) {
+  if (info.link === "webmessage") {
+    const { linkPort } = await import("./native-link.js");
+    return linkPort(await nativeHost.open());
+  }
   return new Promise((resolve) => {
     const id = Math.random().toString(36).slice(2);
     const onMsg = (e) => {
@@ -160,11 +172,15 @@ function message(type, size) {
 }
 
 export class NativeModule {
-  constructor(port, caps, opts) {
+  constructor(port, caps, opts, info = {}) {
     this.port = port;
     this.caps = caps;
     this.opts = opts;
     this.native = true;
+    // the page plays the sound (Android): qemu streams its mix as REC_AUDIO
+    this.pageAudio = !!info.pageAudio && (caps & CAP.REC_AUDIO) !== 0;
+    this.recOn = false;        // the last REC asked for, sent once live
+    this.audioSink = null;     // (message, transfer) for REC_AUDIO, from app.js
     this.HEAPU8 = new Uint8Array(FB_OFF + FB_ROOM);
     this.ENV = {};
     this.FS = new NativeFS(this);
@@ -260,8 +276,13 @@ export class NativeModule {
         },
       });
     }
-    // not part of the wasm ABI: what a native run has instead of its pieces
-    if (has(CAP.MUTE)) this.setMuted = (on) => this.mute(on);
+    // not part of the wasm ABI: what a native run has instead of its pieces.
+    // Where the page plays the sound, the page mutes it.
+    if (has(CAP.MUTE) && !this.pageAudio) this.setMuted = (on) => this.mute(on);
+    if (has(CAP.REC_AUDIO)) {
+      this.setRec = (on) => this.rec(on);
+      this.setAudioSink = (fn) => { this.audioSink = fn; };
+    }
     // the cell's IP side is qemu's own slirp: no frames come to the page
     this.netLocal = true;
   }
@@ -298,6 +319,26 @@ export class NativeModule {
     const m = message(H_MUTE, 1);
     m.v.setUint8(5, on ? 1 : 0);
     this.send(m.buf);
+  }
+
+  rec(on) {
+    this.recOn = !!on;
+    if (!this.live) return;
+    const m = message(H_REC, 1);
+    m.v.setUint8(5, on ? 1 : 0);
+    this.send(m.buf);
+  }
+
+  // REC_AUDIO: u32 frequency, u16 channels, u16 flags, then S16LE frames. The
+  // frames go to the worklet in a buffer of their own (an Int16Array needs
+  // an even offset; they start at 9 in the message).
+  onAudio(v, buf) {
+    if (!this.audioSink) return;
+    const pcm = buf.slice(9);
+    this.audioSink({
+      type: "pcm", freq: v.getUint32(1, true), channels: v.getUint16(5, true),
+      end: (v.getUint16(7, true) & REC_END) !== 0, pcm,
+    }, [pcm]);
   }
 
   // the run's copy of a file as it is now (the guest writes the flash and the
@@ -412,10 +453,12 @@ export class NativeModule {
         }
         this.live = true;
         if (this.muted !== null) this.mute(this.muted);
+        if (this.recOn) this.rec(true);
         break;
       }
       case Q_FB: this.onFrame(v, buf); break;
       case Q_STATUS: this.onStatus(v); break;
+      case Q_REC_AUDIO: this.onAudio(v, buf); break;
       case Q_CHAN:
         if (v.getUint8(1) === CHAN_SERIAL) this.FS.append("/serial.log", new Uint8Array(buf, 2));
         break;
@@ -470,9 +513,9 @@ export class NativeModule {
 // the same options, preRun filling FS and ENV before the run starts.
 export async function nativeFactory(opts) {
   const info = await nativeCaps();
-  if (!info) throw new Error("no desktop shell to run the emulator");
-  const port = await openPort();
-  const mod = new NativeModule(port, info.caps >>> 0, opts);
+  if (!info) throw new Error("no shell to run the emulator");
+  const port = await openPort(info);
+  const mod = new NativeModule(port, info.caps >>> 0, opts, info);
   const pre = opts.preRun;
   for (const f of Array.isArray(pre) ? pre : pre ? [pre] : []) f(mod);
   mod.start(opts.arguments ?? []);

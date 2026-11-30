@@ -1746,8 +1746,8 @@ function forceStop(m) {
 // the first waits) closes it again once no other Start is under way.
 let startsPending = 0;
 async function startRun(opts) {
-  // a native qemu plays through the computer's own audio: no context
-  if (QS.get("sound") !== "off" && !QS.get("suite") && !NATIVE) audioContext();
+  // a desktop qemu plays through the computer's own audio: no context
+  if (QS.get("sound") !== "off" && !QS.get("suite") && (!NATIVE || nativeInfo?.pageAudio)) audioContext();
   startsPending++;
   if (startsPending === 1) {
     cardLines = [];
@@ -2232,6 +2232,11 @@ function renderAccessory() {
 }
 
 function downloadBlob(blob, name) {
+  // a WebView (the Android shell) cannot save a blob: URL; its host asks where
+  if (globalThis.pmbNative?.save) {
+    globalThis.pmbNative.save(blob, name).catch((e) => console.log("[save]", e));
+    return;
+  }
   const a = document.createElement("a");
   const url = a.href = URL.createObjectURL(blob);
   a.download = name;
@@ -2580,6 +2585,7 @@ let audioNode = null;
 let speaker = null;       // gain between the worklet and the device: the mute
 let recSound = null;      // MediaStreamAudioDestinationNode while a capture records
 let audioHdr = null;      // Int32Array over the ring header while attached
+let audioFeed = false;    // audioNode keeps its own ring, fed qemu's REC_AUDIO (native)
 let workletReady = null;  // addModule() promise, resolved once
 let soundOn = store.get(SOUND_KEY) !== "0";
 
@@ -2623,6 +2629,7 @@ function audioRate() {
 
 function setRingActive(on) {
   if (audioHdr) Atomics.store(audioHdr, RING_ACTIVE, on ? 1 : 0);
+  else if (audioFeed) audioNode?.port.postMessage({ type: "active", on: !!on });
 }
 
 // The ring is drained while the speaker plays or a capture records; a mute
@@ -2655,6 +2662,9 @@ function recordSound() {
   if (!ac?.createMediaStreamDestination) return null;
   recSound = ac.createMediaStreamDestination();
   audioNode?.connect(recSound);
+  // a desktop run's qemu plays the sound itself: its mix comes for the capture
+  const m = liveModule();
+  if (m?.native && !m.pageAudio && !audioNode) attachFeed(m, false);
   ac.resume().catch(() => {}).then(updateListening);
   updateListening();
   return recSound.stream;
@@ -2664,12 +2674,58 @@ function endRecordSound() {
   if (!recSound) return;
   try { audioNode?.disconnect(recSound); } catch { /* the guest went away first */ }
   recSound = null;
+  const m = liveModule();
+  if (audioFeed && m?.native && !m.pageAudio) {
+    m.setRec?.(false);
+    detachAudio();
+  }
   updateListening();
+}
+
+// A native run's sound in the page: qemu streams its mix (REC_AUDIO) and the
+// worklet keeps the ring itself, fed over its port. Android plays it
+// (toSpeaker); on the desktop, where qemu plays it, it only goes to a capture.
+async function attachFeed(m, toSpeaker) {
+  const ac = audioContext();
+  if (!ac || !m.setAudioSink) return;
+  try {
+    workletReady ??= ac.audioWorklet.addModule(new URL("./audio-worklet.js", import.meta.url));
+    await workletReady;
+    // a capture that ended while the module loaded wants no feed
+    if (liveModule() !== m || audioNode || (!toSpeaker && !recSound)) return;
+    const node = new AudioWorkletNode(ac, "qemu-audio", {
+      numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
+    });
+    if (toSpeaker) {
+      if (!speaker) {
+        speaker = ac.createGain();
+        speaker.connect(ac.destination);
+      }
+      node.connect(speaker);
+    }
+    if (recSound) node.connect(recSound);
+    // REC_AUDIO's fixed format (doc/page-protocol.md)
+    node.port.postMessage({ type: "feed", freq: 44100, channels: 2 });
+    audioNode = node;
+    audioFeed = true;
+    m.setAudioSink((msg, transfer) => node.port.postMessage(msg, transfer));
+    m.setRec(true);
+    if (soundOn || recSound) await ac.resume();
+    if (liveModule() !== m) return;
+    updateListening();
+  } catch (e) {
+    workletReady = null;
+    console.log("[audio]", e);
+  }
 }
 
 async function attachAudio() {
   const m = liveModule();
-  if (m?.native) { updateListening(); return; }   // no ring: qemu plays it
+  if (m?.native) {
+    if (m.pageAudio) await attachFeed(m, true);
+    else updateListening();   // qemu plays it through the computer's audio
+    return;
+  }
   const ac = audioContext();
   if (!m?._wasm_audio_ring_ptr || !ac) return;
   const ptr = Number(m._wasm_audio_ring_ptr());
@@ -2703,6 +2759,10 @@ async function attachAudio() {
 function detachAudio() {
   setRingActive(false);
   audioHdr = null;
+  if (audioFeed) {
+    audioFeed = false;
+    liveModule()?.setAudioSink?.(null);
+  }
   if (audioNode) {
     audioNode.port.postMessage({ type: "stop" });
     audioNode.disconnect();
@@ -3812,7 +3872,8 @@ const uiBridge = {
       soundOn, micOn: mic.on, micPending: !!mic.pending,
       micSupported: running ? !!qemuModule?._wasm_mic_put : !NATIVE || nativeCap(NATIVE_CAP_MIC),
       // a native qemu without the mute hook plays whatever the switch says
-      soundSupported: running ? !qemuModule?.native || !!qemuModule.setMuted : !NATIVE || nativeCap(NATIVE_CAP_MUTE),
+      soundSupported: running ? !qemuModule?.native || qemuModule.pageAudio || !!qemuModule.setMuted
+        : !NATIVE || !!nativeInfo?.pageAudio || nativeCap(NATIVE_CAP_MUTE),
       audioState: audioCtx?.state ?? null,
       hudOn,
       kbd: kbdId, variant: variantId, hints: hintsOn,
@@ -3829,6 +3890,8 @@ const uiBridge = {
       ownEsn: ownIdentity?.file === ownBin ? ownIdentity.esn : null,
       suite: !!SUITE, runStartedAt,
       native: NATIVE,
+      // what the UI calls the machine a native qemu runs on
+      hostName: nativeInfo?.host ?? "this computer",
     };
   },
   // what the next Start boots with (settings.js): the UI writes it

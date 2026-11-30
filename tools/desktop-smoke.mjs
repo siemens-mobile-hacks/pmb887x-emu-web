@@ -19,7 +19,9 @@
 // to a drawn LCD with the guest clock running; the UI has the mic, sound,
 // card refresh and network state the caps allow and none they don't, and no
 // relay; a timed key sequence is taken, spaced in guest time (the typing
-// path); the serial log is tapped; Export ▸ Flash saves the run's flash;
+// path); a recording over the power-on jingle has its sound (the qemu's
+// REC_AUDIO, read back with ffmpeg if there is one); the serial log is
+// tapped; Export ▸ Flash saves the run's flash;
 // Stop ends the run with exit code 0; Restart boots again; the page never
 // fetched the wasm engine; and the app, once quit, left no run directory in
 // its temp folder (no copy of a user's flash stays behind). With
@@ -31,7 +33,7 @@
 // repo. --keep saves tools/desktop-smoke-running.png and
 // tools/desktop-smoke.png.
 import { chromium } from "playwright-core";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -150,6 +152,28 @@ const stopRun = async (page) => {
   return page.waitForFunction(() => window.__ui.state === "idle", null, { timeout: 30000 }).then(() => true, () => false);
 };
 
+// The recording started at the first frame, stopped once the jingle is over:
+// its audio track's peak, by ffmpeg ([ok, detail])
+async function recordedSound(page) {
+  await page.waitForFunction(() => window.__qemu._wasm_vclock() >= 7e9, null, { timeout: SECS * 1000 }).catch(() => {});
+  const download = page.waitForEvent("download", { timeout: 30000 });
+  await page.evaluate(() => window.__uiCtx.B.record());
+  const file = await download.then(async (d) => {
+    const to = path.join(downloads, d.suggestedFilename());
+    await d.saveAs(to);
+    return to;
+  }, () => null);
+  if (!file) return [false, "no recording saved"];
+  const r = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", file, "-map", "0:a", "-af", "volumedetect", "-f", "null", "-"],
+    { encoding: "utf8" });
+  if (r.error?.code === "ENOENT") return [true, "skipped: no ffmpeg to read it"];
+  const out = `${r.stdout}${r.stderr}`;
+  const peak = /max_volume: (-?[\d.]+|-inf) dB/.exec(out)?.[1];
+  // silence is -inf, or about -91 dB once encoded
+  return [peak && peak !== "-inf" && Number(peak) > -70,
+    peak ? `peak ${peak} dB in ${path.basename(file)}` : `no audio track in ${path.basename(file)}`];
+}
+
 // The own fullflash: boot, LCD, clock, keys, serial, Export, Stop, Restart
 async function ownFlash(app) {
   const { page } = app;
@@ -174,6 +198,13 @@ async function ownFlash(app) {
   if (APP && !QEMU && process.platform === "linux") {
     check("the app runs its own qemu", ran && ran.endsWith(path.join("resources", "qemu", "qemu-system-arm")), ran ?? "no qemu found");
   }
+  // a recording from the first frame spans the S75's power-on jingle (guest
+  // 4-6 s); qemu plays the sound, and its mix (REC_AUDIO) reaches the
+  // recording alone (doc/android.md § 4)
+  const recording = info.caps & 0x200 ? await page.evaluate(() => {
+    window.__uiCtx.B.record();
+    return window.__uiCtx.B.s.recording;
+  }) : false;
 
   // doc/native-ui.md section 8: a feature the qemu lacks is absent from the
   // UI. The Sound and Mic rows are drawn beside the phone on this layout;
@@ -220,6 +251,8 @@ async function ownFlash(app) {
   });
   check("timed keys are taken, spaced in guest time", keys.skipped || (keys.queued === 0 && keys.spent >= 300),
     keys.skipped ? "the qemu has no timed keys" : `last edge ${keys.spent.toFixed(0)} guest ms after sending`);
+
+  if (recording) check("a recording has the guest's sound", ...await recordedSound(page));
 
   // the firmware prints nothing on a plain boot: the tap on the log is what
   // the serial view and the Firmware EXIT report need (page-proto-check.mjs

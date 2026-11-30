@@ -232,8 +232,8 @@ function phoneBody({ fullscreen = false } = {}) {
 
 /* ---------------- network state (README 6, Network box values) ---------------- */
 
-// a native run's cell goes out through the computer's own network
-function host() { return U.s.native ? "this computer" : location.host; }
+// a native run's cell goes out through the host's own network
+function host() { return U.s.native ? U.s.hostName : location.host; }
 
 function retryIn(at) {
   return Math.max(0, Math.ceil((at - Date.now()) / 1000));

@@ -6,9 +6,9 @@ desktop shell (`desktop/`), its packaging (`scripts/build-desktop.sh`,
 section 10) and the protocol both sides speak
 ([page-protocol.md](page-protocol.md)). In this fork's qemu: `-display page`
 and the output mute (section 4). The same ported onto upstream master (qemu
-branch `page-upstream`) runs the app without the fork's features. Recording
-sound on the page's side, the relay on the desktop, Windows and macOS
-packages, CI and upstreaming are still ahead (section 12). Android, with the
+branch `page-upstream`) runs the app without the fork's features.
+Recordings keep the sound qemu plays (section 6). The relay on the desktop,
+Windows and macOS packages, CI and upstreaming are still ahead (section 12). Android, with the
 same page and qemu: [android.md](android.md) (a plan).
 
 ## 1. The request
@@ -125,7 +125,7 @@ older `3403936c99`.
 | GSM relay (SMS, USSD, calls between people) | the `wasm-gsm` chardev's byte rings, relayed by `gsm-relay.js` over a WebSocket | not yet: `CHAN{relay}` is specified, but the page looks for a relay on its own origin (`relayOffered`, `site/gsm-relay.js`), and `app://` has none, so the desktop offers no relay | no (gsm-relay is this fork's) |
 | Sound | `-audio wasm`: a ring in the shared heap read by `audio-worklet.js` | qemu's own backend | yes |
 | Mute | the ring's `active` word | `MUTE` | with the output mute (section 6) |
-| Recording with sound | MediaRecorder on the canvas and the AudioContext | the canvas only, so far; qemu sends `REC_AUDIO` while recording, the page does not ask for it yet | with `-display page` |
+| Recording with sound | MediaRecorder on the canvas and the AudioContext | the canvas and qemu's mix: the page turns `REC` on while it records and feeds the `REC_AUDIO` frames to a node wired only to the recording | with `-display page` |
 
 **Everything that never touches the engine stays as it is:**
 - the preset inventory and its cache
@@ -225,12 +225,14 @@ no new audio path. Three things need care:
   voices are mixed and consumed as before, and captures still get the mix.
   A qemu without it (no `MUTE` cap) has no Sound switch in the UI: it plays
   what it plays.
-- **Recordings keep their sound (qemu's half built).** `REC on` adds a
-  capture on the default audio backend with `audio_be_add_capture`, as
-  `wavcapture` does, and qemu streams the mix as `REC_AUDIO` (44100 Hz
-  stereo). Still to build: the page asks for it while a recording runs and
-  plays those frames into a node wired only to the MediaRecorder's
-  destination, not to the speakers.
+- **Recordings keep their sound.** `REC on` adds a capture on the default
+  audio backend with `audio_be_add_capture`, as `wavcapture` does, and qemu
+  streams the mix as `REC_AUDIO` (44100 Hz stereo). The page turns it on
+  while a recording runs and plays those frames, through the audio
+  worklet's feed mode ([android.md](android.md) § 4), into a node wired only
+  to the MediaRecorder's destination, not to the speakers
+  (`site/app.js` `attachFeed`). `tools/desktop-smoke.mjs` checks the sound
+  of a recording over the power-on jingle.
 - **The mic still comes from the page** (`getUserMedia` → `MIC`) where the
   qemu has afe-mic. qemu's coreaudio backend has no capture, and the page
   already resamples to the 8 kHz the AFE takes (`site/mic.js`).
@@ -599,8 +601,8 @@ Each step ends on a gate; nothing moves on while a gate is red.
      `netUnknown` (no signal or GPRS pictures, no Network box). The same
      check on the fork's qemu (`0x77f`) finds the mic, card and network
      state there, so the check sees them when present.
-4. **Recording sound** (the page's half of `REC_AUDIO`) and **the relay**
-   on the desktop.
+4. **The relay** on the desktop. Recording sound, the page's half of
+   `REC_AUDIO`, is built and checked by the smoke.
 5. **Packaging:** Linux, then Windows, then macOS, and CI that builds each.
    Linux built: .deb and AppImage, x64, checked by the smoke (section 10).
    Windows and macOS are configured, not built; section 10 lists what is
