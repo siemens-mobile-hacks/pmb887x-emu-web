@@ -3749,6 +3749,8 @@ if (selectedPreset) syncKeyboardToDevice(inferDevice(selectedPreset.files[0]));
 
 if (!crossOriginIsolated && !NATIVE) diagnoseIsolation();
 if (NATIVE) {
+  // the desktop window's title bar shows the page's title: no WebAssembly here
+  document.title = document.title.replace(" (WASM)", "");
   import("./engine-native.js").then((m) => m.nativeCaps()).then((info) => {
     nativeInfo = info;
     render();
