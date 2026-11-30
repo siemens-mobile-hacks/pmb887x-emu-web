@@ -35,10 +35,10 @@ import { leaveStopped, pressStart, pressStop, sel, setSettings } from "./lib/pag
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const a = parseArgs(process.argv.slice(2), {
-  values: ["device", "apk", "only", "skip", "flash", "preset", "card-preset", "lg", "exit-flash", "boards", "secs"],
+  values: ["device", "apk", "only", "skip", "flash", "preset", "card-preset", "card-mib", "lg", "exit-flash", "boards", "secs"],
   flags: ["list"],
   usage: "node tools/android-smoke.mjs [--device SERIAL] [--apk FILE] [--only a,b] [--skip a,b] [--list] "
-    + "[--flash FILE] [--preset ID] [--card-preset ID] [--lg FILE] [--exit-flash FILE] [--boards id,id] [--secs 180]",
+    + "[--flash FILE] [--preset ID] [--card-preset ID] [--card-mib 16] [--lg FILE] [--exit-flash FILE] [--boards id,id] [--secs 180]",
 });
 const PKG = "io.github.siemens_mobile_hacks.pmb887x";
 const ORIGIN = "https://appassets.androidplatform.net/";
@@ -50,6 +50,7 @@ const LG = path.resolve(ROOT, a.opt("lg", "fullflashes/KE800-v11b.bin"));
 const EXIT_FLASH = path.resolve(ROOT, a.opt("exit-flash", "fullflashes/BROKEN)S66_no_recalc.bin"));
 const PRESET = a.opt("preset", "cx70v56lg3");
 const CARD_PRESET = a.opt("card-preset", "el71v41lg91");
+const CARD_MIB = Number(a.opt("card-mib", "16"));
 const BOARDS = a.opt("boards", "el71v41lg91,sl65v49lg1_TIM,s75v40lg1,ke970v10d").split(",");
 const APK = a.opt("apk", null);
 
@@ -70,6 +71,7 @@ const CHECKS = [
   ["fullscreen", "the page's Fullscreen takes the screen; Back leaves it first"],
   ["back", "Back walks the page's history, then leaves the app with the run kept"],
   ["trim", "low-memory signals (am send-trim-memory) in front and behind leave the run going"],
+  ["settings", "a font size change while the app is away (a configuration change) keeps the paused run and its page"],
   ["reload", "a reload ends the run with its page: no qemu, no run directory"],
   ["crash", "the renderer crashing (DevTools Page.crash): a new page, the run ended"],
   ["killed", "the app killed by the system in the background takes its qemu along; the next start tidies"],
@@ -81,6 +83,7 @@ const CHECKS = [
   ["lg", "an LG fullflash with its .cfi-efa, both through the picker (128 MiB)", true],
   ["boards", "--boards' presets each boot to a lit LCD (downloads what is not cached)", true],
   ["release", "a build without WebView debugging, by taps: start, sound, pause, force-stop", true],
+  ["dns", "a run started with Wi-Fi off gets the DNS servers in its resolv.conf once Wi-Fi is back (turns Wi-Fi off and on)", true],
 ];
 if (a.flag("list")) {
   for (const [n, what, opt] of CHECKS) console.log(`${n.padEnd(11)} ${what}${opt ? " (opt-in)" : ""}`);
@@ -417,7 +420,10 @@ const steps = {
   },
 
   async launch() {
+    // the caps are kept per install (Host.kt): without them the app probes
+    // qemu again, which this check is about
     sh(`am force-stop ${PKG}`);
+    runAs("rm -f shared_prefs/probe.xml");
     const out = startApp();
     const total = /TotalTime: (\d+)/.exec(out)?.[1];
     const webview = /\((\S+), ([\d.]+)\)/.exec(sh("dumpsys webviewupdate | grep -m1 'Current WebView package'")) ?? [];
@@ -427,7 +433,9 @@ const steps = {
     check("launch: the caps probe", caps?.version === 1 && (caps.caps & 0x600) === 0x600 && caps.pageAudio && caps.link === "webmessage",
       `version ${caps?.version} caps 0x${(caps?.caps ?? 0).toString(16)}, ${caps?.link}, pageAudio ${caps?.pageAudio}, host "${caps?.host}"`);
     const leftover = runAs("ls cache").split(/\s+/).filter((f) => /^(run|probe)-/.test(f));
-    check("launch: no run or probe directory after the probe", leftover.length === 0, leftover.join(" "));
+    const probed = /name="caps"/.test(runAs("cat shared_prefs/probe.xml"));
+    check("launch: no run or probe directory after the probe", probed && leftover.length === 0,
+      `${probed ? "probed" : "no probe.xml: the caps did not come from a probe"}${leftover.length ? `; left: ${leftover.join(" ")}` : ""}`);
   },
 
   async picker() {
@@ -792,6 +800,59 @@ const steps = {
       `${backs.join(" → ")}; back again: ${after}`);
   },
 
+  // The activity takes the configuration changes itself (AndroidManifest's
+  // configChanges): a recreated activity would end the run. The owner's
+  // font scale is put back whatever happens.
+  async settings() {
+    await ensureRun();
+    const q = qemuPid(), app = appPid();
+    const scale = sh("settings get system font_scale").trim();
+    const other = Number(scale || 1) === 1.15 ? "1.0" : "1.15";
+    let away, back;
+    sh("input keyevent KEYCODE_HOME");
+    await sleep(1500);
+    try {
+      // changed while away, and still changed when the app comes back
+      sh(`settings put system font_scale ${other}`);
+      await sleep(2000);
+      sh(`am start -n ${PKG}/.MainActivity`);
+      await sleep(2500);
+      away = await state().catch((e) => `no page: ${e.message.split("\n")[0]}`);
+    } finally {
+      sh(scale && scale !== "null" ? `settings put system font_scale ${scale}` : "settings delete system font_scale");
+    }
+    // and back to the owner's with the app in front
+    await sleep(2500);
+    back = await state().catch((e) => `no page: ${e.message.split("\n")[0]}`);
+    check("settings: a font size change away keeps the run and its page", qemuPid() === q && appPid() === app && away === "running" && back === "running",
+      `font_scale ${scale || "unset"} -> ${other} -> ${sh("settings get system font_scale").trim()}; qemu ${q} -> ${qemuPid() || "gone"}, app ${app} -> ${appPid() || "gone"}; the page: ${away}, then ${back}`);
+  },
+
+  // Host.kt follows the default network: a run's resolv.conf is rewritten
+  // when its servers change. Wi-Fi goes off for the start and comes back on
+  // whatever happens.
+  async dns() {
+    const resolv = () => runDirs().map((d) => runAs(`cat cache/${d}/resolv.conf`)).join(" ").replace(/\s+/g, " ").trim();
+    let before = null, after = null;
+    sh("svc wifi disable");
+    try {
+      await sleep(4000);
+      // a new app process: one that ran keeps the last servers it saw
+      await relaunch();
+      await ensureRun();
+      before = resolv();
+    } finally {
+      sh("svc wifi enable");
+    }
+    for (let i = 0; i < 60 && !/nameserver/.test(after ?? ""); i++) {
+      await sleep(500);
+      after = resolv();
+    }
+    check("dns: no network at Start, then the network's servers in the run's resolv.conf", before === "" && /nameserver \S+/.test(after ?? ""),
+      `at Start: "${before}"; after Wi-Fi came back: "${after}"`);
+    await stopRun();
+  },
+
   async trim() {
     await ensureRun();
     const pid = appPid(), q = qemuPid();
@@ -949,9 +1010,10 @@ const steps = {
   async card() {
     await ensurePage();
     await stopRun();
-    // a 16 MiB FAT16 image made here
+    // a FAT16 image made here, of --card-mib (16 MiB): a large one goes back
+    // to the page at the run's end in pieces the app holds two of at a time
     const img = path.join(scratch, "pmb-smoke-card.img");
-    const mk = spawnSync("mkfs.fat", ["-C", "-F", "16", "-n", "SMOKE", img, String(16 * 1024)], { encoding: "utf8" });
+    const mk = spawnSync("mkfs.fat", ["-C", "-F", "16", "-n", "SMOKE", img, String(CARD_MIB * 1024)], { encoding: "utf8" });
     if (mk.status !== 0) return check("card: an image to insert", false, `mkfs.fat: ${(mk.stderr || mk.error?.message || "").trim()}`);
     const there = appFile(img);
     await page.evaluate((id) => window.__uiCtx.B.selectPreset(id), CARD_PRESET);
@@ -976,6 +1038,7 @@ const steps = {
     await cdp.detach();
     const picked = await until(() => page.evaluate(() => window.__cardPicked ?? null), 30000);
     const name = await page.evaluate(() => window.__uiCtx.B.s.cardImage);
+    const pid = appPid();
     await pressStart(page);
     const booted = await firstFrame();
     // the phone mounts it some seconds into its boot
@@ -992,7 +1055,11 @@ const steps = {
     check("card: an image on a board with a slot, mounted and written by the phone", slot && took && picked === true && booted && !!inState,
       `${CARD_PRESET} ${slot ? "has" : "lacks"} a slot; ${name ? `${name.name} ${name.size} bytes` : "not picked: " + picked}; `
       + `card ${[...states].join(" → ")}${inState ? `, ${inState.writes} writes by ${((Date.now() - t0) / 1000).toFixed(0)} s after the first frame` : ""}`);
-    await stopRun();
+    const stopped = await stopRun();
+    const back = await page.evaluate(() => window.__uiCtx.B.s.cardImage);
+    check("card: back in the page after the run, the app still the same process",
+      stopped && appPid() === pid && back?.size === CARD_MIB << 20,
+      `${back ? `${back.size} bytes back` : "no card"}; app pid ${pid} -> ${appPid() || "gone"}`);
     await page.evaluate(() => window.__uiCtx.B.cardNone());
   },
 

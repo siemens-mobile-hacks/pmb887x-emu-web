@@ -40,9 +40,12 @@
 // screen leaves black; STATUS records parse and the guest clock advances; a
 // KEY sequence spaced in guest time reaches key_seq_done with the spacing
 // kept; ACCESSORY changes the connector's
-// profile (cmd_seq_done, and the QOM property over QMP); CHAN_OPEN on the
+// profile (cmd_seq_done, and the QOM property over QMP); with CARD, a card
+// ejected and inserted again by its own image, and an insert of any other
+// file refused (sd0 over QMP); CHAN_OPEN on the
 // relay brings the cell's keepalive on CHAN 1; PAUSE holds the guest clock
-// and PAUSE off starts it again; REC brings REC_AUDIO, and an END once the
+// and PAUSE off starts it again, and paused qemu sends no STATUS and (on
+// Linux) wakes fewer than 20 times a second; REC brings REC_AUDIO, and an END once the
 // jingle's voice stops; QUIT
 // exits 0; closing the socket ends a booted qemu too; the crashing image's
 // EXIT dump arrives on CHAN 0.
@@ -189,6 +192,12 @@ function parseStatus(p) {
 // ---- running qemu -----------------------------------------------------------
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "page-proto-"));
+// the S75's card (CAP_CARD; the other boards' slots are not checked here),
+// and a file of the same size that is not it: an insert may name the
+// card's own image only
+const WANT_CARD = (WANT_CAPS & 0x4) !== 0 && opt.board === "siemens-s75";
+const CARD_IMG = path.join(TMP, "card.img"), STRANGER = path.join(TMP, "stranger.bin");
+if (WANT_CARD) for (const f of [CARD_IMG, STRANGER]) fs.writeFileSync(f, Buffer.alloc(4 << 20));
 const children = new Set();
 process.on("exit", () => {
   for (const c of children) try { c.kill("SIGKILL"); } catch {}
@@ -210,9 +219,11 @@ function pushToPhone() {
   push(BOARDS, `${PHONE_DIR}/board`);
   push(opt.flash, `${PHONE_DIR}/flash.bin`);
   push(opt["exit-flash"], `${PHONE_DIR}/exit.bin`);
+  if (WANT_CARD) for (const f of [CARD_IMG, STRANGER]) push(f, `${PHONE_DIR}/${path.basename(f)}`);
 }
 const onPhone = (file) => (!phone ? file : file === opt.flash ? `${PHONE_DIR}/flash.bin`
-  : file === opt["exit-flash"] ? `${PHONE_DIR}/exit.bin` : file);
+  : file === opt["exit-flash"] ? `${PHONE_DIR}/exit.bin`
+  : file === CARD_IMG || file === STRANGER ? `${PHONE_DIR}/${path.basename(file)}` : file);
 
 // qemu with the args and env, here or in the phone's adb shell
 function spawnQemu(args, env, stdio) {
@@ -297,7 +308,11 @@ async function waitExit(q, ms) {
 }
 
 // the boot of scripts/run-native.sh (vcpu-timers clock, SIM, ONLINE), with
-// the serial and the GSM cell's relay on the page's chardevs
+// the serial and the GSM cell's relay on the page's chardevs.  A qemu
+// without the fork's features (page-upstream: --caps 0x703) has neither the
+// banked clock nor the relay: it boots with icount (on plain multi-threaded
+// TCG the S75 plays no power-on jingle for REC to catch) and a cell of its
+// own.
 function bootArgs(extra = [], board = opt.board, flash = opt.flash) {
   const config = path.join(BOARDS, `${board}.toml`);
   if (!fs.existsSync(config)) throw new Error(`no board config ${config}`);
@@ -306,13 +321,19 @@ function bootArgs(extra = [], board = opt.board, flash = opt.flash) {
     env: { PMB887X_BOARD: phone ? `${PHONE_DIR}/board/${board}.toml` : config, PMB887X_STARTUP: "ONLINE", ...otpEnv() },
     args: [
       "-machine", "pmb887x,gsm-network=gsm0",
-      "-accel", "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
+      ...(WANT_CAPS & 0x40
+        ? ["-accel", "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on"]
+        : ["-accel", "tcg", "-icount", "shift=auto,sleep=on"]),
       // never writable: the firmware would rewrite the shared image's FFS
       "-drive", `if=pflash,format=raw,file=${onPhone(flash)},readonly=on`,
       "-chardev", "page-serial,id=ser", "-serial", "chardev:ser",
-      "-chardev", "page-relay,id=gsmrelay", "-object", "gsm-bts,id=gsm0,relay=gsmrelay",
+      ...(WANT_CAPS & 0x10
+        ? ["-chardev", "page-relay,id=gsmrelay", "-object", "gsm-bts,id=gsm0,relay=gsmrelay"]
+        : ["-object", "gsm-bts,id=gsm0"]),
       "-device", "gsm-sim,operator=00101",
       "-monitor", "none",
+      ...(WANT_CARD && board === opt.board
+        ? ["-drive", `if=sd,format=raw,file=${onPhone(CARD_IMG)}`, "-object", "pmb887x-card-assist,id=card"] : []),
       ...extra,
     ],
   };
@@ -493,7 +514,9 @@ async function main() {
   const s1 = st.last;
   check("STATUS: 64-byte records, vclock advances", s0 && s1 && !st.badStatus && s1.vclock > s0.vclock,
     s1 ? `${st.status.length} records, vclock ${(Number(s1.vclock) / 1e9).toFixed(2)} s, fb_updates ${s1.fbUpdates}` : "none");
-  check("STATUS: cell and card fields", s1 && s1.gsmState >= 0 && s1.cardState >= 0 && s1.halts === 0n,
+  // a field whose cap is clear reads -1 (0 for halts)
+  const has = (bit, v) => (WANT_CAPS & bit ? v >= 0 : v === -1);
+  check("STATUS: cell and card fields", s1 && has(0x20, s1.gsmState) && has(0x4, s1.cardState) && s1.halts === 0n,
     s1 ? `gsm_state=${s1.gsmState} card_state=${s1.cardState} banked=${s1.banked} halts=${s1.halts}` : "");
 
   // let the boot settle into the idle screen before typing
@@ -539,27 +562,70 @@ async function main() {
   const after = conn ? (await qmp.cmd("qom-get", { path: conn, property: "accessory" })).return : null;
   check("ACCESSORY: cmd_seq_done, profile plugged", cmdDone === 1 && after === profile,
     `cmd_seq_done=${cmdDone}, ${conn ?? "no connector"}: ${before} -> ${after}`);
+
+  // CARD: out, then in again by the card's own image; an insert naming any
+  // other file (a host's, or a page's that got past it) is refused
+  if (WANT_CARD) {
+    const card = (seq, op, file = "") => L.send(T.CARD, Buffer.concat([u32(seq), Buffer.from([op, 0, 0, 0]),
+      Buffer.from(file ? onPhone(file) : "")]));
+    const sd0 = async () => {
+      const r = qmp ? await qmp.cmd("query-block") : null;
+      return r?.return?.find((d) => d.device === "sd0")?.inserted?.file ?? null;
+    };
+    const done0 = st.last.cardDone, said = q.stderr().length;
+    card(2, 1);
+    const out = await L.until(() => st.last.cmdSeqDone === 2 && st.last.cardDone >= done0 + 1, 10000);
+    const ejected = await sd0();
+    card(3, 2, STRANGER);
+    await L.until(() => st.last.cmdSeqDone === 3, 10000);
+    await sleep(500);
+    const strange = { done: st.last.cardDone, sd0: await sd0(), said: q.stderr().slice(said) };
+    card(4, 2, CARD_IMG);
+    const back = await L.until(() => st.last.cmdSeqDone === 4 && st.last.cardDone >= done0 + 2, 10000);
+    const inserted = await sd0();
+    check("CARD: in again by its own image, no other file", out && back && ejected === null &&
+      strange.done === done0 + 1 && strange.sd0 === null && /not the card's image/.test(strange.said) &&
+      inserted === onPhone(CARD_IMG),
+      `card_done ${done0} -> ${st.last.cardDone}; sd0 out: ${ejected ?? "empty"}, after the other file: ` +
+      `${strange.sd0 ?? "empty"}${/not the card's image/.test(strange.said) ? " (refused)" : ""}, in: ${inserted && path.basename(inserted)}`);
+  }
   qmp?.close();
 
   // the relay link: open, the cell's keepalive comes as CHAN 1, close
-  L.send(T.CHAN_OPEN, Buffer.from([1, 1]));
-  await L.until(() => st.relay > 0, 10000);
-  check("CHAN 1: relay opened by CHAN_OPEN", st.relay > 0, `${st.relay} bytes`);
-  L.send(T.CHAN_OPEN, Buffer.from([1, 0]));
+  if (WANT_CAPS & 0x10) {
+    L.send(T.CHAN_OPEN, Buffer.from([1, 1]));
+    await L.until(() => st.relay > 0, 10000);
+    check("CHAN 1: relay opened by CHAN_OPEN", st.relay > 0, `${st.relay} bytes`);
+    L.send(T.CHAN_OPEN, Buffer.from([1, 0]));
+  }
 
   // PAUSE: the guest clock holds while paused and goes on after
   if (WANT_CAPS & 0x400) {
+    // qemu's main thread's voluntary context switches: its wakeups (Linux,
+    // here; a preemption is not one)
+    const switches = () => {
+      try {
+        const t = fs.readFileSync(`/proc/${q.child.pid}/task/${q.child.pid}/status`, "utf8");
+        return Number(/^voluntary_ctxt_switches:\s+(\d+)/m.exec(t)[1]);
+      } catch {
+        return null;
+      }
+    };
     L.send(T.PAUSE, Buffer.from([1]));
     await sleep(300);
-    const v0 = st.last.vclock;
-    await sleep(1000);
-    const v1 = st.last.vclock;
+    const v0 = st.last.vclock, n0 = st.status.length, c0 = phone ? null : switches();
+    await sleep(2000);
+    const v1 = st.last.vclock, n1 = st.status.length, c1 = phone ? null : switches();
     L.send(T.PAUSE, Buffer.from([0]));
     await L.until(() => st.last.vclock > v1, 10000);
     const v2 = st.last.vclock;
     check("PAUSE: guest time holds, and goes on after", v1 === v0 && v2 > v1,
-      `${(Number(v1 - v0) / 1e6).toFixed(1)} ms of guest time in 1 s paused, ` +
+      `${(Number(v1 - v0) / 1e6).toFixed(1)} ms of guest time in 2 s paused, ` +
       `${(Number(v2 - v1) / 1e6).toFixed(1)} ms after PAUSE off`);
+    // the STATUS tick alone was 50 a second, the console poll up to 60
+    const perSec = c0 !== null && c1 !== null ? (c1 - c0) / 2 : null;
+    check("PAUSE: qemu sends no STATUS and stays quiet while paused", n1 === n0 && (perSec === null || perSec < 20),
+      `${n1 - n0} STATUS in 2 s${perSec === null ? "" : `, ${perSec} wakeups a second`}`);
   }
 
   // REC: on since HELLO, so the jingle came as REC_AUDIO; nothing once off
