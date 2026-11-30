@@ -69,6 +69,7 @@ and no toggle.
 | `widgets.js` | the building blocks (title bar, soft keys, rows, buttons, info boxes, icons, pictures); every widget takes a `test` that becomes its `data-test` |
 | `ctx.js` | `U`, what every module shares (bridge, snapshot, state, navigation calls); the remembered settings; `fontSafe()` |
 | `format.js` | sizes, run times and data amounts as the UI writes them |
+| `words.js` | the words that differ between the page in a browser and in the desktop or Android app (`hostWords(U.s)`, by `native`, `hostName` and `shell`) |
 | `icons.js` | the pixel icons, as data URIs for CSS masks |
 | `pictures.js` | every picture under `assets/`, preloaded once the start screen is up (the list is `tools/page-preloads.mjs`'s) |
 | `fontcps.js` | the code points the S75 Medium and Small fonts draw; `fontSafe()` swaps or replaces the rest with "?" |
@@ -132,8 +133,8 @@ booting, running. The UI's own phase (`__uiCtx.phase()`) is idle, starting
   no popup said why.
 
 A run ends by `exit` or `startended` only. A firmware EXIT (`exitReport`,
-`window.__ui.exit`) is kept until the next Start. Restart reuses the run's
-MEMFS flash and `.cfi-efa` (`boot({ restart: true })`), without
+`window.__ui.exit`) is kept until the next Start. Restart reuses the last
+run's flash and `.cfi-efa` (`boot({ restart: true })`), without
 recalculating the keys. Closing or reloading the tab never asks.
 
 ## Navigation and keys
@@ -187,7 +188,8 @@ recalculating the keys. Closing or reloading the tab never asks.
   snapshot), `S` (the UI's state: layers, popups, menu, zoom, run, …),
   `phase()`, `invalidate()`, `open(id)`, `back()`, `popup(spec)`,
   `pushSettings()`, `bodyGeom()`, `layout`, `land`.
-- `window.__hud`, `window.__engine`, `window.__qemu`, `window.__qemutail`,
+- `window.__hud`, `window.__engine`, `window.__emu` (the engine),
+  `window.__qemu` (the emscripten module, on wasm), `window.__qemutail`,
   `window.__boardCpu` and `window.__gprsNet` are app.js's (see
   [diagnostics.md](diagnostics.md)).
 - `tools/lib/page.mjs` drives the page as a user does (`pressStart`,

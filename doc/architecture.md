@@ -157,18 +157,18 @@ as upstream's:
 | feature | fork files | hooks in upstream files | turned on by |
 |---|---|---|---|
 | relay: SMS, USSD and calls ([gsm-relay.md](gsm-relay.md)) | `hw/gsm/gsm-relay.c`; the relay server is the `gsmrelay/` submodule | `gsm-bts.c`/`.h` (a one-line hook at each channel, the `relay=` property's registration), `gsm-coding.c`/`.h` (TCH/F coding), `hw/gsm/meson.build`, `qapi/qom.json` (`relay`) | `-object gsm-bts,...,relay=<chardev>` |
-| mic: the phone's microphone | `hw/arm/pmb887x/dsp/peripheral/afe-mic.c`, `dsp/afe-mic.h` | `afe.c` (the mic ADC's sample), `meson.build` | `PMB887X_MIC_FILE`, or samples from `wasm_mic_put` |
+| mic: the phone's microphone | `hw/arm/pmb887x/dsp/peripheral/afe-mic.c`, `dsp/afe-mic.h` | `afe.c` (the mic ADC's sample), `meson.build` | `PMB887X_MIC_FILE`, or the page's samples (`page_mic_put`: `wasm_mic_put` on wasm, `MIC` natively) |
 | card assist: the firmware sees a card change ([sd-card.md](sd-card.md)) | `hw/arm/pmb887x/card-assist.c`/`.h` | `target/arm` (a one-shot PC hook: `cpu.h`, `helper-defs.h`, `translate.c`, `op_helper.c`), `hw/sd/core.c` + `sd.h` (a command observer), `qapi/qom.json` (the object type), `meson.build` | `-object pmb887x-card-assist,id=card` |
 | deterministic clock: two runs match instruction for instruction, for lockstep ([performance.md](performance.md), Timing model) | none | `system/cpu-timers.c` + `include/system/cpu-timers.h` (a host clock only the vCPU moves, budgets that end on the cycle a timer is due), `accel/tcg/tcg-all.c` (the property), `accel/tcg/memory-timing.c` (the I-cache fetch model off) | `-accel tcg,vcpu-timers=on,vcpu-timers-deterministic=on` |
-| page display: the page drives a native qemu ([native-ui.md](native-ui.md)) | `ui/page.c`/`.h`, `ui/page-ipc.c`, `ui/page-wasm.c`, `ui/page-fork.c`/`.h` (the card, relay, mic and `ms-state` hooks, only where `CONFIG_PMB887X` is) | `meson.build` + `ui/meson.build` (`CONFIG_PAGE_DISPLAY`), `qapi/ui.json` (the `page` display type), `audio/audio-mixeng-be.c` + `include/qemu/audio.h` (the global output mute) | `-display page,chardev=<id>` |
+| page display: the page drives a native qemu ([native-ui.md](native-ui.md)) | `ui/page.c`/`.h`, `ui/page-ipc.c`, `ui/page-wasm.c`, `ui/page-fork.c`/`.h` (the card, relay, mic and `ms-state` hooks, only where `CONFIG_PMB887X` is) | `meson.build` + `ui/meson.build` (`CONFIG_PAGE_DISPLAY`), `qapi/ui.json` (the `page` display type), `audio/audio-mixeng-be.c` + `include/qemu/audio.h` (the global output mute), `hw/gsm/gsm-bts.c`/`.h`, `gsm-bts-gprs.c` and `gsm-relay.c` (gsm-bts's read-only `ms-state` and its updates) | `-display page,chardev=<id>` |
 
 Ports, not features: code that only makes upstream's own devices run in the
 browser is marked `PMB887X-WEB WASM PORT` (the memory card's block I/O and
-inserted state off the vCPU thread in `hw/sd/sd.c`) or `WASM PORT
-(removable)` (the cell's `ms-state` for the page's network state). A bug
-fix upstream does not have yet is marked `PMB887X-WEB UPSTREAM FIX` (the
-char-socket reconnect that aborted on a failed connect). The
-`wasm_*` exports of `ui/page-wasm.c` drive all of them from the page.
+inserted state off the vCPU thread in `hw/sd/sd.c`). A bug fix upstream
+does not have yet is marked `PMB887X-WEB UPSTREAM FIX` (the char-socket
+reconnect that aborted on a failed connect). The page drives the features
+through the `wasm_*` exports of `ui/page-wasm.c` on wasm, and through
+`ui/page-ipc.c`'s messages natively.
 
 DSP: the Teak DSP is emulated low-level by upstream. The mask ROM and the
 code the ARM downloads run through the DSP's own TCG front end
@@ -357,6 +357,39 @@ region, and the UI places them in the phone body it draws. All the CSS is
   `?idlelead=`/`?trace=`/`?qargs=`/`?sound=off` override the boot recipe,
   `?debug=1`/`?tracebuf=1` route qemu's stderr, `?serialpoll=1` takes the
   serial fallback, `?lockstep=1` turns on the built-in guest-state fold.
+
+#### The engine
+
+`app.js` (with `mic.js`, `gprs-net.js` and `gsm-relay.js`) drives qemu
+through an engine: an object with the members below. `site/engine-wasm.js`
+makes it of the emscripten Module: the `_wasm_*` exports, the heap and
+MEMFS. `site/engine-native.js` is the native qemu run by the desktop or
+Android app, over [page-protocol.md](page-protocol.md)'s messages
+([native-ui.md](native-ui.md), section 7). A member the engine cannot do is
+not there (an export the dist lacks, a cap the binary lacks), and the UI
+leaves out what needs it.
+
+| | members |
+|---|---|
+| identity | `kind` (`"wasm"` or `"native"`); `module`, the emscripten Module (wasm) |
+| the run | `quit()`; native: `kill()`, `settled()`, `readRunFile(path)` |
+| counters | `vclock()`, `fbUpdates()`, `halts()`, `clockBanked()`; wasm: `insns()` |
+| the screen | `fbTakeDirty()`, `fbWidth()`, `fbHeight()`, `fbStride()`, `fbPixels(words)` (XRGB8888) |
+| keys | `sendKey(lnx, down)`, `sendKeyAfter(lnx, down, us)`, `keysQueued()`, `keyLastAt()` |
+| accessory | `accessoryPlug(name)` |
+| memory card | `cardWrites()`, `cardState()`, `cardDone()`, `cardEject()`, `cardInsert(path)`, `cardUnmount()`, `cardUnmountState()` |
+| microphone | `micPut(samples)`: 8 kHz samples in an `Int16Array`; returns how many qemu kept, and an empty one drops its queue |
+| the cell | `gsmState()`; wasm: `netAttach()`, `netPut(frame)`, `netTake()`; native: `netLocal` (the cell's IP side is qemu's own slirp) |
+| the relay | wasm: `relayReady()`, `relayOpen(on)`, `relayPut(bytes)`, `relayTake()` |
+| sound | wasm: `audioRing()` (the ring in the heap, for `audio-worklet.js`); native: `setMuted(on)`, `setRec(on)`, `setAudioSink(fn)`, `pageAudio` |
+| files and environment | `writeFile(path, bytes, { own })`, `readFile(path, from)`, `exists(path)`, `size(path)`, `setEnv(name, value)`, `tapSerial(path, onBytes)` |
+
+The command line is `boot()`'s, but for the options that name the engine's
+own devices (`wasmOptions` in `engine-wasm.js`, `nativeOptions` in
+`engine-native.js`): the display, the sound, the cell's IP side, the
+relay's chardev and the serial port. The native engine leaves the display
+and the sound to the app's bridge. `window.__emu` is the engine;
+`window.__qemu` is the emscripten Module, on wasm only.
 
 ## Native (Linux) reference builds
 

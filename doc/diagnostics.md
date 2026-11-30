@@ -93,7 +93,15 @@ build (`tools/perf/swab.sh`), and a census is a temporary patch
 Device tracing and the SIM are qemu options, not environment:
 `-debug-channels` (page `?trace=`) and `-device gsm-sim`.
 
-## Exports on `window.__qemu` (the emscripten module)
+## The engine on `window.__emu`, exports on `window.__qemu` (the emscripten module)
+
+`window.__emu` is the last run's engine, on wasm and natively: the members
+[architecture.md](architecture.md) lists under The engine, such as
+`__emu.vclock()`, `__emu.keysQueued()` or `__emu.cardState()`. Natively it
+is `engine-native.js`'s `NativeEngine`, whose `st` holds the last `STATUS`.
+On wasm, `window.__qemu` is the emscripten module the engine is made of,
+and the tools that drive the wasm build read its exports; natively it is
+null.
 
 `_wasm_fb_ptr/_width/_height/_stride/_take_dirty/_updates`,
 `_wasm_vclock` (guest ns), `_wasm_insns` (guest instructions executed),

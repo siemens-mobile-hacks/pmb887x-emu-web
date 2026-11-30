@@ -36,7 +36,7 @@ Android.
 (`qemu-system-arm.wasm`/`.js`) and never falls back to one; its engine is
 the native qemu, as on desktop. The wasm engine could not run in it anyway:
 an Android WebView cannot be cross-origin isolated, so it has no
-SharedArrayBuffer (`site/app.js:3714` says so to WebView users). The native
+SharedArrayBuffer (`site/app.js:3742` says so to WebView users). The native
 engine needs no isolation. The page's one other wasm module,
 `siemens-recalc.wasm` (device detection and Siemens keys, independent of
 qemu), stays: it is part of the UI, as on desktop.
@@ -83,8 +83,9 @@ qemu), stays: it is part of the UI, as on desktop.
 | Size | about 100 MB per package | about 7 MB per APK and ABI (section 8) |
 
 **What carries over unchanged:**
-- the facade engine, the page protocol ([page-protocol.md](page-protocol.md))
-  and the caps-driven removal of rows (native-ui.md § 8);
+- the native engine (`site/engine-native.js`), the page protocol
+  ([page-protocol.md](page-protocol.md)) and the caps-driven removal of rows
+  (native-ui.md § 8);
 - the phone layout and touch handling (`pointer: coarse` paths,
   `site/style.css:302`), and system Back through the page's history
   ([s75-ui-handoff/README.md](s75-ui-handoff/README.md):741);
@@ -206,9 +207,9 @@ and `REC_AUDIO` then bypasses the main thread.
   the host says `pageAudio`, and the time stretching covers a phone that
   cannot keep up.
 - **Mute** is the worklet's `active` word, as on wasm (`setRingActive`,
-  `site/app.js:2630`, posts it in feed mode), so no `MUTE` is needed.
+  `site/app.js:2597`, posts it in feed mode), so no `MUTE` is needed.
 - **Recordings keep their sound** through `recSound`
-  (`createMediaStreamDestination`, `site/app.js:2663`), as on the web.
+  (`createMediaStreamDestination`, `site/app.js:2630`), as on the web.
 - **The desktop gets the same mode for its recordings** (native-ui.md § 12,
   item 4): while a recording runs, a feed node wired only to `recSound`, with
   `REC` on; qemu still plays through pa, dsound or coreaudio.
@@ -256,8 +257,9 @@ All of it is `android/app/src/main/java/.../MainActivity.kt`.
 `android/app/src/main/assets/host/pmb-native.js`, over a `pmbHost` object
 (`addWebMessageListener`, the same origin only).
 - `caps()` → `{ version, caps, link: "webmessage", pageAudio: true, host:
-  "this device" }`. The host's name replaces the GPRS row's "this computer"
-  (`site/ui/running.js:236`).
+  "this device", shell: "android" }`. The host's name replaces the GPRS
+  row's "this computer" (`site/ui/running.js:237`); `pmb-native.js` adds
+  `shell`, which the UI's words for the app go by (section 6).
 - `open()` → a promise of a `MessagePort`. The host creates the channel
   (`createWebMessageChannel`), keeps one end and posts the other to the
   window (`postWebMessage`, tagged `pmbPort:<id>`); `site/native-link.js`
@@ -317,10 +319,12 @@ of its seconds on cores 0–5 (section 7).
   one, and removing the file goes back. A release build has no `run-as`.
 
 **One allowlist, two implementations, one set of vectors.**
-- The argv and environment translation exists in JS and in Kotlin.
-- `tests/fixtures/native-args.json` holds the page's recipe, caps and the
-  expected output (or refusal) for 20 cases and 15 run paths, written by
-  `tools/gen-native-args.mjs` from `bridge.mjs` and read through.
+- The allowlist for the command line the page builds for a native run
+  (`boot()` with `engine-native.js`'s `nativeOptions`) exists in JS and in
+  Kotlin. Both put the host's display and sound first.
+- `tests/fixtures/native-args.json` holds that command line, the caps and
+  the expected output (or refusal) for 24 cases and 15 run paths, written
+  by `tools/gen-native-args.mjs` from `bridge.mjs` and read through.
 - `tests/unit/native-args-vectors.test.mjs` and the JVM tests
   (`android/app/src/test/.../BridgeTest.kt`) both run it, so the two cannot
   drift.
@@ -349,9 +353,10 @@ Each change is a no-op on the web and on desktop.
 | `engine-native.js` | `REC` (`setRec`, sent again after `HELLO`) and `REC_AUDIO` to an audio sink (`setAudioSink`, `onAudio`). With `pageAudio`, the page mutes, so `setMuted` (qemu's `MUTE`) is left out. |
 | `app.js` audio | `attachFeed` makes the feed node: with `pageAudio` at `attachAudio`, wired to the speaker; on desktop only while a recording runs, wired to `recSound` alone. `startRun` makes the AudioContext and `soundSupported` is true with `pageAudio`. |
 | `site/audio-worklet.js` | The feed mode (section 4). |
-| `downloadBlob` (`site/app.js:2234`) | `pmbNative.save(blob, name)` when the host has it. A WebView's `DownloadListener` gets a `blob:` URL it cannot fetch. Export, the serial log, screenshots and recordings all go through this one function. |
-| `site/ui/running.js:236` | The GPRS row names the host as the shell does (`B.s.hostName`): "this device" on Android, "this computer" on desktop. |
-| the folder card | Nothing on the page. WebView 157 has `showDirectoryPicker` with no picker behind it (every call rejects at once with an `AbortError`), so `pmb-native.js` removes it at document start, and `folderApi` (`site/app.js:4017`) drops folder sync. A host version on Android's tree picker is later work. |
+| `downloadBlob` (`site/app.js:2228`) | `pmbNative.save(blob, name)` when the host has it. A WebView's `DownloadListener` gets a `blob:` URL it cannot fetch. Export, the serial log, screenshots and recordings all go through this one function. |
+| `site/ui/running.js:237` | The GPRS row names the host as the shell does (`B.s.hostName`): "this device" on Android, "this computer" on desktop. |
+| `site/ui/words.js` | The UI's words where the web's are false in the app: "on this device", "Cached in this app", "Restart the app.", Android's settings for a refused mic (`B.s.shell`). Help ▸ Calls and SMS is left out with no relay. |
+| the folder card | Nothing on the page. WebView 157 has `showDirectoryPicker` with no picker behind it (every call rejects at once with an `AbortError`), so `pmb-native.js` removes it at document start, and `folderApi` (`site/app.js:3986`) drops folder sync. A host version on Android's tree picker is later work. |
 
 **Big files stay as on the web.** The page holds the user's files in memory,
 as it does in Chrome on Android today. A 2 GiB card image will hit a WebView
@@ -603,7 +608,7 @@ id and the same key forever, or users must uninstall first.
 | Alternative | Why not |
 |---|---|
 | The page in Chrome, as today | No install, but bounds-checked wasm on one thread: x0.29–0.93 (section 1). |
-| The wasm engine in a WebView | Does not start: a WebView cannot be cross-origin isolated (`site/app.js:3714`). |
+| The wasm engine in a WebView | Does not start: a WebView cannot be cross-origin isolated (`site/app.js:3742`). |
 | A Trusted Web Activity | Chrome in an app frame: the same wasm engine at the same speed. |
 | Capacitor or Cordova | A WebView plus a plugin bridge whose calls are JSON (bytes as base64), so frames and sound would need a side channel anyway. A framework for what is a few Kotlin files. |
 | qemu in the app's process over JNI (as Limbo did), or in a separate `android:process` service | No exec from the library directory and no phantom-process rules. But qemu's `exit()`, its signals and its global state would live inside an ART process, and Restart needs a fresh process anyway. The fallback if executing from `nativeLibraryDir` is ever closed. |

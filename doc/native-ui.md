@@ -51,10 +51,11 @@ and leaves one UI to maintain for the web and the desktop.
 
 1. **qemu gets a display backend, `-display page`.** It speaks the page's
    engine API over a socket instead of through wasm exports.
-2. **The page gets a second engine, `site/engine-native.js`:** an object
-   with the wasm Module's shape (its `_wasm_*` exports, `HEAPU8`, `ENV` and
-   the MEMFS calls `app.js` makes), so `app.js` drives a native qemu with
-   the code that drives the wasm one.
+2. **The page gets a second engine, `site/engine-native.js`.** `app.js`
+   drives an engine by its members ([architecture.md](architecture.md), The
+   engine): `site/engine-wasm.js` makes them of the wasm build's exports,
+   `engine-native.js` of `-display page`'s messages, so `app.js` drives a
+   native qemu with the code that drives the wasm one.
 3. **Electron hosts it.** Its main process spawns qemu and relays the socket
    to the page. Its renderer is the page, with the UI unchanged.
 4. **Sound does not go through the page.** qemu plays it through its own
@@ -87,7 +88,7 @@ is the candidate (section 4).
 ## 3. What the page needs from an engine
 
 The UI (`site/ui/*`) never touches the engine. It reads one snapshot
-(`B.s`) and calls actions on `uiBridge` (`site/app.js:3726`), and it hears
+(`B.s`) and calls actions on `uiBridge` (`site/app.js:3816`), and it hears
 events on `uiBus` (`site/app.js:100`); see [ui.md](ui.md). Everything
 engine-facing is in four places:
 - `site/app.js`
@@ -95,30 +96,30 @@ engine-facing is in four places:
 - `site/gsm-relay.js`
 - `site/mic.js`
 
-The interface is:
+They drive an engine by its members ([architecture.md](architecture.md),
+The engine), and the argv and environment `boot()` builds. The wasm
+engine (`site/engine-wasm.js`) makes the members of:
 - 38 exports: 37 in `qemu/ui/page-wasm.c` and `wasm_audio_ring_ptr` in
   `qemu/audio/wasmaudio.c`
 - the MEMFS paths
-- the heap: the framebuffer (`startPainting` in `site/app.js`), the audio
-  ring (`site/audio-worklet.js` reads it), and the buffers the page fills
-  before a call: the accessory name, the card path, GPRS frames, relay
-  bytes and mic samples
-- the argv and environment `boot()` builds (`site/app.js`)
+- the heap: the framebuffer, the audio ring (`site/audio-worklet.js` reads
+  it), and the buffers it fills before a call: the accessory name, the
+  card path, GPRS frames, relay bytes and mic samples
 
-The table lists each of these by feature. The last column is upstream qemu
+The table lists what each feature takes. The last column is upstream qemu
 master (`827e5a7e62`, 2026-11-24); "with `-display page`" means with the
 port on the qemu branch `page-upstream` (section 4). pmb887x-emu pins an
 older `3403936c99`.
 
 | Feature | wasm today | native | upstream qemu |
 |---|---|---|---|
-| LCD | `wasm_fb_*`: a staging buffer read from the heap on each animation frame (`app.js:2701`). `ui/page.c` polls the console adaptively, because the LCD redraws only when polled (`hw/lcd/lcd.c:489-515`). | `FB` messages, on change, one in flight per credit | with `-display page` |
+| LCD | `wasm_fb_*`: a staging buffer read from the heap on each animation frame (`app.js:2782`). `ui/page.c` polls the console adaptively, because the LCD redraws only when polled (`hw/lcd/lcd.c:489-515`). | `FB` messages, on change, one in flight per credit | with `-display page` |
 | Keys | `wasm_send_key` → ring → bottom half | `KEY` | with `-display page` |
-| Type letters | `wasm_send_key_after` spaces each edge in guest time (`ui/page.c:170`, `page_key_push`). `pumpTyping` polls `wasm_keys_queued` and `wasm_key_last_at` every 5 ms (`app.js:3436-3519`). | `KEY{seq, after_us}`; the last key handed over and its guest time come back in `STATUS` | with `-display page`. QMP `send-key` does hold in guest time, but one hold for the whole list, released in reverse order, in whole ms, with no gap between two lists (`ui/input.c:692-716`). |
+| Type letters | `wasm_send_key_after` spaces each edge in guest time (`ui/page.c:170`, `page_key_push`). `pumpTyping` polls `wasm_keys_queued` and `wasm_key_last_at` every 5 ms (`app.js:3556-3601`). | `KEY{seq, after_us}`; the last key handed over and its guest time come back in `STATUS` | with `-display page`. QMP `send-key` does hold in guest time, but one hold for the whole list, released in reverse order, in whole ms, with no gap between two lists (`ui/input.c:692-716`). |
 | Start, Stop, exit | emscripten `arguments`/`ENV`, `wasm_quit`, `onExit(code)` | spawn with argv/env, `QUIT`, the process exit code | yes |
 | Files | MEMFS: `/data/fullflash.bin` and its `.cfi-*` sidecars, `/data/card.img`, `/boards` from boards.tar. Export and Restart read them back. | a per-run directory with the same files; Export copies out of it | yes |
-| Serial log, Firmware EXIT | a tap on `/serial.log`'s MEMFS stream (`app.js:2334`) | `CHAN{serial}` | yes |
-| HUD, stall check | `wasm_vclock`, `wasm_insns`, `wasm_halts`, `wasm_fb_updates`, `wasm_clock_banked`. The stall check (`app.js:3065`) watches insns, halts and LCD updates. | `STATUS`. Native TCG has no cheap instruction count, so the HUD has no MIPS and the stall check watches the guest clock, halts and LCD updates. | clock and LCD updates with `-display page`; halts and the banked clock no |
+| Serial log, Firmware EXIT | a tap on `/serial.log`'s MEMFS stream (`engine-wasm.js` `tapSerial`) | `CHAN{serial}` | yes |
+| HUD, stall check | `wasm_vclock`, `wasm_insns`, `wasm_halts`, `wasm_fb_updates`, `wasm_clock_banked`. The stall check (`app.js:3146`) watches insns, halts and LCD updates. | `STATUS`. Native TCG has no cheap instruction count, so the HUD has no MIPS and the stall check watches the guest clock, halts and LCD updates. | clock and LCD updates with `-display page`; halts and the banked clock no |
 | Accessory | `wasm_accessory_buf/plug` → QOM `accessory` | `ACCESSORY` | yes (`hw/misc/phone/accessory-connector.c:417`) |
 | Memory card at boot | `-drive if=sd` on the MEMFS image | the same on the run directory's image | yes (`hw/arm/pmb887x/mci.c`, newer than pmb887x-emu's pin) |
 | Memory card while running | `wasm_card_*` (eject, insert, unmount, sync) through card assist | `CARD`, states in `STATUS` | no (card assist is this fork's) |
@@ -249,81 +250,95 @@ run.
 
 ## 7. The page: the native engine
 
-**`site/engine-native.js` is a Module with the wasm build's shape.** When
-the shell is there (`globalThis.pmbNative`, from Electron's preload),
-`app.js` loads it in place of the emscripten factory and calls it as it
-calls the wasm one: `factory({ arguments, preRun, onExit, print, printErr })`,
-then the `_wasm_*` exports, `HEAPU8`, `ENV`, and the MEMFS calls `app.js`
-makes (`writeFile`, `readFile`, `mkdirTree`, `analyzePath`, `stat`,
-`lookupPath`, `open`/`read`/`close`).
+**`site/engine-native.js` is the native engine.** When the shell is there
+(`globalThis.pmbNative`, from Electron's preload or the Android app's
+`pmb-native.js`), `app.js` loads it in place of the emscripten factory and
+calls it as it calls the wasm one: `factory({ arguments, preRun, onExit,
+print, printErr })`. `preRun` gets the engine, to write the run's files and
+environment into, and the factory resolves to it once qemu has started. It
+has the members `app.js` drives either engine by
+([architecture.md](architecture.md), The engine); `site/engine-wasm.js`
+makes the other engine of the emscripten Module.
 
-**Why a facade, not an engine interface.** The first plan moved the wasm
-engine's code out of `app.js` into an `engine-wasm.js` behind a new
-interface. The facade leaves every line the wasm engine runs as it is, so
-the web cannot regress, and `app.js` changes only at the seams below. The
-UI's side (`uiBridge`, plain data in `B.s`) does not change either. That
-also keeps the UI free to move to SolidJS: nothing in the engine, the
-bridge or the shell knows what draws the UI.
+**From a facade to an engine interface.** The first `engine-native.js`
+imitated the emscripten Module: the `_wasm_*` exports, a `HEAPU8` the page
+wrote names, card paths and mic samples into, `ENV`, and the MEMFS calls
+`app.js` made, down to the serial node's `stream_ops`. That left every line
+the wasm engine ran as it was. The page now calls members named for what
+they do (`vclock()`, `cardInsert(path)`, `micPut(samples)`,
+`writeFile(path, bytes)`), which `engine-wasm.js` makes of the exports, the
+heap and MEMFS, with the calls in the order the page made them before. The
+UI's side (`uiBridge`, plain data in `B.s`) did not change, which keeps the
+UI free to move to SolidJS: nothing in the engines, the bridge or the shell
+knows what draws the UI.
 
-**What the object does:**
-- **Exports by caps.** An export whose feature the qemu lacks is not
-  defined, so `app.js`'s existing checks (`m._wasm_card_writes`,
-  `m._wasm_mic_put`, ...) take the path they take on a dist without it.
-- **`HEAPU8`** is a plain buffer: the accessory name, the card path and the
-  mic samples at fixed offsets, and the screen after them. Each `FB`
-  message is copied in and a credit goes back at once; `_wasm_fb_take_dirty`
-  says a frame came.
+**What the native engine does:**
+- **Members by caps.** A member whose feature the qemu lacks is not
+  defined, so `app.js`'s checks (`m.cardWrites`, `m.micPut`, ...) take the
+  path they take on a wasm dist without the export.
+- **The screen.** Each `FB` message is copied into the engine's screen
+  (`fbPixels()`) and a credit goes back at once; `fbTakeDirty()` says a
+  frame came.
 - **A `STATUS` mirror.** The clock, the counters and the card's state answer
   synchronously from the last `STATUS`. `guestWait` polls the clock every
   5 ms, so a mirror up to 20 ms old only lengthens a wait slightly.
 - **The key queue is counted, not mirrored.** `keysTaken` checks the queue
   right after sending (`pumpTyping`); a mirror that still said 0 would let
   typing run ahead of the phone. Each `KEY` carries a sequence number,
-  `STATUS` the last one done, and `_wasm_keys_queued` is sent minus done.
-  Keys before `HELLO` are dropped, as the wasm exports drop keys sent before
-  the machine exists.
-- **Card commands take effect at once.** `cardUnmount` issues the unmount and
-  polls for its pending state right away; `page-wasm.c` sets that state on the
-  caller's thread for exactly this reason. The facade sets it when it sends
-  the command, and `STATUS` carries the last command qemu applied, so an
-  older `STATUS` can't undo it.
-- **Files.** What the page writes into MEMFS before the run (`/boards`,
-  `/data`) goes to the bridge before the start message; a `/data` file
-  written during the run (a card image before an insert) goes at once.
-  Files travel in pieces of at most 8 MiB both ways (a fullflash can be
-  hundreds of MB, more than one IPC message should carry). When the run
-  ends, the bridge sends the run directory's `/data` back before the exit,
-  so Restart, Phone stopped's Export and the card's last pull read them
-  synchronously, as on wasm. While the run lasts, Export and the card sync
-  read the run directory through `readRunFile()`. After a force stop, a
-  read waits for the exit, so it gets the files as qemu left them, and
+  `STATUS` the last one done, and `keysQueued()` is sent minus done. Keys
+  before `HELLO` are dropped, as the wasm exports drop keys sent before the
+  machine exists.
+- **Card commands take effect at once.** `cardUnmount()` issues the unmount
+  and the page polls for its pending state right away; `page-wasm.c` sets
+  that state on the caller's thread for exactly this reason. The engine
+  sets it when it sends the command, and `STATUS` carries the last command
+  qemu applied, so an older `STATUS` can't undo it.
+- **Files.** What the page writes into the engine before the run
+  (`/boards`, `/data`) goes to the bridge before the start message; a
+  `/data` file written during the run (a card image before an insert) goes
+  at once. Files travel in pieces of at most 8 MiB both ways (a fullflash
+  can be hundreds of MB, more than one IPC message should carry). When the
+  run ends, the bridge sends the run directory's `/data` back before the
+  exit, so Restart, Phone stopped's Export and the card's last pull read
+  them synchronously, as on wasm. While the run lasts, Export and the card
+  sync read the run directory through `readRunFile()`. After a force stop,
+  a read waits for the exit, so it gets the files as qemu left them, and
   Restart waits for the same (`settled()`). The Export panel's sizes (flash
   and card, read on each draw; the EFA only on a click) come from the
   page's own copies, which a run never resizes.
-- **The serial log.** Channel 0's bytes are written through
-  `/serial.log`'s `node.stream_ops.write`, the function `app.js`'s tap wraps
-  (`tapSerial`), so the serial view and the Firmware EXIT report work
-  unchanged.
-- **Beyond the wasm ABI:** `native`, `kill()`, `setMuted()` (with the `MUTE`
-  cap), `readRunFile()`, `settled()` and `netLocal`.
+- **The serial log.** Channel 0's bytes are kept as `/serial.log` and
+  handed to `tapSerial()`'s callback as they come, so the serial view and
+  the Firmware EXIT report work as on wasm.
+- **The command line.** `nativeOptions` names the native engine's devices
+  in `boot()`'s command line: `-netdev user,id=net0` (slirp),
+  `-chardev page-relay,id=gsmrelay`, and `-chardev page-serial,id=pgser
+  -serial chardev:pgser`. The display and the sound are the bridge's
+  (section 9).
+- **Beyond the wasm engine's members:** `kill()`, `setMuted()` (with the
+  `MUTE` cap), `setRec()` and `setAudioSink()` (with `REC_AUDIO`),
+  `readRunFile()`, `settled()`, `netLocal` and `pageAudio`.
 
 **The seams in `app.js`**, each a no-op on the wasm engine:
 
 | Where | On the native engine |
 |---|---|
 | `loadFactory`, `startEngine`, `ensureEngine` | `engine-native.js`'s factory; no wasm fetched or prefetched |
+| `boot()` | the native engine's options (`nativeOptions`); no `?lockstep=` variables, which are the wasm64 backend's |
 | the isolation check | skipped: only the wasm engine needs cross-origin isolation |
 | `forceStop` | `m.kill()` ends the process |
-| `cardPull`, `cardInsertNow`, `downloadMemfs` | read the run directory with `readRunFile()` |
+| `cardPull`, `cardInsertNow`, `downloadRunFile` | read the run directory with `readRunFile()` |
 | `cardStop` | a qemu without card assist counts no writes, so its folder card is pulled at the end of every run |
-| `startRun`, `audioRate`, `attachAudio`, `setSound` | no AudioContext; the Sound switch sends `MUTE` |
+| `startRun`, `attachAudio`, `setSound` | no AudioContext; the Sound switch sends `MUTE` |
 | `metricTokens`, `hudTick`, `trackStall` | no MIPS token, halt/s only with the halts cap; the stall check also watches the guest clock |
 | `GprsNet` | local mode: it follows the cell's state and dials nothing, since slirp is inside qemu; the GPRS row says "Connected to: this computer" |
 | `diagnostics()` | `engine: { native, version, caps }` |
 
 **What `B.s` gains** (plain values): `native`, `netUnknown`,
-`soundSupported`, `cardLive`. `micSupported` follows the caps before Start
-too.
+`soundSupported`, `cardLive`, `hostName` (what the app calls the machine:
+"this computer", or "this device" from Android's caps) and `shell` (the app
+as it names itself in its caps: `"electron"` or `"android"`; null on the
+web), from which `site/ui/words.js` words the UI for the app it is in.
+`micSupported` follows the caps before Start too.
 
 **Two leaks in the bridge remain:** `B.s.gprs` and `B.s.relay` are live
 objects, and the UI calls `relay.setPresence()` directly
@@ -336,11 +351,12 @@ run directory. The user's files are never written, as on the web.
 ## 8. Capabilities: the UI without missing features
 
 **A feature the qemu lacks is absent from the UI, not greyed out.** The page
-already checks for an export before it uses a feature or shows its row
-(`_wasm_net_attach`, `_wasm_gsmrelay_ready`, `_wasm_card_writes`, the
-key-queue trio, `_wasm_accessory_plug`, `_wasm_mic_put` in `site/mic.js`).
-The native engine defines only the exports its qemu's caps allow, so those
-checks do the removing. Where the UI drew a row whatever the engine, `B.s`
+checks for an engine's member before it uses a feature or shows its row
+(`netAttach`, `relayReady`, `cardWrites`, the key-queue trio,
+`accessoryPlug`, `micPut` in `site/mic.js`). Each engine defines only the
+members its qemu can do: the wasm engine those whose export the dist has,
+the native engine those its qemu's caps allow. So those checks do the
+removing. Where the UI drew a row whatever the engine, `B.s`
 now says, in plain values: `micSupported`, `soundSupported`, `cardLive`,
 `netUnknown`.
 
@@ -367,23 +383,28 @@ so the probe needs no board or firmware.
 
 **`desktop/bridge.mjs`** is plain Node (no Electron), so tests and tools can
 drive it too.
-- **It takes the argv and environment the page builds for the wasm engine**
-  (`boot()` in `site/app.js`) and makes them a native run's. Every option and
-  variable must be one `boot()` builds; anything else is refused, so a
-  renderer cannot run arbitrary qemu options or preload libraries.
-  `PMB_DEV=1` lets a `?qargs=` experiment through. The substitutions:
-  - `-display wasm` → `-display page,chardev=pg` and the link's chardev;
-  - `-audio wasm,…` → the host's backend (`PMB_AUDIO`), or none given, so
-    qemu picks its default;
-  - `-netdev hubport,…` → `-netdev user` (slirp), as pmb887x-emu
-    (`src/main.cpp:539-540`) and `tools/gprscheck.mjs` run the cell natively;
-  - `-serial file:/serial.log` → a `page-serial` chardev (channel 0);
-  - `-chardev wasm-gsm` → a `page-relay` chardev with the `RELAY` cap, else
-    dropped with the gsm-bts `relay=` property;
-  - `-object pmb887x-card-assist` dropped without the `CARD` cap;
-    `vcpu-timers-bank` and `vcpu-timers-idle-lead` dropped without `BANKED`;
-  - MEMFS paths (`-drive file=`, `PMB887X_BOARD`) → the run directory's.
-- **A run directory** stands in for MEMFS: `boards/` (from the page's
+- **It takes the argv and environment the page builds for a native run**
+  (`boot()` in `site/app.js`, with `site/engine-native.js`'s
+  `nativeOptions`) and makes them this run's. Every option and variable
+  must be one `boot()` builds; anything else is refused, the wasm engine's
+  options and `W64_` variables among them, so a renderer cannot run
+  arbitrary qemu options or preload libraries. `PMB_DEV=1` lets a `?qargs=`
+  experiment through. What the bridge does:
+  - puts its own display first, `-display page,chardev=pg` and the link's
+    chardev, then its sound: the host's backend (`PMB_AUDIO`), or none
+    given, so qemu picks its default. The page sends neither;
+  - takes `-netdev user` (slirp), as pmb887x-emu (`src/main.cpp:539-540`)
+    and `tools/gprscheck.mjs` run the cell natively, and the `page-serial`
+    chardev (channel 0) with `-serial chardev:pgser`;
+  - takes the `page-relay` chardev with the `RELAY` cap, else drops it with
+    the gsm-bts `relay=` property;
+  - drops `-object pmb887x-card-assist` without the `CARD` cap, and
+    `vcpu-timers-bank` and `vcpu-timers-idle-lead` without `BANKED`;
+  - turns the engine's paths (`-drive file=`, `PMB887X_BOARD`) into the
+    run directory's.
+  `tests/fixtures/native-args.json` (`tools/gen-native-args.mjs`) holds
+  `bridge.mjs` and the Android app's `Bridge.kt` to the same cases.
+- **A run directory** holds the engine's files: `boards/` (from the page's
   `boards.tar`, as on the web) and `data/` (the flash and its sidecars, the
   card image). It is removed when the run ends, after its `data/` has gone
   back to the page.
@@ -455,9 +476,11 @@ drive it too.
   404.
 
 **Testing.**
-- `tests/unit/desktop-bridge.test.mjs`: the argv translation, the allowlist
-  and the framing. `tests/unit/engine-native.test.mjs`: the facade's exports
-  by caps, keys, card commands, frames, the serial tap and the files at exit.
+- `tests/unit/desktop-bridge.test.mjs`: the command line the bridge builds,
+  the allowlist and the framing. `tests/unit/engine-native.test.mjs`: the
+  native engine's members by caps, keys, card commands, frames, the serial
+  tap and the files at exit; `tests/unit/engine-wasm.test.mjs` the wasm
+  engine's over a fake Module.
 - `tools/desktop-smoke.mjs` starts the app and attaches Playwright over
   CDP once its window has loaded the page (a debugger attached while the
   window is being created, as `_electron.launch` does, hangs it now and
@@ -819,7 +842,9 @@ Each step ends on a gate; nothing moves on while a gate is red.
 4. **The qemu window.** Does it stay available (GTK/Cocoa via the CLI) next
    to the app? This proposal assumes yes.
 5. **Who builds the qemu command line natively?**
-   - Option A, the bridge: it ports the page's boot recipe.
+   - Option A, the page and the bridge, as now: the page builds it
+     (`boot()` with `nativeOptions`), and the bridge checks it and adds
+     the display and the sound (section 9).
    - Option B, the launcher: `pmb887x-emu` grows a flag that appends
      `-display page,…`. Its multi-threaded ESN recovery and its board lookup
      would then serve the app.

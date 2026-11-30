@@ -5,9 +5,10 @@ How a native qemu-system-arm and the page talk.
 **What it is.** One byte stream, a qemu chardev on one end and the host bridge
 (`desktop/bridge.mjs`) on the other, carrying framed binary messages. The
 page itself never sees the stream: the bridge relays the messages over a
-`MessagePort`, and `site/engine-native.js` implements the wasm engine's
-export ABI (`ui/page-wasm.c`) on top of them, so `app.js` drives a native qemu
-through the same calls it makes on the wasm one.
+`MessagePort`, and `site/engine-native.js` makes the page's engine of them:
+the members `app.js` drives either engine by ([architecture.md](architecture.md),
+The engine), so `app.js` drives a native qemu through the same calls it
+makes on the wasm one.
 
 **How it relates to wasm.** The wasm build does not use this protocol: there
 the page calls the exports in shared memory. Both builds share the same core
@@ -142,17 +143,17 @@ a command has been applied, so that nothing waits a full period for those.
 | Offset | Field | Meaning |
 |---|---|---|
 | 0 | `i64 vclock_ns` | `qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL)` |
-| 8 | `u64 fb_updates` | console blits so far (`wasm_fb_updates`) |
+| 8 | `u64 fb_updates` | console blits so far (`page_fb.updates`; wasm: `wasm_fb_updates`) |
 | 16 | `u64 halts` | idle halts (0 without `HALTS`) |
-| 24 | `i64 key_last_at_ns` | guest time the last key edge was handed to the phone (`wasm_key_last_at`) |
+| 24 | `i64 key_last_at_ns` | guest time the last key edge was handed to the phone (`page_keys.last_at`; wasm: `wasm_key_last_at`) |
 | 32 | `u32 key_seq_done` | every `KEY` up to this `seq` has been handed to the phone or dropped: the `seq` of the last edge handed over while edges are queued, and the last `KEY` received once the queue is empty (0 before any) |
 | 36 | `u32 cmd_seq_done` | `seq` of the last `ACCESSORY` or `CARD` command qemu has received and applied the immediate effect of (see below); a command ignored for a missing cap counts as done |
-| 40 | `i32 card_state` | `wasm_card_state` (−1 without `CARD`) |
-| 44 | `i32 card_writes` | `wasm_card_writes` |
-| 48 | `i32 card_done` | `wasm_card_done` |
-| 52 | `i32 card_unmount` | `wasm_card_unmount_state` |
-| 56 | `i32 gsm_state` | `wasm_gsm_state` bits (−1 without `GSM_STATE` or no cell) |
-| 60 | `u8 banked` | `wasm_clock_banked` |
+| 40 | `i32 card_state` | what the firmware knows of the card (`pmb887x_card_state`, card-assist.c; wasm: `wasm_card_state`); −1 without `CARD` |
+| 44 | `i32 card_writes` | the phone's writes to the card so far (`pmb887x_card_writes`; wasm: `wasm_card_writes`) |
+| 48 | `i32 card_done` | card operations finished so far, an eject and an insert one each (`page_card_done`; wasm: `wasm_card_done`) |
+| 52 | `i32 card_unmount` | the unmount's state (`pmb887x_card_unmount_state`; wasm: `wasm_card_unmount_state`) |
+| 56 | `i32 gsm_state` | gsm-bts's `ms-state` bits (wasm: `wasm_gsm_state`); −1 without `GSM_STATE` or no cell |
+| 60 | `u8 banked` | `cpu_clock_banked()`: the guest is still in `vcpu-timers-bank`'s window, where time lost to the host is caught up (wasm: `wasm_clock_banked`) |
 | 61 | `u8[3]` | 0 |
 
 **Mirrors and sequence numbers.**
@@ -168,15 +169,15 @@ a command has been applied, so that nothing waits a full period for those.
 
 | Type | Name | Payload |
 |---|---|---|
-| 0x81 | `KEY` | `u32 seq`, `u32 linux_keycode`, `u8 down`, `u8[3] 0`, `i32 after_us` (−1 = now; otherwise as `wasm_send_key_after`: guest µs after the previous edge's hand-over) |
+| 0x81 | `KEY` | `u32 seq`, `u32 linux_keycode`, `u8 down`, `u8[3] 0`, `i32 after_us` (−1 = now; otherwise guest µs after the previous edge's hand-over; wasm: `wasm_send_key_after`) |
 | 0x82 | `FB_CREDIT` | `u32 count` |
 | 0x83 | `QUIT` | none: `qemu_system_shutdown_request(SHUTDOWN_CAUSE_HOST_QMP_QUIT)` |
-| 0x84 | `ACCESSORY` | `u32 seq`, then the profile name (ASCII, < 64 bytes), as `wasm_accessory_plug` |
-| 0x85 | `CARD` | `u32 seq`, `u8 op` (1 eject, 2 insert, 3 unmount), `u8[3] 0`, then for insert the image path (UTF-8, < 512 bytes), as `wasm_card_eject`/`_insert`/`_unmount` |
-| 0x86 | `MIC` | S16LE mono samples at 8 kHz; an empty payload flushes, as `wasm_mic_put(0)` |
+| 0x84 | `ACCESSORY` | `u32 seq`, then the profile name (ASCII, < 64 bytes) for the accessory connector (wasm: `wasm_accessory_plug`) |
+| 0x85 | `CARD` | `u32 seq`, `u8 op` (1 eject, 2 insert, 3 unmount), `u8[3] 0`, then for insert the image path (UTF-8, < 512 bytes); wasm: `wasm_card_eject`/`_insert`/`_unmount` |
+| 0x86 | `MIC` | S16LE mono samples at 8 kHz for the mic ADC (`page_mic_put`); an empty payload drops what is queued (wasm: `wasm_mic_put`) |
 | 0x87 | `MUTE` | `u8 on`: every mixing-engine output plays silence in place of the mix, at the same rate. A voice opened with `mixing-engine=off` is not covered, and `REC_AUDIO` still gets the mix. |
 | 0x88 | `CHAN` | `u8 channel`, then the bytes (relay input); bytes the relay's input ring has no room for are dropped |
-| 0x89 | `CHAN_OPEN` | `u8 channel`, `u8 open`, as `wasm_gsmrelay_open` |
+| 0x89 | `CHAN_OPEN` | `u8 channel`, `u8 open` (wasm: `wasm_gsmrelay_open`) |
 | 0x8A | `REC` | `u8 on`: a capture on the default audio backend, the one the board's sound plays through |
 | 0x8B | `PAUSE` | `u8 on`: QMP's `stop` (`vm_stop(RUN_STATE_PAUSED)`): guest time stops with the guest, so keys, sound and the cell hold too; off restarts a guest this message stopped and nothing else. The Android app's host sends it while the app is off screen. |
 
