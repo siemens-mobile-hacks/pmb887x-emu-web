@@ -12,7 +12,7 @@ on Linux) to Android, with the same UI, the same native engine
 | qemu for Android (section 3) | `scripts/build-android-qemu.sh` builds arm64-v8a and x86_64. On Android 9's own bionic in this container (`scripts/android-bionic.sh`), both pass all 21 checks of `tools/page-proto-check.mjs`, `PAUSE` and `END` included (arm64 under qemu-user). |
 | The page (section 6) | `site/native-link.js`, the worklet's feed mode, `pageAudio`, the `open()` and `save()` seams; unit tests. No-ops on the web and on desktop. |
 | The app (section 5) | `android/` (Gradle, Kotlin) and `scripts/build-android.sh` build the debug and release APKs of both ABIs; the JVM tests pass, `Bridge.kt` on the test vectors `desktop/bridge.mjs` is tested against. |
-| On a phone (section 7) | On a Motorola One 5G Ace (Android 11, 2026-11-29) `tools/android-smoke.mjs` passes all 26 checks, the R8 release build's included, and `page-proto-check --adb` its 21; GPRS works end to end. The Pixel 8 Pro runs it with sound. Speed is open: on the Motorola qemu's vCPU stayed on the little cores (x0.24–0.41). |
+| On a phone (section 7) | On a Motorola One 5G Ace (Android 11, 2026-11-29) `tools/android-smoke.mjs` passes all 26 checks, the R8 release build's included, and `page-proto-check --adb` its 21; GPRS works end to end. The Pixel 8 Pro runs it with sound. With qemu on the fast cores the app runs stopwatch and towerblox 1.4x as fast as the page in Chrome, and bobby in real time (x0.807 in Chrome). |
 
 ## 1. Why
 
@@ -408,7 +408,7 @@ APK unless noted, 2026-11-29, battery 11–23 %, in short batches.
 | Area | Test | How | Result |
 |---|---|---|---|
 | Install | `adb install -r` over the app keeps its data | smoke `install` (a marker file through `run-as`) | pass |
-| | The release (R8) APK, signed with the debug key (`apksigner`, `~/.android/debug.keystore`), over the debug one, then the core checks | smoke `install,release` with `--apk` | pass: starts in 412–638 ms, Start runs qemu, the page plays (an AAudio player of the app's uid, `dumpsys audio`), Home pauses it (1 tick in 4 s), a force-stop leaves no qemu |
+| | The release (R8) APK, signed with the debug key (`apksigner`, `~/.android/debug.keystore`), over the debug one, then the core checks | smoke `install,release` with `--apk` | pass: starts in 412–945 ms, Start runs qemu, the page plays (an AAudio player of the app's uid, `dumpsys audio`), Home pauses it (1 tick in 4 s), a force-stop leaves no qemu |
 | Launch | The page at its origin, the caps probe, no run or probe directory left | smoke `launch` | pass: cold start 594–899 ms, caps 0x77f, `pageAudio` |
 | | A WebView without the features the app checks gets the update message | needs an un-updated Android 9 WebView | not run |
 | Presets | Cancel mid-download | smoke `preset` | pass: at 1.7 of 32 MiB, nothing cached, no qemu |
@@ -446,7 +446,7 @@ APK unless noted, 2026-11-29, battery 11–23 %, in short batches.
 | | Killed by the system in the background (`am kill`) | smoke `killed` | pass: no qemu; the next start removes the run directory |
 | | The renderer gone | smoke `crash` (DevTools `Page.crash`) | pass: the same app process, a new page, the run ended |
 | qemu | The protocol on the phone | `page-proto-check --adb` | pass: 21 of 21 in 31 s (battery 11 %) |
-| Speed | The "On a phone" method of performance.md, the app against Chrome | | pending: needs 60 % battery |
+| Speed | The "On a phone" method of performance.md, the app against Chrome | scenebench attached to the app (`SCENEBENCH_PAGE`) and to Chrome 158, alternating | the app ahead: stopwatch 1.42x, towerblox 1.40x, bobby real time against x0.807 (below) |
 | Not possible here | An x86_64 phone, an Android 9 or 10 phone, a store install | | not run |
 
 **Fixed on the way** (`eace485`):
@@ -467,11 +467,27 @@ closed stream as their end; the second build runs, with sound.
 
 ### Speed
 
-The method is the "On a phone" one of performance.md: towerblox, stopwatch
-and bobby, the app against the page in Chrome on the same phone, in
-alternating runs, at 60 % battery or more. Where the vCPU thread runs is
-read from `/proc/<qemu>/task/<tid>/stat` (field 39; the thread is named
-`CPU 0/TCG`, with a space, so the fields are counted after the `)`).
+**The method** is performance.md's "On a phone" one.
+- **The scenes:** towerblox, stopwatch and bobby, the app against the page
+  in Chrome on the same phone, in alternating runs.
+- **The phone state.** The battery level does not change the Motorola's
+  speed: battery saver, the thermal status and the big cores'
+  `scaling_max_freq` do. So the battery level, `settings get global
+  low_power`, the thermal status and cpu6's `scaling_max_freq` are read
+  before and after each run. A batch stops when any of the last three
+  changes.
+- **The vCPU's core** is read from `/proc/<qemu>/task/<tid>/stat` (field
+  39). The thread is named `CPU 0/TCG`, with a space, so the fields are
+  counted after the `)`.
+- **The app's side.** scenebench takes the app's own page, with the app
+  started and its WebView's DevTools tunnelled:
+  - `node tools/perf/adbtun.mjs listen 9223
+    localabstract:webview_devtools_remote_$(adb shell pidof
+    io.github.siemens_mobile_hacks.pmb887x)`
+  - then `SCENEBENCH_CDP=http://127.0.0.1:9223
+    SCENEBENCH_PAGE=https://appassets.androidplatform.net/ node
+    tools/scenebench.mjs stopwatch app --runs 1 --measure 30 --keyscale 3
+    --flash <EL71v41lg91.bin>`.
 
 By hand, before section 5's fast cores: the CX70 ran at x0.24–0.41 on the
 Motorola, its vCPU thread 91 % busy on the Cortex-A55 cores (0–5, 1.8 GHz,
@@ -480,9 +496,9 @@ lowest clock; top-app's schedtune boost is 0 there, and the big cores are
 neither parked (`core_ctl` off) nor capped.
 
 **The fast cores** (section 5), measured with the wrapper off and on in
-alternate runs, 2026-11-29 23:00–23:16. The phone state, read before and
+alternate runs, 2026-11-29 23:00–23:43. The phone state, read before and
 after every run:
-- battery 24–26 %, charging;
+- battery 24–28 %, charging;
 - battery saver off, thermal status 0;
 - cpu6's `scaling_max_freq` at its full 2208 MHz throughout;
 - the vCPU thread's core sampled every second.
@@ -494,11 +510,39 @@ Results:
   - Off, the vCPU thread was on cores 0–5 in 25 of 125 samples, and on 6–7
     in the rest.
   - On, it was on 6–7 in all 125, with `Cpus_allowed_list` 6-7.
-- **The EL71 and CX70 boots** keep real time either way: x0.995–1.05 over
-  the 15 s from the guest clock's start, with the vCPU 84–87 % busy, 2+2
-  runs each. So they show no gain and no loss.
+- **The KE970 boot** (LG) falls behind real time. Off: x0.645 and x0.639.
+  On: x0.679 and x0.677, so +5.6 %. These are 2+2 runs over the 15 s from
+  the guest clock's start, with qemu 97–98 % of a core.
+  - The once-a-second samples put the vCPU thread on 6–7 in both modes. So
+    the gain comes from something they do not see: qemu's other threads,
+    now on the big cores too, or moves between samples (not measured).
+- **The EL71 and CX70 boots** keep real time either way, so they show no
+  gain and no loss. These are 2+2 runs over the same 15 s, with the vCPU
+  84–88 % busy.
+  - EL71: off x0.999 and x0.998, on x0.998 and x0.997.
+  - CX70: off x0.996 and x0.999, on x0.996 and x0.997.
 
 The wrapper is on by default.
+
+**The app against Chrome**, measured 2026-11-29 23:43 to 2026-11-30 00:23.
+- **The two sides.**
+  - The app: the debug build, fast cores on, with scenebench attached
+    through `SCENEBENCH_PAGE`.
+  - Chrome 158: the page with the wasm dist, as performance.md's "On a
+    phone" runs it.
+- **The runs.** 30 s measured, `--keyscale 3`, alternating runs.
+- **The phone state,** read before and after every run: battery 28–30 %
+  and charging, battery saver off, thermal status 0, cpu6 at 2208 MHz.
+- **The vCPU** was on cores 6–7 in every sample of the app's runs.
+
+| Scene | The app | Chrome | The app's lead |
+|---|---|---|---|
+| stopwatch (EL71) | x0.915, x0.910, at 62 fps | x0.635, x0.652, at 40 fps | 1.42x |
+| towerblox (S75) | x0.548, at 59 fps | x0.391, at 24 fps | 1.40x |
+| bobby (S75) | x1.00 (real time), at 26 fps | x0.807, at 23.5 fps | 1.24x or more |
+
+Chrome is one run per scene for towerblox and bobby, against Chrome's
+two-run spread of 2.7 % on stopwatch.
 
 The web and desktop gates are unchanged: `gate.sh keep` and `close`,
 `tools/ui-acceptance.mjs`, `tools/desktop-smoke.mjs`, and a web A/B for
@@ -544,10 +588,13 @@ over adb.
      run's `resolv.conf` has the phone's DNS servers.
    - *Done since (section 7):* GPRS end to end through slirp, and
      `page-proto-check --adb`.
-   - *Left:* the speed against Chrome on a charged phone and on the Pixel 8
-     Pro; the sound's latency by ear or a loopback.
+   - *Measured (Motorola, 2026-11-30, section 7):* the speed against
+     Chrome. Stopwatch x0.91 and towerblox x0.55, against Chrome's x0.64
+     and x0.39; bobby in real time, against x0.81.
+   - *Left:* the Pixel 8 Pro; the sound's latency by ear or a loopback.
    - Go if stopwatch and towerblox run in real time where Chrome reaches
-     x0.46–0.88.
+     x0.46–0.88. The Motorola does not meet it, although the app leads
+     Chrome by 1.4x there. The Pixel is the other half of the gate.
 1. **qemu:** the bionic fixes, `PAUSE`, the `REC_AUDIO` `END` flag, libslirp's
    DNS. *Built.*
    - Gate: the wasm export list is unchanged (195 exports), `gate.sh keep`
