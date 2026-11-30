@@ -1,47 +1,93 @@
 #!/bin/bash
-# The desktop app's Linux packages (doc/native-ui.md, section 10): a native
+# The desktop app's packages (doc/native-ui.md, section 10): a native
 # qemu-system-arm with -display page, the page without its wasm engine, and
-# electron-builder's .deb and AppImage around desktop/.
+# electron-builder around desktop/.  Linux's is built natively; Windows' and
+# macOS's are cross-built, on Linux, with scripts/desktop-cross.sh's
+# toolchains.
 #
-#   scripts/build-desktop.sh [qemu|site|pack|all]...    (default: all)
+#   scripts/build-desktop.sh [--target T] [qemu|site|pack|all]...    (default: all)
+#
+# T: linux (the default: the host's architecture), win-x64, win-arm64,
+# mac-arm64 or mac-x64.
 #
 # qemu  QEMU_SRC (default the qemu/ submodule) configured as pmb887x-emu
-#       configures its Linux qemu (CMakeLists.txt: --without-default-features,
-#       release, tcg, pixman, slirp, pa) but without GTK: the page is the
-#       window.  Built in $WEB_BUILD/desktop-qemu-build, then stripped and
-#       staged in $WEB_BUILD/desktop-qemu with the libraries a desktop that
-#       runs Electron may lack (lib/, through an $ORIGIN rpath).
+#       configures its qemu (CMakeLists.txt: --without-default-features,
+#       release, tcg, pixman, slirp) but without GTK or SDL: the page is the
+#       window.  Built in $WEB_BUILD/desktop-qemu-build[-T], staged stripped
+#       in $WEB_BUILD/desktop-qemu[-T]:
+#       linux  pa, LTO, and the libraries a desktop that runs Electron may
+#              lack (lib/, through an $ORIGIN rpath)
+#       win-*  llvm-mingw with MSYS2's libraries: dsound, LTO, and beside the
+#              exe the DLLs it loads that Windows lacks.  win-x64's runs its
+#              checks under wine when there is one
+#       mac-*  zig cc, no Apple SDK: no Cocoa, CoreAudio (the page plays the
+#              sound), HVF or host block devices, no LTO.  Signed ad hoc
+#              with desktop/entitlements.mac.plist (allow-jit) by rcodesign,
+#              and checked as Mach-O: its minimum macOS, the libraries it
+#              loads, no weak imports (a function newer than that macOS)
 # site  site/ without its build outputs, plus what the page loads from dist/
 #       on the desktop: boards.tar (packed here from the bsp, as
 #       scripts/pack-boards.sh packs it) and site/dist/siemens-recalc.{js,wasm}
 #       (scripts/build-recalc-wasm.sh).  Staged in $WEB_BUILD/desktop-site.
-# pack  electron-builder: build/desktop-dist/pmb887x-desktop-<version>-
-#       <arch>.{deb,AppImage} and linux-unpacked/.  desktop/package.json names
-#       build/desktop-*, so pack refuses a WEB_BUILD elsewhere.
+# pack  electron-builder into build/desktop-dist, replacing that target's
+#       outputs only:
+#       linux  pmb887x-desktop-<version>-<arch>.{deb,AppImage}, linux-unpacked/
+#       win-*  pmb887x-desktop-<version>-win-<arch>.{exe,zip} (the exe is the
+#              NSIS installer), win-unpacked/ or win-arm64-unpacked/; unsigned.
+#              electron-builder edits the exe's resources with rcedit under
+#              wine
+#       mac-*  mac-arm64/ or mac/ (x64) with the .app, signed ad hoc by
+#              rcodesign, and pmb887x-desktop-<version>-mac-<arch>.{zip,dmg}
+#              (the dmg made with libdmg-hfsplus)
+#       desktop/package.json names build/desktop-*, so pack refuses a
+#       WEB_BUILD elsewhere.
 #
 # Check the result: xvfb-run -a node tools/desktop-smoke.mjs --app
 #   build/desktop-dist/linux-unpacked/pmb887x-desktop   (or the AppImage)
 #
-# Only the host's architecture: the qemu is built natively.  The binary needs
-# the glibc it was built against or newer, so a release builds on the oldest
-# distribution it supports.
+# Linux's qemu needs the glibc it was built against or newer, so a release
+# builds on the oldest distribution it supports.
 set -euo pipefail
 
 WEB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$WEB_DIR/scripts/build-dirs.sh"
+source "$WEB_DIR/scripts/desktop-cross.sh"
 SRC="$QEMU_SRC_DIR"
-QBUILD="$BUILD/desktop-qemu-build"
-QSTAGE="$BUILD/desktop-qemu"
 SSTAGE="$BUILD/desktop-site"
+ENTITLEMENTS="$WEB_DIR/desktop/entitlements.mac.plist"
+export WINEPREFIX="${WINEPREFIX:-$BUILD/desktop-wine/prefix}" WINEDEBUG="${WINEDEBUG:--all}"
+# no Mono or Gecko install dialogs in a fresh prefix
+export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-mscoree,mshtml=}"
 
 note() { echo "build-desktop: $*"; }
 die() { echo "build-desktop: $*" >&2; exit 1; }
 
-case "$(uname -m)" in
-  x86_64) ARCH=x64 ;;
-  aarch64) ARCH=arm64 ;;
-  *) die "no desktop package for $(uname -m)" ;;
+TARGET=linux
+if [ "${1:-}" = --target ]; then
+  TARGET="${2:?--target takes linux, win-x64, win-arm64, mac-arm64 or mac-x64}"
+  shift 2
+fi
+case "$TARGET" in
+  linux)
+    OS=linux
+    case "$(uname -m)" in
+      x86_64) ARCH=x64 ;;
+      aarch64) ARCH=arm64 ;;
+      *) die "no desktop package for $(uname -m)" ;;
+    esac
+    QBUILD="$BUILD/desktop-qemu-build"
+    QSTAGE="$BUILD/desktop-qemu"
+    ;;
+  win-x64 | win-arm64 | mac-arm64 | mac-x64)
+    OS="${TARGET%-*}"
+    ARCH="${TARGET#*-}"
+    QBUILD="$BUILD/desktop-qemu-build-$TARGET"
+    QSTAGE="$BUILD/desktop-qemu-$TARGET"
+    ;;
+  *) die "no target $TARGET (linux, win-x64, win-arm64, mac-arm64, mac-x64)" ;;
 esac
+EXE=qemu-system-arm
+[ "$OS" = win ] && EXE=qemu-system-arm.exe
 
 # The shared libraries a Linux desktop able to run Electron has anyway:
 # glibc's, the compiler runtime, zlib, and glib and pixman (GTK, which
@@ -73,6 +119,18 @@ bundled_libs() {
   done
 }
 
+# what the app needs of a qemu: the display, the cell's slirp, the board;
+# run as "$@"
+run_checks() {
+  local bin="${*: -1}" out
+  out="$("$@" -display help | tr -d '\r')"
+  grep -qx page <<<"$out" || die "$bin has no -display page"
+  out="$("$@" -machine none -netdev help | tr -d '\r')"
+  grep -qx user <<<"$out" || die "$bin has no -netdev user"
+  out="$("$@" -machine help | tr -d '\r')"
+  grep -q '^pmb887x ' <<<"$out" || die "$bin has no pmb887x machine"
+}
+
 build_qemu() {
   [ -e "$SRC/.git" ] || git -C "$WEB_DIR" submodule update --init qemu
   mkdir -p "$BUILD"
@@ -85,28 +143,64 @@ build_qemu() {
     [ "$(realpath -m -- "$from")" = "$(realpath -- "$SRC")" ] || rm -rf "$QBUILD"
   fi
   mkdir -p "$QBUILD"
+
+  local args=() want=(CONFIG_PAGE_DISPLAY CONFIG_SLIRP) target=qemu-system-arm env=() triple
+  case "$OS" in
+    linux)
+      args=(--enable-lto --enable-pa)
+      want+=(CONFIG_AUDIO_PA)
+      ;;
+    win)
+      cross_llvm_mingw
+      cross_msys2 "$ARCH"
+      triple=x86_64-w64-mingw32
+      [ "$ARCH" = arm64 ] && triple=aarch64-w64-mingw32
+      env=(PATH="$MINGW_TC/bin:$PATH" PKG_CONFIG=pkg-config PKG_CONFIG_LIBDIR="$MSYS2_PREFIX/lib/pkgconfig"
+        PKG_CONFIG_SYSROOT_DIR="$MSYS2_SYSROOT")
+      args=(--cross-prefix="$triple-" --enable-lto --enable-dsound)
+      want+=(CONFIG_AUDIO_DSOUND)
+      target=qemu-system-arm.exe
+      ;;
+    mac)
+      cross_macos "$ARCH"
+      env=(PATH="$MAC/bin:$PATH")
+      # zig cc defines NDEBUG when optimizing, and qemu wants its assertions
+      args=(--cross-prefix="$MAC_TRIPLE-" --cc="$MAC_TRIPLE-cc" --cxx="$MAC_TRIPLE-c++"
+        --objcc="$MAC_TRIPLE-cc" --extra-cflags=-UNDEBUG --extra-objcflags=-UNDEBUG)
+      # meson's entitlement step wants Apple's codesign: the unsigned binary
+      # is built, and signed below
+      target=qemu-system-arm-unsigned
+      ;;
+  esac
   (
     cd "$QBUILD"
+    [ ${#env[@]} -eq 0 ] || export "${env[@]}"
     [ -f Makefile ] || "$SRC/configure" \
       --target-list=arm-softmmu \
       --without-default-features \
       -Dbuildtype=release \
       --disable-werror --disable-docs --disable-install-blobs --disable-tests \
       --disable-user --disable-qom-cast-debug --enable-trace-backends=nop \
-      --enable-lto --enable-tcg --enable-pixman --enable-slirp --enable-pa
-    for want in CONFIG_PAGE_DISPLAY CONFIG_SLIRP CONFIG_AUDIO_PA; do
-      grep -q "^#define $want" config-host.h || die "$QBUILD is configured without $want"
+      --enable-tcg --enable-pixman --enable-slirp "${args[@]}"
+    for m in "${want[@]}"; do
+      grep -q "^#define $m" config-host.h || die "$QBUILD is configured without $m"
     done
+    grep -q '^#define CONFIG_PMB887X 1' arm-softmmu-config-devices.h || die "$QBUILD has no pmb887x machine"
     # a generated-header race can fail the first pass (scripts/build-native.sh)
-    ninja -j"$(nproc)" qemu-system-arm || ninja -j"$(nproc)" qemu-system-arm
+    ninja -j"$(nproc)" "$target" || ninja -j"$(nproc)" "$target"
   )
 
   rm -rf "$QSTAGE"
+  mkdir -p "$QSTAGE"
+  "stage_$OS"
+  bash "$WEB_DIR/scripts/qemu-source-id.sh" "$SRC" > "$QSTAGE/qemu-source.txt"
+}
+
+stage_linux() {
+  local bin="$QSTAGE/qemu-system-arm" lib libs
   mkdir -p "$QSTAGE/lib"
-  local bin="$QSTAGE/qemu-system-arm"
   cp "$QBUILD/qemu-system-arm" "$bin"
   strip --strip-unneeded "$bin"
-  local lib libs
   libs="$(bundled_libs "$bin")"
   for lib in $libs; do
     cp -L "$lib" "$QSTAGE/lib/"
@@ -114,13 +208,59 @@ build_qemu() {
     patchelf --set-rpath '$ORIGIN' "$QSTAGE/lib/$(basename "$lib")"
   done
   patchelf --set-rpath '$ORIGIN/lib' "$bin"
-  bash "$WEB_DIR/scripts/qemu-source-id.sh" "$SRC" > "$QSTAGE/qemu-source.txt"
-
-  # what the app needs of it: the display, the cell's slirp, the board
-  "$bin" -display help | grep -qx page || die "$bin has no -display page"
-  "$bin" -machine none -netdev help | grep -qx user || die "$bin has no -netdev user"
-  "$bin" -machine help | grep -q '^pmb887x ' || die "$bin has no pmb887x machine"
+  run_checks "$bin"
   note "qemu: $bin ($(du -h "$bin" | cut -f1); lib/: $(ls "$QSTAGE/lib" | tr '\n' ' '))"
+}
+
+stage_win() {
+  local bin="$QSTAGE/qemu-system-arm.exe" todo name dll seen=" "
+  "$MINGW_TC/bin/llvm-strip" -o "$bin" "$QBUILD/qemu-system-arm.exe"
+  # the DLLs it loads that are MSYS2's, with theirs (the rest are Windows')
+  todo=("$bin")
+  while [ ${#todo[@]} -gt 0 ]; do
+    for name in $("$MINGW_TC/bin/llvm-objdump" -p "${todo[0]}" | sed -n 's/^ *DLL Name: //p'); do
+      dll="$MSYS2_PREFIX/bin/$name"
+      [[ -f "$dll" && "$seen" != *" $name "* ]] || continue
+      seen+="$name "
+      cp "$dll" "$QSTAGE/"
+      todo+=("$dll")
+    done
+    todo=("${todo[@]:1}")
+  done
+  if [ "$ARCH" = x64 ] && command -v wine >/dev/null; then
+    run_checks wine "$bin"
+  else
+    note "qemu: $bin not run here (no wine for Windows $ARCH)"
+  fi
+  note "qemu: $bin ($(du -h "$bin" | cut -f1); DLLs:$seen)"
+}
+
+# a Mach-O as the app needs it: the target's architecture and minimum macOS,
+# only libraries every macOS has, no weak imports, an intact signature with
+# allow-jit (scripts/mac-sign-check.py: rcodesign's verify wants a CMS
+# signature, which an ad hoc one lacks)
+mac_check() {
+  local bin=$1 cpu=ARM64 libs
+  [ "$ARCH" = x64 ] && cpu=X86_64
+  llvm-objdump --macho --private-headers "$bin" | grep -A4 LC_BUILD_VERSION | grep -qx " *minos $MAC_MIN" ||
+    die "$bin is not for macOS $MAC_MIN"
+  llvm-objdump --macho --private-headers "$bin" | grep -qE "^MH_MAGIC_64 +$cpu " || die "$bin is not $cpu"
+  libs="$(llvm-objdump --macho --dylibs-used "$bin" | tail -n +2 | sed -E 's/^\s+//; s/ \(compat.*//')"
+  grep -vxE '/usr/lib/libSystem\.B\.dylib|/usr/lib/libiconv\.2\.dylib|/System/Library/Frameworks/CoreFoundation\.framework/Versions/A/CoreFoundation' \
+    <<<"$libs" && die "$bin loads more than libSystem, libiconv and CoreFoundation"
+  ! llvm-nm -m -u "$bin" | grep -w weak || die "$bin has weak imports: functions macOS $MAC_MIN may lack"
+  python3 -I "$WEB_DIR/scripts/mac-sign-check.py" "$bin" --entitlement com.apple.security.cs.allow-jit ||
+    die "$bin: its signature does not check out"
+}
+
+stage_mac() {
+  local bin="$QSTAGE/qemu-system-arm"
+  cross_rcodesign
+  "$MAC/bin/$MAC_TRIPLE-strip" -o "$bin" "$QBUILD/qemu-system-arm-unsigned"
+  "$RCODESIGN" sign --entitlements-xml-file "$ENTITLEMENTS" "$bin" >/dev/null 2>&1 ||
+    die "rcodesign could not sign $bin"
+  mac_check "$bin"
+  note "qemu: $bin ($(du -h "$bin" | cut -f1); not run here: Mach-O $ARCH, macOS $MAC_MIN)"
 }
 
 build_site() {
@@ -138,17 +278,74 @@ build_site() {
   note "site: $SSTAGE ($(du -sh "$SSTAGE" | cut -f1), $(tar tf "$SSTAGE/dist/boards.tar" | grep -c '\.toml$') board configs)"
 }
 
+# the signed .app in a zip and a dmg: an HFS+ image with the app and a link
+# to /Applications, made without mounting anything
+mac_package() {
+  local app=$1 base=$2 work="$BUILD/desktop-dmg-$TARGET" mb helper ent
+  cross_rcodesign
+  cross_dmg
+  # entitlements without a scope are the app executable's: the helpers (each
+  # runs V8) and qemu are named
+  ent=(-e "$ENTITLEMENTS" -e "Contents/Resources/qemu/qemu-system-arm:$ENTITLEMENTS")
+  for helper in "$app"/Contents/Frameworks/*.app; do
+    ent+=(-e "Contents/Frameworks/$(basename "$helper"):$ENTITLEMENTS")
+  done
+  "$RCODESIGN" sign "${ent[@]}" "$app" >"$work.sign.log" 2>&1 ||
+    die "rcodesign could not sign $app (see $work.sign.log)"
+  python3 -I "$WEB_DIR/scripts/mac-sign-check.py" "$app" --entitlement com.apple.security.cs.allow-jit ||
+    die "$app: its signature does not check out"
+  mac_check "$app/Contents/Resources/qemu/qemu-system-arm"
+  (cd "$(dirname "$app")" && rm -f "$base.zip" && zip -qry -X "$base.zip" "$(basename "$app")")
+  rm -rf "$work"
+  mkdir -p "$work"
+  # room for the catalog and the volume's own files
+  mb=$(($(du -sm "$app" | cut -f1) * 11 / 10 + 16))
+  truncate -s "${mb}M" "$work/app.hfs"
+  "$MKFS_HFSPLUS" -v "$PRODUCT" "$work/app.hfs" >/dev/null
+  "$HFSPLUS" "$work/app.hfs" --symlinks clone_link --special-modes no addall "$(dirname "$app")" >/dev/null ||
+    die "hfsplus could not add $app"
+  "$HFSPLUS" "$work/app.hfs" symlink /Applications /Applications >/dev/null
+  rm -f "$base.dmg"
+  "$DMG_TOOL" build "$work/app.hfs" "$base.dmg" >/dev/null || die "dmg could not make $base.dmg"
+  rm -rf "$work"
+}
+
 pack() {
-  # desktop/package.json names ../build/desktop-{site,qemu,dist}
+  # desktop/package.json names ../build/desktop-{site,qemu*,dist}
   [ "$(realpath -m -- "$BUILD")" = "$(realpath -- "$WEB_DIR/build")" ] \
     || die "pack takes build/desktop-* (desktop/package.json): run it without WEB_BUILD"
-  [ -x "$QSTAGE/qemu-system-arm" ] || die "no staged qemu: run $0 qemu first"
+  [ -x "$QSTAGE/$EXE" ] || die "no staged qemu: run $0 --target $TARGET qemu first"
   [ -f "$SSTAGE/index.html" ] || die "no staged site: run $0 site first"
   cd "$WEB_DIR/desktop"
   [ -x node_modules/.bin/electron-builder ] || npm ci
-  rm -rf "$BUILD/desktop-dist"
-  node_modules/.bin/electron-builder --linux deb AppImage "--$ARCH" --publish never
-  note "packages: $(cd "$BUILD/desktop-dist" && ls -1 ./*.deb ./*.AppImage | xargs du -h | tr '\n' ' ')"
+  local out="$BUILD/desktop-dist" eb=node_modules/.bin/electron-builder version dir app
+  version="$(node -p 'require("./package.json").version')"
+  PRODUCT="$(node -p 'require("./package.json").build.productName')"
+  mkdir -p "$out"
+  case "$OS" in
+    linux)
+      rm -rf "$out/linux-unpacked" "$out"/*.deb "$out"/*.AppImage
+      "$eb" --linux deb AppImage "--$ARCH" --publish never
+      note "packages: $(cd "$out" && ls -1 ./*.deb ./*.AppImage | xargs du -h | tr '\n' ' ')"
+      ;;
+    win)
+      dir=win-unpacked
+      [ "$ARCH" = arm64 ] && dir=win-arm64-unpacked
+      rm -rf "${out:?}/$dir" "$out"/*-win-"$ARCH".*
+      "$eb" --win nsis zip "--$ARCH" --publish never
+      note "packages: $(cd "$out" && ls -1 ./*-win-"$ARCH".exe ./*-win-"$ARCH".zip | xargs du -h | tr '\n' ' ')"
+      ;;
+    mac)
+      dir=mac
+      [ "$ARCH" = arm64 ] && dir=mac-arm64
+      rm -rf "${out:?}/$dir" "$out"/*-mac-"$ARCH".*
+      "$eb" --mac dir "--$ARCH" --publish never
+      app="$out/$dir/$PRODUCT.app"
+      [ -d "$app" ] || die "electron-builder made no $app"
+      mac_package "$app" "$out/pmb887x-desktop-$version-mac-$ARCH"
+      note "packages: $(cd "$out" && ls -1 ./*-mac-"$ARCH".zip ./*-mac-"$ARCH".dmg | xargs du -h | tr '\n' ' ')"
+      ;;
+  esac
 }
 
 [ $# -gt 0 ] || set -- all
@@ -158,6 +355,6 @@ for step in "$@"; do
     site) build_site ;;
     pack) pack ;;
     all) build_qemu; build_site; pack ;;
-    *) die "usage: $0 [qemu|site|pack|all]..." ;;
+    *) die "usage: $0 [--target T] [qemu|site|pack|all]..." ;;
   esac
 done
