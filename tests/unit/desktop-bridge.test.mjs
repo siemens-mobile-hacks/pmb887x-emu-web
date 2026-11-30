@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { CAP, Deframer, frame, nativeArgs, runPath, Session } from "../../desktop/bridge.mjs";
+import net from "node:net";
+import { CAP, Deframer, frame, nativeArgs, Q, runPath, Session, tcpLink } from "../../desktop/bridge.mjs";
 
 const RUN = path.join(path.sep, "tmp", "run");
 const LINK = ["-chardev", "socket,id=pg,path=/tmp/run/pg.sock"];
@@ -116,4 +117,30 @@ test("desktop bridge: files go into the run directory and come back in pieces, t
     s.dispose();
   }
   assert.equal(fs.existsSync(s.runDir), false);
+});
+
+test("desktop bridge: Windows' TCP link is the connection whose HELLO ends with the run's token", async () => {
+  const link = await tcpLink();
+  const port = Number(/port=(\d+)/.exec(link.args.join(" "))[1]);
+  const token = /data=([0-9a-f]+)/.exec(link.args.join(" "))[1];
+  assert.equal(link.display, "page,chardev=pg,token-secret=pgtoken");
+  const hello = (t) => frame(Q.HELLO, Buffer.concat([Buffer.from([1, 0, 0, 0, 0xff, 0x07, 0, 0]), Buffer.from(t)]));
+  const dial = (bytes) => {
+    const s = net.connect(port, "127.0.0.1", () => s.write(bytes));
+    s.on("error", () => {});
+    return { s, closed: new Promise((r) => s.on("close", r)) };
+  };
+  await dial(hello("0".repeat(token.length))).closed;
+  await dial(frame(Q.FB, Buffer.alloc(40))).closed;
+  const rest = frame(Q.STATUS, Buffer.alloc(64, 7));
+  const right = dial(Buffer.concat([hello(token), rest]));
+  const sock = await link.connected;
+  const got = [];
+  sock.on("data", (c) => got.push(c));
+  sock.resume();
+  await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual(Buffer.concat(got), Buffer.concat([hello(token), rest]));
+  await dial(hello(token)).closed;
+  right.s.destroy();
+  link.close();
 });

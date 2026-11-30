@@ -5,7 +5,8 @@
 //
 // Environment: PMB_QEMU the qemu-system-arm to run (default: the packaged
 // one, or build/qemu-native-build's in a checkout); PMB_SITE the page's
-// directory; PMB_AUDIO an -audio value (default: qemu's own choice);
+// directory; PMB_AUDIO an -audio value (default: qemu's own choice, or none
+// when the page plays the sound, bridge.mjs probe());
 // PMB_DEV=1 lets a ?qargs=/?env= experiment through and opens DevTools;
 // PMB_DOWNLOAD_DIR saves the page's downloads there without asking (tools).
 
@@ -94,7 +95,7 @@ function wire(port) {
         case "put": session().put(m.path, m.at, m.bytes); break;
         case "start": {
           const run = session();
-          const { caps: c } = await caps();
+          const { caps: c, pageAudio } = await caps();
           if (closed) return;
           run.on("message", (data) => post({ t: "q", data }));
           run.on("stderr", (line) => post({ t: "stderr", line }));
@@ -109,7 +110,7 @@ function wire(port) {
             }
             drop();
           });
-          await run.launch({ qemu: QEMU, caps: c, argv: m.argv, env: m.env, audio: AUDIO, dev: DEV });
+          await run.launch({ qemu: QEMU, caps: c, argv: m.argv, env: m.env, audio: AUDIO ?? (pageAudio ? "none" : null), dev: DEV });
           if (closed) run.kill();
           else post({ t: "started" });
           break;

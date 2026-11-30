@@ -1,0 +1,158 @@
+#!/usr/bin/env node
+// desktop/bridge.mjs end to end without Electron: the caps probe, then one
+// run of the recipe the page builds for an S75, through the bridge as the
+// app drives it.
+//
+//   node tools/desktop-bridge-check.mjs [--qemu PATH] [--flash FILE] [--secs 20]
+//
+// Any Node runs it, Windows' too (under wine: wine node.exe
+// tools\desktop-bridge-check.mjs), so it checks the Windows link (loopback
+// TCP, the token in HELLO) and its paths: the run directory sits under a
+// folder named in letters outside the ANSI code page, as many users'
+// C:\Users\<name>\AppData\Local\Temp is, and elsewhere also deeper than
+// sun_path's room.  --qemu defaults to scripts/build-desktop.sh's staged one
+// for this platform, --flash to the S75 of tools/page-proto-check.mjs (the
+// run boots a copy).
+//
+// PASS when: the probe gets HELLO; the run gets HELLO, frames and STATUS
+// with the guest clock past --secs; qemu reports no file it could not open;
+// four timed KEY edges are handed over; with CARD, the card is ejected and
+// inserted again by its run path; QUIT exits 0; the run's /data comes back;
+// dispose() removes the run directory.  Exit 0 iff every check passed.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { CAP, frame, H, probe, Q, Session } from "../desktop/bridge.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const WIN = process.platform === "win32";
+const STAGED = { win32: `desktop-qemu-win-${process.arch}`, darwin: `desktop-qemu-mac-${process.arch}` };
+const { values: opt } = parseArgs({
+  options: {
+    qemu: { type: "string",
+      default: path.join(ROOT, "build", STAGED[process.platform] ?? "desktop-qemu", WIN ? "qemu-system-arm.exe" : "qemu-system-arm") },
+    flash: { type: "string", default: path.join(ROOT, "fullflashes/s75_working20060710172101.bin") },
+    secs: { type: "string", default: "20" },
+  },
+});
+const BOARDS = path.join(process.env.PMB887X_BSP_DIR ?? path.join(ROOT, "bsp"), "lib/data/board");
+
+// what site/app.js boot() builds for an S75 with a SIM, the cell, a card and
+// the headset plugged in
+const ARGV = [
+  "-display", "wasm",
+  "-audio", "wasm,out.frequency=48000,out.channels=2",
+  "-accel", "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
+  "-machine", "pmb887x,gsm-network=gsm0",
+  "-netdev", "hubport,id=net0,hubid=0",
+  "-chardev", "wasm-gsm,id=gsmrelay",
+  "-object", "gsm-bts,id=gsm0,netdev=net0,relay=gsmrelay",
+  "-drive", "if=pflash,format=raw,file=/data/fullflash.bin",
+  "-serial", "file:/serial.log",
+  "-monitor", "none",
+  "-parallel", "none",
+  "-device", "gsm-sim,operator=00101",
+  "-global", "accessory-connector.accessory=headset-stereo",
+  "-drive", "if=sd,format=raw,file=/data/card.img",
+  "-object", "pmb887x-card-assist,id=card",
+];
+const ENV = { PMB887X_BOARD: "/boards/siemens-s75.toml", PMB887X_STARTUP: "ONLINE",
+  PMB887X_FLASH0_OTP0: "4AB3C31100000000", PMB887X_FLASH0_OTP1: "94104502237315FF" };
+
+const results = [];
+const check = (name, ok, detail = "") => results.push({ name, ok: !!ok, detail });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "pmb887x-bridge-check-"));
+const tmpRoot = path.join(scratch, "\u041f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044c",
+  ...(WIN ? [] : ["d".repeat(80)]), "Temp");
+fs.mkdirSync(tmpRoot, { recursive: true });
+let session = null;
+try {
+  const t0 = Date.now();
+  const hello = await probe(opt.qemu).catch((e) => ({ error: e.message }));
+  check("probe: HELLO", hello.caps > 0, `caps 0x${(hello.caps ?? 0).toString(16)} in ${Date.now() - t0} ms ${hello.error ?? ""}`);
+
+  session = Session.create({ tmpRoot });
+  const s = session;
+  const put = (p, bytes) => {
+    for (let at = 0; at === 0 || at < bytes.length; at += 8 << 20) s.put(p, at, bytes.subarray(at, at + (8 << 20)));
+  };
+  const walk = (dir, rel) => {
+    for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (d.isDirectory()) walk(path.join(dir, d.name), `${rel}${d.name}/`);
+      else if (d.name.endsWith(".toml")) put(`/boards/${rel}${d.name}`, fs.readFileSync(path.join(dir, d.name)));
+    }
+  };
+  walk(BOARDS, "");
+  put("/data/fullflash.bin", fs.readFileSync(opt.flash));
+  put("/data/card.img", Buffer.alloc(16 << 20));
+
+  let helloMsg = null, fbs = 0, exitCode = null;
+  let status = { vclock: 0n, keyDone: 0, cmdDone: 0, card: -1 };
+  const stderr = [];
+  s.on("message", (ab) => {
+    const m = Buffer.from(ab);
+    if (m[0] === Q.HELLO) helloMsg = m;
+    if (m[0] === Q.FB) { fbs++; s.send(frame(H.FB_CREDIT, Buffer.from([1, 0, 0, 0]))); }
+    if (m[0] === Q.STATUS) {
+      status = { vclock: m.readBigInt64LE(1), keyDone: m.readUInt32LE(33), cmdDone: m.readUInt32LE(37), card: m.readInt32LE(41) };
+    }
+  });
+  s.on("stderr", (l) => stderr.push(l));
+  const exited = new Promise((r) => s.on("exit", (c) => { exitCode = c; r(c); }));
+  const until = async (pred, ms) => {
+    for (const end = Date.now() + ms; !pred() && Date.now() < end && exitCode === null;) await sleep(50);
+    return pred();
+  };
+
+  const t1 = Date.now();
+  await s.launch({ qemu: opt.qemu, caps: hello.caps, argv: ARGV, env: ENV, audio: "none" });
+  const want = BigInt(Number(opt.secs) * 1e9);
+  await until(() => status.vclock > want, 240000);
+  check("run: HELLO, frames, STATUS", helloMsg && fbs > 0 && status.vclock > want,
+    `HELLO ${helloMsg?.length ?? 0} B, ${fbs} FB, guest ${(Number(status.vclock) / 1e9).toFixed(1)} s in ${Date.now() - t1} ms`);
+  const fileErrors = stderr.filter((l) => /could not open|no such file|invalid name/i.test(l));
+  check("run: every file opened", fileErrors.length === 0, fileErrors.slice(0, 2).join(" | "));
+
+  const key = (seq, down, after) => {
+    const b = Buffer.alloc(16);
+    b.writeUInt32LE(seq, 0);
+    b.writeUInt32LE(108, 4);   // linux KEY_DOWN: the S75's NAV_DOWN
+    b[8] = down;
+    b.writeInt32LE(after, 12);
+    return frame(H.KEY, b);
+  };
+  for (let i = 1; i <= 4; i++) s.send(key(i, i % 2, i === 1 ? -1 : 100000));
+  await until(() => status.keyDone === 4, 10000);
+  check("KEY: four timed edges handed over", status.keyDone === 4, `key_seq_done ${status.keyDone}`);
+
+  if (hello.caps & CAP.CARD) {
+    s.card(1, 1);
+    await until(() => status.cmdDone === 1, 10000);
+    await sleep(1500);
+    s.card(2, 2, "/data/card.img");
+    await until(() => status.cmdDone === 2, 10000);
+    const cardErrors = stderr.filter((l) => /card/i.test(l) && /fail|error|could not/i.test(l));
+    check("CARD: ejected, then inserted by its run path", status.cmdDone === 2 && cardErrors.length === 0,
+      `cmd_seq_done ${status.cmdDone}, card_state ${status.card} ${cardErrors.slice(-1).join("")}`);
+  }
+
+  s.send(frame(H.QUIT));
+  const code = await Promise.race([exited, sleep(20000).then(() => "none in 20 s")]);
+  check("QUIT: exit 0", code === 0, `exit ${code}`);
+  const files = s.dataFiles();
+  check("files back: the run's /data", files.includes("/data/fullflash.bin") && files.includes("/data/card.img"), files.join(" "));
+  s.dispose();
+  check("dispose: the run directory goes", !fs.existsSync(s.runDir), s.runDir);
+} finally {
+  session?.dispose();
+  fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+}
+
+const w = Math.max(...results.map((r) => r.name.length));
+console.log(`desktop bridge, ${opt.qemu}`);
+for (const r of results) console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.name.padEnd(w)}  ${r.detail}`);
+process.exit(results.length && results.every((r) => r.ok) ? 0 : 1);

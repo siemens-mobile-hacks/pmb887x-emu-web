@@ -29,6 +29,11 @@
 //              domain: tools/android-smoke.mjs checks the app.
 //   --device   the phone's serial, when adb lists more than one
 //
+// Run by a Windows node (on Windows, or under wine), the link and QMP are
+// loopback TCP, and HELLO ends with the run's token (-display
+// page,token-secret=), as desktop/bridge.mjs links there; --qemu defaults to
+// build/desktop-qemu-win-<arch>/qemu-system-arm.exe (scripts/build-desktop.sh).
+//
 // The checks: HELLO comes first with the caps; a `-machine none` probe gets
 // the same HELLO and ends when the socket closes; FB frames arrive, the
 // first covers the console, never more than the credits allow, and the
@@ -42,6 +47,7 @@
 // exits 0; closing the socket ends a booted qemu too; the crashing image's
 // EXIT dump arrives on CHAN 0.
 import { spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -69,8 +75,11 @@ const { values: opt } = parseArgs({
 if (opt.adb && opt.mute) throw new Error("--mute needs -audio wav, which the Android build does not have");
 const phone = opt.adb ? adbFor(opt.device ?? process.env.ANDROID_SERIAL) : null;
 const PHONE_DIR = "/data/local/tmp/pmb-proto";
+const WIN = process.platform === "win32";
+const TOKEN = WIN ? crypto.randomBytes(16).toString("hex") : "";
 opt.qemu ??= phone
   ? path.join(ROOT, "build/android-qemu", phone.sh("getprop ro.product.cpu.abi") || "arm64-v8a", "libqemu-system-arm.so")
+  : WIN ? path.join(ROOT, `build/desktop-qemu-win-${process.arch}`, "qemu-system-arm.exe")
   : path.join(ROOT, "build/qemu-native-build/qemu-system-arm");
 const DEADLINE_MS = Number(opt.secs) * 1000;
 const WANT_CAPS = Number(opt.caps);
@@ -213,13 +222,19 @@ function spawnQemu(args, env, stdio) {
   return phone.spawn(["shell", `cd ${PHONE_DIR} && exec env ${vars} ${PHONE_DIR}/qemu ${args.map(q).join(" ")}`], { stdio });
 }
 
-// qemu's end of a link: here a Unix socket the tool listens on; on a phone a
-// port of its loopback that qemu serves (it says when it waits there) and the
-// adb server connects to
+// qemu's end of a link: here a Unix socket the tool listens on (on Windows a
+// loopback port, HELLO with the token); on a phone a port of its loopback
+// that qemu serves (it says when it waits there) and the adb server connects to
 let sockN = 0;
 async function launch(args, env = {}, ms = 20000) {
-  let server = null, accepted = null, chardev, port = 0;
-  if (!phone) {
+  let server = null, accepted = null, chardev, port = 0, display = ["-display", "page,chardev=pg"];
+  if (WIN) {
+    server = net.createServer();
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    accepted = new Promise((r) => server.once("connection", r));
+    chardev = `socket,id=pg,host=127.0.0.1,port=${server.address().port},nodelay=on`;
+    display = ["-object", `secret,id=pgtoken,data=${TOKEN}`, "-display", "page,chardev=pg,token-secret=pgtoken"];
+  } else if (!phone) {
     const sockPath = path.join(TMP, `pg${sockN++}.sock`);
     server = net.createServer();
     await new Promise((r) => server.listen(sockPath, r));
@@ -229,7 +244,7 @@ async function launch(args, env = {}, ms = 20000) {
     port = 20000 + ((process.pid + 7919 * sockN++) % 20000);
     chardev = `socket,id=pg,host=127.0.0.1,port=${port},server=on,wait=on`;
   }
-  const child = spawnQemu(["-display", "page,chardev=pg", "-chardev", chardev, ...args], env, ["ignore", "pipe", "pipe"]);
+  const child = spawnQemu([...display, "-chardev", chardev, ...args], env, ["ignore", "pipe", "pipe"]);
   children.add(child);
   let stderr = "";
   child.stdout.on("data", (d) => { stderr += d; });
@@ -305,11 +320,20 @@ function bootArgs(extra = [], board = opt.board, flash = opt.flash) {
 
 // ---- QMP, for the accessory's QOM property ---------------------------------
 
-// where: a Unix socket's path, or on a phone the loopback port qemu serves
+// where: a Unix socket's path, or on a phone or Windows the loopback port
+// qemu serves
 async function qmpOpen(where) {
   let sock;
   if (phone) {
     sock = await phone.open(`tcp:${where}`);
+  } else if (WIN) {
+    for (let i = 0; ; i++) {
+      sock = net.connect(where, "127.0.0.1");
+      const up = await new Promise((r) => { sock.once("connect", () => r(true)); sock.once("error", () => r(false)); });
+      if (up) break;
+      if (i === 50) throw new Error(`no QMP on port ${where}`);
+      await sleep(100);
+    }
   } else {
     for (let i = 0; i < 50 && !fs.existsSync(where); i++) await sleep(100);
     sock = net.connect(where);
@@ -373,8 +397,9 @@ async function main() {
       const link = new Link(sock);
       link.on(T.HELLO, (p) => { hello = p; });
       await link.until(() => link.first !== null, 10000);
-      check("probe: HELLO first (-machine none)", link.first === T.HELLO && hello && hello.length === 8,
-        `first=${link.first} len=${hello?.length}`);
+      check("probe: HELLO first (-machine none)", link.first === T.HELLO && hello &&
+        hello.length === 8 + TOKEN.length && hello.toString("latin1", 8) === TOKEN,
+        `first=${link.first} len=${hello?.length}${WIN ? ", the token after the caps" : ""}`);
       const caps = hello ? hello.readUInt32LE(4) : -1;
       check("probe: version 1, caps", hello && hello.readUInt16LE(0) === 1 && caps === WANT_CAPS,
         `caps=0x${caps.toString(16)} ${capsText(caps)}`);
@@ -387,8 +412,8 @@ async function main() {
   }
 
   // 2. the S75
-  const qmpPath = phone ? 40000 + (process.pid % 20000) : path.join(TMP, "qmp.sock");
-  const qmpArg = phone ? `tcp:127.0.0.1:${qmpPath},server=on,wait=off` : `unix:${qmpPath},server=on,wait=off`;
+  const qmpPath = phone || WIN ? 40000 + (process.pid % 20000) : path.join(TMP, "qmp.sock");
+  const qmpArg = phone || WIN ? `tcp:127.0.0.1:${qmpPath},server=on,wait=off` : `unix:${qmpPath},server=on,wait=off`;
   const { env, args } = bootArgs(["-audio", "none", "-qmp", qmpArg]);
   const t0 = Date.now();
   const q = await startQemu(args, env);
@@ -443,8 +468,8 @@ async function main() {
 
   await L.until(() => L.first !== null, 20000);
   const caps = st.hello ? st.hello.readUInt32LE(4) : -1;
-  check("HELLO first", L.first === T.HELLO && st.hello?.length === 8 && st.hello.readUInt16LE(0) === 1,
-    `first=0x${(L.first ?? 0).toString(16)}`);
+  check("HELLO first", L.first === T.HELLO && st.hello?.length === 8 + TOKEN.length && st.hello.readUInt16LE(0) === 1 &&
+    st.hello.toString("latin1", 8) === TOKEN, `first=0x${(L.first ?? 0).toString(16)}`);
   check("HELLO caps", caps === WANT_CAPS, `0x${caps.toString(16)} ${capsText(caps)} (want 0x${WANT_CAPS.toString(16)})`);
 
   // credits: two frames, then nothing until one comes back

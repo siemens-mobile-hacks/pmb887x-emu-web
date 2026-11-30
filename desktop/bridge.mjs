@@ -4,7 +4,7 @@
 // -display page. Plain Node, no Electron, so node tools and tests drive it
 // too; desktop/main.mjs relays a session to the page over a MessagePort.
 
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -26,6 +26,8 @@ export const CAP = {
 const MAX_MSG = 1 << 20;
 const PIECE = 8 << 20;   // engine-native.js PIECE
 const WIN = process.platform === "win32";
+// sockaddr_un's sun_path with its NUL: 108 bytes on Linux, 104 on macOS and the BSDs
+const SUN_PATH = process.platform === "linux" ? 108 : 104;
 
 export function frame(type, payload = Buffer.alloc(0)) {
   const b = Buffer.allocUnsafe(5 + payload.length);
@@ -58,52 +60,115 @@ export class Deframer {
 }
 
 const qemuPath = (p) => p.replaceAll(",", ",,");
+const listen = (server, where) => new Promise((resolve, reject) => {
+  server.once("error", reject);
+  server.listen(where, resolve);
+});
 
-// The link qemu's -display page talks over: a Unix socket the bridge listens
-// on (qemu connects), or on Windows a named pipe qemu serves (the bridge
-// connects). Only the bridge's own child is ever on the other end.
+// The link qemu's -display page talks over (doc/native-ui.md, section 9),
+// qemu connecting to the bridge: a Unix socket in the run directory, or on
+// Windows a loopback TCP port (tcpLink). Resolves `connected` with the
+// socket, none of it read yet: a reader attaches, then resume()s it.
 async function openLink(dir) {
-  if (WIN) {
-    const name = "pmb887x-" + crypto.randomBytes(8).toString("hex");
-    const pipe = `\\\\.\\pipe\\${name}`;
-    let stop = false;
-    const connected = new Promise((resolve, reject) => {
-      const t0 = Date.now();
-      const tryOnce = () => {
-        if (stop) return reject(new Error("closed"));
-        const s = net.connect(pipe);
-        s.once("connect", () => resolve(s));
-        s.once("error", () => {
-          if (Date.now() - t0 > 30000) reject(new Error("qemu did not open its pipe"));
-          else setTimeout(tryOnce, 50);
-        });
-      };
-      tryOnce();
-    });
-    connected.catch(() => {});
-    return { args: ["-chardev", `pipe,id=pg,path=${name}`], connected, close: () => { stop = true; } };
+  if (WIN) return tcpLink();
+  let sock = path.join(dir, "pg.sock"), own = null;
+  // past sun_path's room (a long TMPDIR or user name): a directory of the
+  // link's own in /tmp
+  if (Buffer.byteLength(sock) >= SUN_PATH) {
+    own = await fsp.mkdtemp("/tmp/pmb887x-link-");
+    sock = path.join(own, "pg.sock");
   }
-  const sock = path.join(dir, "pg.sock");
   const server = net.createServer();
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(sock, resolve);
-  });
+  const close = () => {
+    server.close();
+    if (own) fs.rmSync(own, { recursive: true, force: true });
+  };
+  try {
+    await listen(server, sock);
+  } catch (e) {
+    close();
+    throw e;
+  }
   const connected = new Promise((resolve) => server.once("connection", (s) => {
     server.close();
     resolve(s);
   }));
-  return { args: ["-chardev", `socket,id=pg,path=${qemuPath(sock)}`], connected, close: () => server.close() };
+  return {
+    args: ["-chardev", `socket,id=pg,path=${qemuPath(sock)}`], display: "page,chardev=pg",
+    connected, close,
+  };
 }
 
-// What a qemu binary can do: its HELLO, read off a run with no machine. The
-// display says hello before it looks for a screen, so the run ends there.
+// Windows: Node listens on named pipes, not Unix sockets, and qemu's pipe
+// chardev polls its reads and never reports the host going away, so the
+// link is TCP on 127.0.0.1. Any local process can connect there, so qemu
+// proves itself: its HELLO ends with this run's token (-display
+// page,token-secret=), and a connection that sends anything else is dropped.
+const TOKEN_WAIT_MS = 10000;
+export async function tcpLink() {
+  const token = Buffer.from(crypto.randomBytes(16).toString("hex"));
+  const helloLen = 9 + token.length;   // type, version, 0, caps, token
+  const server = net.createServer({ pauseOnConnect: true });
+  await listen(server, { host: "127.0.0.1", port: 0, exclusive: true });
+  let done = false;
+  const connected = new Promise((resolve) => server.on("connection", (s) => {
+    if (done) return s.destroy();
+    let head = Buffer.alloc(0);
+    const t = setTimeout(() => s.destroy(), TOKEN_WAIT_MS);
+    s.on("error", () => {});
+    s.on("close", () => clearTimeout(t));
+    const onData = (c) => {
+      head = Buffer.concat([head, c]);
+      if (head.length >= 4 && head.readUInt32LE(0) !== helloLen) return s.destroy();
+      if (head.length < 4 + helloLen || done) return;
+      const m = head.subarray(4, 4 + helloLen);
+      if (m[0] !== Q.HELLO || !crypto.timingSafeEqual(m.subarray(9), token)) return s.destroy();
+      clearTimeout(t);
+      done = true;
+      server.close();
+      s.removeListener("data", onData);
+      s.pause();
+      s.unshift(head);
+      resolve(s);
+    };
+    s.on("data", onData);
+    s.resume();
+  }));
+  const { port } = server.address();
+  return {
+    args: ["-object", `secret,id=pgtoken,data=${token}`,
+      "-chardev", `socket,id=pg,host=127.0.0.1,port=${port},nodelay=on`],
+    display: "page,chardev=pg,token-secret=pgtoken",
+    connected, close: () => { done = true; server.close(); },
+  };
+}
+
+// -audio drivers that play nothing on the host
+const SILENT_AUDIO = new Set(["none", "wav", "spice", "dbus"]);
+
+function audioDrivers(qemu, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    execFile(qemu, ["-audio", "help"], { timeout: timeoutMs }, (e, out) => {
+      if (e) return reject(new Error(`${qemu} -audio help: ${e.message}`));
+      const lines = out.split(/\r?\n/).map((l) => l.trim());
+      resolve(lines.slice(lines.indexOf("Available audio drivers:") + 1).filter(Boolean));
+    });
+  });
+}
+
+// What a qemu binary can do: its HELLO, read off a run with no machine (the
+// display says hello before it looks for a screen, so the run ends there),
+// and pageAudio when it has no sound driver of its own (macOS's, built
+// without CoreAudio): the page then plays the mix qemu streams as
+// REC_AUDIO, as on Android.
 export async function probe(qemu, { timeoutMs = 15000 } = {}) {
+  const drivers = audioDrivers(qemu, timeoutMs);
+  drivers.catch(() => {});
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "pmb887x-probe-"));
   let child = null, link = null;
   try {
     link = await openLink(dir);
-    child = spawn(qemu, ["-machine", "none", "-nodefaults", "-display", "page,chardev=pg", ...link.args,
+    child = spawn(qemu, ["-machine", "none", "-nodefaults", "-display", link.display, ...link.args,
       "-monitor", "none", "-serial", "none"], { stdio: ["ignore", "ignore", "pipe"] });
     let err = "";
     child.stderr.on("data", (d) => { err += d; });
@@ -122,9 +187,11 @@ export async function probe(qemu, { timeoutMs = 15000 } = {}) {
         });
         s.on("data", (c) => d.push(c));
         s.on("error", () => {});
+        s.resume();
       }, () => {});
     });
-    return hello;
+    const pageAudio = (hello.caps & CAP.REC_AUDIO) !== 0 && (await drivers).every((d) => SILENT_AUDIO.has(d));
+    return { ...hello, pageAudio };
   } finally {
     if (child && child.exitCode === null) child.kill("SIGKILL");
     link?.close();
@@ -145,9 +212,10 @@ export function runPath(runDir, p) {
 // The page's qemu command line and environment for the wasm engine, made the
 // native run's (doc/native-ui.md, section 9). Only what boot() builds gets
 // through: anything else throws, unless dev (a ?qargs= experiment).
-// caps: the binary's HELLO caps; link: the display link's chardev args;
+// caps: the binary's HELLO caps; link: the display link's chardev args, and
+// display its -display value; runDir: the run directory as qemu sees it;
 // audio: an -audio value for this host (null: qemu's own choice).
-export function nativeArgs(argv, env, { caps, runDir, link, audio = null, dev = false }) {
+export function nativeArgs(argv, env, { caps, runDir, link, display = "page,chardev=pg", audio = null, dev = false }) {
   const has = (bit) => (caps & bit) !== 0;
   const out = [];
   let relayChardev = false;
@@ -162,7 +230,7 @@ export function nativeArgs(argv, env, { caps, runDir, link, audio = null, dev = 
     switch (opt) {
       case "-display":
         if (val !== "wasm") bad(opt, val);
-        else take("-display", "page,chardev=pg"), out.push(...link);
+        else take("-display", display), out.push(...link);
         break;
       case "-audio":
         if (!/^wasm(,|$)/.test(val)) bad(opt, val);
@@ -256,6 +324,10 @@ export class Session extends EventEmitter {
   constructor(runDir) {
     super();
     this.runDir = runDir;
+    // Windows' qemu runs in the run directory and is given paths relative to
+    // it: its block layer and the board loader open files with the ANSI API,
+    // which takes a profile path with letters outside the code page wrongly
+    this.qemuDir = WIN ? "." : runDir;
     this.link = null;
     this.sock = null;
     this.pending = [];
@@ -286,7 +358,9 @@ export class Session extends EventEmitter {
     let built;
     try {
       if (this.disposed) throw new Error("the run was dropped while it started");
-      built = nativeArgs(argv, env, { caps, runDir: this.runDir, link: this.link.args, audio, dev });
+      built = nativeArgs(argv, env, {
+        caps, runDir: this.qemuDir, link: this.link.args, display: this.link.display, audio, dev,
+      });
     } catch (e) {
       this.link.close();
       throw e;
@@ -296,7 +370,9 @@ export class Session extends EventEmitter {
 
   spawn(qemu, args, qenv) {
     const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(PMB887X_|QEMU_|W64_)/.test(k)));
-    const child = this.child = spawn(qemu, args, { env: { ...base, ...qenv }, stdio: ["ignore", "pipe", "pipe"] });
+    const child = this.child = spawn(qemu, args, {
+      env: { ...base, ...qenv }, stdio: ["ignore", "pipe", "pipe"], cwd: WIN ? this.runDir : undefined,
+    });
     let tail = "";
     const lines = (d) => {
       tail += d;
@@ -326,6 +402,7 @@ export class Session extends EventEmitter {
         try { d.push(c); } catch (e) { this.emit("stderr", String(e.message)); this.kill(); }
       });
       sock.on("error", () => {});
+      sock.resume();
       for (const b of this.pending.splice(0)) sock.write(b);
     }, () => {});
   }
@@ -339,7 +416,7 @@ export class Session extends EventEmitter {
   }
 
   card(seq, op, p = "") {
-    const pathBytes = op === 2 ? Buffer.from(runPath(this.runDir, p), "utf8") : Buffer.alloc(0);
+    const pathBytes = op === 2 ? Buffer.from(runPath(this.qemuDir, p), "utf8") : Buffer.alloc(0);
     const payload = Buffer.alloc(8 + pathBytes.length);
     payload.writeUInt32LE(seq >>> 0, 0);
     payload[4] = op;
