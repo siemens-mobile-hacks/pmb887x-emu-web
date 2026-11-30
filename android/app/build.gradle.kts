@@ -24,8 +24,8 @@ android {
 
     defaultConfig {
         applicationId = "io.github.siemens_mobile_hacks.pmb887x"
-        // bionic has iconv from 28 on, which glib needs (scripts/build-android-qemu.sh)
-        minSdk = 28
+        // Android 10: qemu uses ELF TLS, which bionic has from 29 on (scripts/build-android-qemu.sh)
+        minSdk = 29
         targetSdk = 37
         versionCode = (prop("pmb.versionCode") ?: "1").toInt()
         versionName = prop("pmb.version") ?: "0.1.0"

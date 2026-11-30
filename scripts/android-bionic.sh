@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs the Android app's qemu (scripts/build-android-qemu.sh) on this Linux
-# host, on Android's own bionic: the linker and libraries of Android 9's
-# system image (API 28, the app's minSdk). x86_64 runs directly, with its
+# host, on Android's own bionic: the linker and libraries of Android 10's
+# system image (API 29, the app's minSdk). x86_64 runs directly, with its
 # interpreter pointed at that linker; arm64 runs under qemu-aarch64 (user
 # mode), the image's /system as its root.
 #
@@ -28,11 +28,11 @@ source "$ROOT/scripts/android-sdk.sh"
 
 IMG_REPO=https://dl.google.com/android/repository/sys-img/android
 # the default (AOSP) images; Google's sys-img2-3.xml lists their SHA-1, these
-# SHA-256 sums were taken from downloads that matched it (2026-11-29)
-declare -A IMG_ZIP=([x86_64]=x86_64-28_r04.zip [arm64-v8a]=arm64-v8a-28_r02.zip)
+# SHA-256 sums were taken from downloads that matched it (2026-11-30)
+declare -A IMG_ZIP=([x86_64]=x86_64-29_r08-linux.zip [arm64-v8a]=arm64-v8a-29_r08.zip)
 declare -A IMG_SHA=(
-  [x86_64]=ff6ce81aa1424951a214da5f392f8e12382de46d33c08aeaa5d21caba6a39b62
-  [arm64-v8a]=86844d2edf6ba7c7f11261f6be3fb37788c985cfcf3b8924cfe9f57a1ccbc0a9
+  [x86_64]=b5c3fda1f4b4931c30518d342e4ad5f7464945e0cdced3538d4ff2e12f7bf201
+  [arm64-v8a]=7fd1610e16a69ac2e202278e82077de134ce404fe099d872019f69f3a340acdd
 )
 DIR="$BUILD/android-bionic"
 QEMU_OUT="$BUILD/android-qemu"
@@ -49,21 +49,53 @@ root() {
     rm -rf "$d"
     mkdir -p "$d/root/system/bin"
     unzip -q -j "$DIR/downloads/$zip" "$abi/system.img" -d "$d"
-    # a GPT disk whose one partition (system-as-root ext4) starts at 1 MiB
-    off=$(python3 -I -c '
-import sys
+    # a GPT disk whose "super" partition holds the dynamic partitions: the
+    # offset and size of "system" (system-as-root ext4) in its metadata
+    read -r off len < <(python3 -I -c '
+import struct, sys
 f = open(sys.argv[1], "rb")
-f.seek(0x100000 + 1024 + 0x38)
-print(0x100000 if f.read(2) == b"\x53\xef" else 0)' "$d/system.img")
-    [ "$off" != 0 ] || die "$zip: no ext4 at 1 MiB"
-    dd if="$d/system.img" of="$d/system.ext4" bs=1M skip=1 status=none
+f.seek(512)
+gpt = f.read(92)
+lba, n, size = struct.unpack_from("<QII", gpt, 72)
+f.seek(lba * 512)
+for _ in range(n):
+    e = f.read(size)
+    if e[56:128].decode("utf-16le").rstrip("\0") == "super":
+        sup = struct.unpack_from("<Q", e, 32)[0] * 512
+        break
+else:
+    sys.exit("no super partition")
+f.seek(sup + 3 * 4096)        # past the reserved bytes and both geometries
+h = f.read(256)
+assert struct.unpack_from("<I", h)[0] == 0x414C5030, "no LP metadata"
+tables = struct.unpack_from("<I", h, 8)[0]
+(po, pn, ps), (eo, en, es) = struct.unpack_from("<III", h, 80), struct.unpack_from("<III", h, 92)
+f.seek(sup + 3 * 4096 + tables)
+t = f.read(eo + en * es)
+for i in range(pn):
+    p = t[po + i * ps : po + (i + 1) * ps]
+    first, count = struct.unpack_from("<II", p, 40)
+    if p[:36].rstrip(b"\0") == b"system" and count == 1:
+        sectors, _, start = struct.unpack_from("<QIQ", t, eo + first * es)
+        print(sup + start * 512, sectors * 512)
+        break
+else:
+    sys.exit("no one-extent system partition")' "$d/system.img")
+    dd if="$d/system.img" of="$d/system.ext4" iflag=skip_bytes,count_bytes skip="$off" count="$len" bs=1M status=none
     rm "$d/system.img"
     # ownership cannot be kept without root: debugfs says so per file
     debugfs -R "rdump /system/lib64 $d/root/system" "$d/system.ext4" 2>&1 | grep -v -e '^debugfs' -e 'changing ownership' || true
-    debugfs -R "dump /system/bin/linker64 $d/root/system/bin/linker64" "$d/system.ext4" 2>&1 | grep -v '^debugfs' || true
+    # bionic itself (libc, libm, libdl, the linker) is in the runtime APEX,
+    # flattened in these images; /system links into its mount point
+    mkdir -p "$d/root/apex"
+    debugfs -R "rdump /system/apex/com.android.runtime.debug $d/root/apex" "$d/system.ext4" 2>&1 | grep -v -e '^debugfs' -e 'changing ownership' || true
     rm "$d/system.ext4"
-    chmod +x "$d/root/system/bin/linker64"
-    [ -f "$d/root/system/lib64/libc.so" ] || die "$zip: no libc.so in its /system/lib64"
+    mv "$d/root/apex/com.android.runtime.debug" "$d/root/apex/com.android.runtime"
+    ln -s ../../apex/com.android.runtime/bin/linker64 "$d/root/system/bin/linker64"
+    find "$d/root/system/lib64" -maxdepth 1 -type l -lname '/apex/com.android.runtime/*' | while read -r l; do
+      ln -sfn "../..$(readlink "$l")" "$l"
+    done
+    [ -f "$d/root/system/lib64/libc.so" ] || die "$zip: no libc.so in its runtime APEX"
     echo "$zip" > "$d/root/.from"
   fi
 }

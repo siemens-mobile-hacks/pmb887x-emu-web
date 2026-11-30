@@ -37,7 +37,8 @@ source "$ROOT/scripts/build-dirs.sh"
 source "$ROOT/scripts/android-sdk.sh"
 SRC="$QEMU_SRC_DIR"
 
-API=28   # minSdk (android/app/build.gradle.kts): bionic has iconv from 28 on
+API=29   # minSdk (android/app/build.gradle.kts). From 29 on the NDK makes
+         # ELF TLS, not emulated TLS, and crtbegin aligns it as bionic wants
 GLIB_VER=2.90.2
 GLIB_SHA=edf473b4f5ee70a31d2410622ee605dc4a2c8c46dbc0ec53c9abbaf3960232fd
 PIXMAN_VER=0.46.4
@@ -142,7 +143,7 @@ EOF
   meson_dep() {
     local name=$1 src=$2
     shift 2
-    local b="$dir/build-$name" stamp="$(cat "$src/.from") $*"
+    local b="$dir/build-$name" stamp="$(cat "$src/.from") API $API $*"
     if [ "$(cat "$b/.done" 2>/dev/null)" != "$stamp" ]; then
       rm -rf "$b"
       meson setup "$b" "$src" --cross-file "$cross" --prefix "$prefix" --libdir lib \
@@ -180,7 +181,7 @@ qemu_abi() {
   shift 3
   mkdir -p "$qb"
   # one configure per tree, ABI and option set, as build-native.sh keeps its dir
-  conf="$(realpath "$SRC") $(sha256sum "$0" | cut -c1-16) $*"
+  conf="$(realpath "$SRC") $(sha256sum "$0" | cut -c1-16) API $API $*"
   shift
   if [ ! -f "$qb/build.ninja" ] || [ "$(cat "$qb/.src" 2>/dev/null)" != "$conf" ]; then
     rm -rf "$qb"

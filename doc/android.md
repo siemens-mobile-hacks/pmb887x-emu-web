@@ -9,7 +9,7 @@ on Linux) to Android, with the same UI, the same native engine
 
 | Part | State |
 |---|---|
-| qemu for Android (section 3) | `scripts/build-android-qemu.sh` builds arm64-v8a and x86_64. On Android 9's own bionic in this container (`scripts/android-bionic.sh`), both pass all 21 checks of `tools/page-proto-check.mjs`, `PAUSE` and `END` included (arm64 under qemu-user). |
+| qemu for Android (section 3) | `scripts/build-android-qemu.sh` builds arm64-v8a and x86_64. On Android 10's own bionic in this container (`scripts/android-bionic.sh`), both pass all 21 checks of `tools/page-proto-check.mjs`, `PAUSE` and `END` included (arm64 under qemu-user). |
 | The page (section 6) | `site/native-link.js`, the worklet's feed mode, `pageAudio`, the `open()` and `save()` seams; unit tests. No-ops on the web and on desktop. |
 | The app (section 5) | `android/` (Gradle, Kotlin) and `scripts/build-android.sh` build the debug and release APKs of both ABIs; the JVM tests pass, `Bridge.kt` on the test vectors `desktop/bridge.mjs` is tested against. |
 | On a phone (section 7) | On a Motorola One 5G Ace (Android 11, 2026-11-29) `tools/android-smoke.mjs` passes all 26 checks, the R8 release build's included, and `page-proto-check --adb` its 21; GPRS works end to end. The Pixel 8 Pro runs it with sound. With qemu on the fast cores the app runs stopwatch and towerblox 1.4x as fast as the page in Chrome, and bobby in real time (x0.807 in Chrome). |
@@ -36,7 +36,7 @@ Android.
 (`qemu-system-arm.wasm`/`.js`) and never falls back to one; its engine is
 the native qemu, as on desktop. The wasm engine could not run in it anyway:
 an Android WebView cannot be cross-origin isolated, so it has no
-SharedArrayBuffer (`site/app.js:3742` says so to WebView users). The native
+SharedArrayBuffer (`site/app.js:3752` says so to WebView users). The native
 engine needs no isolation. The page's one other wasm module,
 `siemens-recalc.wasm` (device detection and Siemens keys, independent of
 qemu), stays: it is part of the UI, as on desktop.
@@ -106,8 +106,10 @@ plain values from `B.s`.
 - **Toolchain:** the Android NDK r30, pinned by URL and SHA-256 and fetched
   without `sdkmanager` (`scripts/android-sdk.sh`), as
   `scripts/setup-android-emu.sh` fetches its packages.
-- **Targets:** `aarch64-linux-android` and `x86_64-linux-android` at API 28,
-  the minimum (section 8), through a meson cross file.
+- **Targets:** `aarch64-linux-android` and `x86_64-linux-android` at API 29,
+  the minimum (section 8), through a meson cross file. From 29 on the NDK
+  makes ELF TLS instead of emulated TLS, and its `crtbegin_dynamic.o` aligns
+  the TLS segment to the 64 bytes arm64 bionic wants (section 7, Speed).
 - **Dependencies, built from source as static libraries:** glib 2.90.2 (its
   libffi, pcre2 and zlib from glib's own subprojects), pixman 0.46.4 and
   libslirp 4.9.7, each pinned by SHA-256. qemu links them through
@@ -121,7 +123,7 @@ plain values from `B.s`.
   run with 16 KB pages.
 - **PGO and ThinLTO** (`PGO=1`, the default). An instrumented x86_64 build
   boots the page's six presets (CX70, EL71, SL65, S75, KE800, KE970), 40 s
-  each, on Android 9's bionic on the build host (`scripts/android-bionic.sh
+  each, on Android 10's bionic on the build host (`scripts/android-bionic.sh
   --wrap`, `tools/android-pgo-train.mjs`). It runs qemu as the app does:
   `-display page`, the page's `-accel`, `-audio none` with `REC` on, a
   credit per frame. Both ABIs are built with the merged profile: arm64's hot
@@ -142,17 +144,17 @@ images.
 
 **The bionic fixes.** Termux builds qemu-system-arm for Android (its
 `qemu-system-arm-headless` package), and its patch set was the reference.
-Most of it is for older NDKs or for qemu-user; at API 28 with NDK r30 this
+Most of it is for older NDKs or for qemu-user; at API 28 and 29 with NDK r30 this
 build needs four things:
 
 | Fix | Where | Why |
 |---|---|---|
 | No POSIX shared memory | qemu `meson.build`, `util/oslib-posix.c` (`wasm-browser-port`) | Bionic has no `shm_open` and no librt. `qemu_shm_alloc()` fails with `ENOSYS` there; only a shared-RAM backend uses it. |
-| Heap pointer tags off | qemu `system/vl.c` | Android 11+ tags arm64 heap pointers; Termux's qemu turns that off first thing (its patch 0016), and so does this one. Untested here: Android 9 and qemu-user have no tagging. |
+| Heap pointer tags off | qemu `system/vl.c` | Android 11+ tags arm64 heap pointers; Termux's qemu turns that off first thing (its patch 0016), and so does this one. Untested here: Android 10 and qemu-user have no tagging. |
 | setjmp without bionic's checks | `scripts/android/setjmp-aarch64/` (AOSP's, from Termux), arm64 only | Bionic's `longjmp` checks a cookie and a checksum, which qemu's coroutines trip over: without `ucontext`, they switch stacks with `sigaltstack` and `longjmp`. |
 | libslirp's DNS | `scripts/android/libslirp-resolv-conf.patch` | libslirp reads the DNS servers from `/etc/resolv.conf` (`src/slirp.c`), which Android does not have. On Android it reads the file `SLIRP_RESOLV_CONF` names; the app writes it per run from the active network's `LinkProperties`. |
 
-Every syscall feature meson picks at API 28 (`signalfd4`, `eventfd2`,
+Every syscall feature meson picks at API 29 (`signalfd4`, `eventfd2`,
 `epoll`, `timerfd`, `getrandom`) has a bionic wrapper, so the app seccomp
 filter allows it; `statx` and `memfd_create` are not used.
 
@@ -356,7 +358,7 @@ Each change is a no-op on the web and on desktop.
 | `downloadBlob` (`site/app.js:2228`) | `pmbNative.save(blob, name)` when the host has it. A WebView's `DownloadListener` gets a `blob:` URL it cannot fetch. Export, the serial log, screenshots and recordings all go through this one function. |
 | `site/ui/running.js:237` | The GPRS row names the host as the shell does (`B.s.hostName`): "this device" on Android, "this computer" on desktop. |
 | `site/ui/words.js` | The UI's words where the web's are false in the app: "on this device", "Cached in this app", "Restart the app.", Android's settings for a refused mic (`B.s.shell`). Help ▸ Calls and SMS is left out with no relay. |
-| the folder card | Nothing on the page. WebView 157 has `showDirectoryPicker` with no picker behind it (every call rejects at once with an `AbortError`), so `pmb-native.js` removes it at document start, and `folderApi` (`site/app.js:3986`) drops folder sync. A host version on Android's tree picker is later work. |
+| the folder card | Nothing on the page. WebView 157 has `showDirectoryPicker` with no picker behind it (every call rejects at once with an `AbortError`), so `pmb-native.js` removes it at document start, and `folderApi` (`site/app.js:3996`) drops folder sync. A host version on Android's tree picker is later work. |
 
 **Big files stay as on the web.** The page holds the user's files in memory,
 as it does in Chrome on Android today. A 2 GiB card image will hit a WebView
@@ -378,8 +380,9 @@ the picked file's `content://` URI and copy it itself (Android's
   same vectors, `runPath`, the framing and the deframer through `Bridge.kt`,
   and the type a save asks for (`saveType`).
 - **qemu on Android's bionic, in this container, in place:**
-  `scripts/android-bionic.sh` takes Android 9's linker and libraries from
-  its system images (API 28, the minimum) and writes a wrapper per ABI:
+  `scripts/android-bionic.sh` takes Android 10's linker and libraries from
+  its system images (API 29, the minimum: the `system` dynamic partition and
+  its flattened runtime APEX, where bionic lives) and writes a wrapper per ABI:
   x86_64 runs with its interpreter pointed at that linker, arm64 under
   qemu-aarch64. `tools/page-proto-check.mjs --qemu
   build/android-bionic/<abi>/qemu` then runs all of its checks on bionic's
@@ -428,7 +431,7 @@ APK unless noted, 2026-11-29, battery 11–23 %, in short batches.
 | Install | `adb install -r` over the app keeps its data | smoke `install` (a marker file through `run-as`) | pass |
 | | The release (R8) APK, signed with the debug key (`apksigner`, `~/.android/debug.keystore`), over the debug one, then the core checks | smoke `install,release` with `--apk` | pass: starts in 412–945 ms, Start runs qemu, the page plays (an AAudio player of the app's uid, `dumpsys audio`), Home pauses it (1 tick in 4 s), a force-stop leaves no qemu |
 | Launch | The page at its origin, the caps probe, no run or probe directory left | smoke `launch` | pass: cold start 594–899 ms, caps 0x77f, `pageAudio` |
-| | A WebView without the features the app checks gets the update message | needs an un-updated Android 9 WebView | not run |
+| | A WebView without the features the app checks gets the update message | needs an un-updated Android 10 WebView | not run |
 | Presets | Cancel mid-download | smoke `preset` | pass: at 1.7 of 32 MiB, nothing cached, no qemu |
 | | A download with its progress, then the cache | smoke `preset` (the box's text sampled every 250 ms) | pass: CX70, 25 steps of "Downloading CX70v56 x of 32 MiB" over 7 s, then 0.3 s of "reading fullflash" |
 | | A second Start from the cache, in a new app process | smoke `preset` | pass: first frame 0.7 s after Start, no repo request |
@@ -465,7 +468,7 @@ APK unless noted, 2026-11-29, battery 11–23 %, in short batches.
 | | The renderer gone | smoke `crash` (DevTools `Page.crash`) | pass: the same app process, a new page, the run ended |
 | qemu | The protocol on the phone | `page-proto-check --adb` | pass: 21 of 21 in 31 s (battery 11 %) |
 | Speed | The "On a phone" method of performance.md, the app against Chrome | scenebench attached to the app (`SCENEBENCH_PAGE`) and to Chrome 158, alternating | the app ahead: stopwatch 1.42x, towerblox 1.40x, bobby real time against x0.807 (below) |
-| Not possible here | An x86_64 phone, an Android 9 or 10 phone, a store install | | not run |
+| Not possible here | An x86_64 phone, an Android 10 phone, a store install | | not run |
 
 **Fixed on the way** (`eace485`):
 - **The folder card.** WebView 157 has `showDirectoryPicker`, so the UI
@@ -584,6 +587,119 @@ ABIs, and on the Motorola every check of `tools/android-smoke.mjs`
 Chrome is one run per scene for towerblox and bobby, against Chrome's
 two-run spread of 2.7 % on stopwatch.
 
+**Where the time goes**, profiled 2026-11-30 01:00–04:30 on the Motorola
+with the landed PGO build (qemu `9be6615d90`) and the fast cores.
+- **How.** `simpleperf record --app <pkg> -p <qemu pid>` (cycles at 2 kHz
+  for 15–25 s; `--call-graph fp`; `-e sched:sched_switch`), reported on the
+  host against the unstripped binary. Every thread of the app, of qemu and
+  of the WebView's renderer (which simpleperf cannot attach to) from
+  `/proc/<pid>/task/*/{stat,schedstat,status,sched}`.
+- **The phone state,** read before and after every run: battery 35–43 %
+  and charging, battery saver off, thermal status 0, cpu6 at 2208 MHz; the
+  battery at 29–33 °C.
+- **The vCPU thread** is 96–98 % busy on a big core and waits 0.2–0.9 % in
+  the run queue. Its cycles:
+
+| | stopwatch | towerblox | KE970 boot |
+|---|---|---|---|
+| generated code | 72 % | 71 % | 37–44 % |
+| qemu's C | 25 % | 25 % | 50–57 % |
+| the TB lookup (`helper_lookup_tb_ptr_link`, `_ptr`) | 10.5 % | 7.4 % | 9.5–10.3 % |
+| emulated TLS (`__emutls_get_address`, `pthread_getspecific`) | 2.5 % | 1.1 % | 2.3–2.9 % |
+| mutexes, outline atomics | 2.9 % | 1.6 % | 1.7 % |
+| the DSP | 0.1 % | 7.6 % | 9.2 % |
+| translation | – | 0.2 % | 9.5 % |
+| `tlb_reset_dirty` | 0.2 % | 0.2 % | 4.3–5.8 % |
+
+- **The TB lookup waits on memory:** most of its samples sit on three
+  loads, the jump-cache entry, the TB it names and, on a miss, the qht
+  bucket. Counters in a PGO=0 build, on stopwatch:
+  - 3.6 M linked jumps a second, 78 % of them taken inline;
+  - of the 0.78 M a second that call the helper, 35 % go into a TB with a
+    memory-timing class, which a link may not cache (the fetch charge),
+    and the rest change their target (returns);
+  - 16 % of all lookups miss the 4096-entry jump cache and go to the qht.
+- **`tlb_reset_dirty`** on the KE970 boot is code protection:
+  `tb_link_page` walks the whole TLB for every new code page, 270 times a
+  second. The scenes translate little and do not pay it.
+- **The vCPU sleeps** 1.6 % of its time on towerblox, in 165 waits a second
+  (`sched:sched_switch`): 90 % of them on a mutex, two thirds on the BQL in
+  `tcg_vcpu_timers_next_budget` while the main loop holds it, 2–3 % in
+  `helper_cpsr_write_eret`. BQL contention costs it at most that 1.6 %.
+  qemu's `lcd-ram-writer` polls every millisecond while the guest draws:
+  860 wakeups a second, 1.8 % of a core.
+- **The app side at 60 fps** takes 1.4 cores: the WebView's GPU thread
+  41–43 % (in the app's process), the renderer's main thread 26–32 %, the
+  app's main thread 16–18 % (a debug build: CheckJNI), the compositor 11 %,
+  HWUI's RenderThread 10 %. Cores 6 and 7 are about 80 % busy with it.
+
+**The frame path**, A/B'd inside single towerblox runs (behind real time):
+the page's paint loop swapped for a variant every 10–12 s, two windows
+each.
+- **Painting nothing** makes the guest 15 % faster: x0.768 against x0.667.
+  With no frames over the link at all, x0.797 against x0.629. The vCPU's
+  CPU time stays at 96–98 % either way: painting costs it speed per cycle,
+  not time on its core.
+- **The canvas hidden** but painted as before gains as much as not painting
+  (x0.761): the cost is the WebView compositing a changed canvas, not the
+  page's loop or `putImageData`.
+- **Cheaper uploads help little:** `willReadFrequently` x0.674,
+  `bitmaprenderer` x0.672, WebGL `texSubImage2D` x0.725, 0.674, 0.709 and
+  0.695. Painting every other display frame (30 fps): x0.706.
+- **A desynchronized canvas** (`desynchronized: true, alpha: false`, which
+  the WebView grants) gains 6.5 %: x0.719, 0.733 and 0.705 against 0.648,
+  0.691 and 0.685 in the same run; the app's threads at 52–56 % of a core
+  instead of 84–92 %, the renderer's at 30–32 % instead of 47–51 %. Not in
+  the page yet: unproven are the picture on screen (tearing), recording
+  through `captureStream`, and which of the two attributes pays.
+- **While the page paints, the vCPU moves** between cores 6 and 7 about 20
+  times a second; 5–8 times when it does not. Holding qemu on core 7 alone
+  (`files/cpu-mask` 80) loses more than that: x0.622 and x0.638 against
+  x0.666 and x0.669, the vCPU at 94 % of a core, sharing it with qemu's
+  other threads.
+- **Unchanged frames:** 38–54 % of the frames towerblox sends are identical
+  to the one before (none on stopwatch). The page now skips them
+  (`startPainting`): in alternate runs x0.671 and x0.686 against x0.659 and
+  x0.660 (+2.9 %), the app's threads at 58 % of a core instead of 88 %, the
+  renderer's at 36 % instead of 49 %.
+
+**qemu builds**, A/B'd as whole APKs in alternate runs with the same page,
+2026-11-30 01:30–04:15, the phone state as above: stopwatch measured for
+30 s, and the KE970 boot's first 15 s from its first guest clock. Stopwatch
+is near real time and no build moves it (x0.960–0.972 in every run), so
+the boot decides. It spreads ±4 % run to run.
+
+| Build, on the landed PGO and ThinLTO build | The KE970 boot | Verdict |
+|---|---|---|
+| as landed | x0.783, 0.731, 0.786, 0.796, 0.746, 0.789, 0.784: mean 0.774 | |
+| ELF TLS: `-fno-emulated-tls`, TLS aligned to 64 | x0.817, 0.825 | +6 %: in the build at API 29 |
+| a 65536-entry jump cache, the wasm build's hash | x0.745, 0.756 | dropped |
+| the jump cache and the eret change | x0.810, 0.794 | |
+| `cpsr_write_eret` without the BQL around empty hook lists | x0.794, 0.714 | no gain shown |
+
+- **ELF TLS** takes `__emutls_get_address` (2.3–2.9 % of the vCPU) out of
+  every `current_cpu` and TCG-context access. At API 29 the NDK builds it
+  by default, and API 29's `crtbegin_dynamic.o` gives the 64-byte TLS
+  alignment bionic wants; at 28 it needs both by hand, and Android 9's
+  linker crashes on it. So the app's minSdk is 29 since 2026-11-30 and
+  `scripts/build-android-qemu.sh` builds at API 29. That build (qemu
+  `81bf353aaa`, which differs from `9be6615d90` in comments, profile
+  retrained), A/B'd at 04:28–04:40 against the same APK with the landed
+  API-28 qemu, battery 45–46 %: the KE970 boot x0.790 and 0.860 against
+  0.791 and 0.772 (+5.5 %). The APK passes `page-proto-check` on Android
+  10's bionic, 21 of 21 on both ABIs, and `tools/android-smoke.mjs` on the
+  Motorola: 47 of 47 in its second run; in the first, `back` found the run
+  idle on return (and `trim` timed out after it), then passed three times
+  alone, with this qemu and with the landed one.
+- **The 16-bit jump cache** cuts its misses on stopwatch from 169 k to
+  3.5 k a second (PGO=0 counters), but its 1 MiB table costs more in cache
+  misses than the qht lookups it saves.
+- **The eret change** is the wasm build's: no BQL pair around the el-change
+  hooks when both lists are empty, as on the ARM926. It is 2.3 % of the
+  vCPU on stopwatch, inclusive, which runs at real time; the boot shows no
+  gain within its noise.
+- **`-mtune=cortex-a76`** built (+0.5 % size) and was not measured.
+
 The web and desktop gates are unchanged: `gate.sh keep` and `close`,
 `tools/ui-acceptance.mjs`, `tools/desktop-smoke.mjs`, and a web A/B for
 every page change that touches the audio path.
@@ -597,7 +713,7 @@ id and the same key forever, or users must uninstall first.
 | What | Plan |
 |---|---|
 | Build | `scripts/build-android.sh [qemu\|site\|apk\|release\|test]`: the qemu cross-build, the page staged, then Gradle 9.9.3 (fetched by URL and SHA-256, no wrapper jar in the repo) with the Android Gradle plugin 9.5.3 and its built-in Kotlin, androidx.webkit 1.18.0. JDK 17 or newer. The SDK platform 37 and build-tools 37.0.0 come from `scripts/android-sdk.sh`, by URL and SHA-256. APKs land in `$WEB_BUILD/android-apk/`. |
-| Versions | minSdk 28 (Android 9): bionic has `iconv` from 28 on, which glib needs; below it libiconv would join the build. Older phones can use the web page in Chrome. targetSdk 37. `PMB_VERSION`/`PMB_VERSION_CODE` set the version. |
+| Versions | minSdk 29 (Android 10), since 2026-11-30: qemu's ELF TLS needs bionic's from 29 on (section 7, Speed); before, 28, where bionic's `iconv`, which glib needs, begins. Older phones can use the web page in Chrome. targetSdk 37. `PMB_VERSION`/`PMB_VERSION_CODE` set the version. |
 | Contents | `assets/site/`: the page as `scripts/build-desktop.sh` stages it for desktop (site/ without its build outputs, so without the wasm engine), with `dist/boards.tar` and the key calculator. `assets/host/pmb-native.js`. `lib/<abi>/libqemu-system-arm.so`. |
 | Size | qemu is 29.5 MB stripped per ABI and 5.9 MB gzipped (arm64) with PGO and ThinLTO, 30.6 and 6.1 MB without. The release APKs are 6.8 MB (arm64-v8a) and 7.1 MB (x86_64): R8 and resource shrinking take the dex from 3.6 MB to 128 KB (webkit's boundary interfaces are kept by the rules its AAR carries). The debug APKs, unshrunk, are 11 MB. Installed, about 35 MB, because the binary is extracted (measured 2026-11-29). |
 | Signing | A release build is signed when `PMB_KEYSTORE`, `PMB_KEYSTORE_PASSWORD`, `PMB_KEY_ALIAS` and `PMB_KEY_PASSWORD` name a key the owner holds outside the repo (later a CI secret), and left unsigned otherwise. Debug builds use the debug key. |
@@ -608,7 +724,7 @@ id and the same key forever, or users must uninstall first.
 | Alternative | Why not |
 |---|---|
 | The page in Chrome, as today | No install, but bounds-checked wasm on one thread: x0.29–0.93 (section 1). |
-| The wasm engine in a WebView | Does not start: a WebView cannot be cross-origin isolated (`site/app.js:3742`). |
+| The wasm engine in a WebView | Does not start: a WebView cannot be cross-origin isolated (`site/app.js:3752`). |
 | A Trusted Web Activity | Chrome in an app frame: the same wasm engine at the same speed. |
 | Capacitor or Cordova | A WebView plus a plugin bridge whose calls are JSON (bytes as base64), so frames and sound would need a side channel anyway. A framework for what is a few Kotlin files. |
 | qemu in the app's process over JNI (as Limbo did), or in a separate `android:process` service | No exec from the library directory and no phantom-process rules. But qemu's `exit()`, its signals and its global state would live inside an ART process, and Restart needs a fresh process anyway. The fallback if executing from `nativeLibraryDir` is ever closed. |
@@ -674,7 +790,8 @@ over adb.
 
 ### Open
 
-1. **minSdk 28?** It leaves Android 8 and older to the page in Chrome.
+1. **minSdk 29**, decided 2026-11-30 for ELF TLS: Android 9 and older are
+   left to the page in Chrome.
 2. **The application id and the release key.** Who holds the key, and what
    id the app gets. Both are permanent once users have installed it. The
    build uses `io.github.siemens_mobile_hacks.pmb887x`, after the desktop's
