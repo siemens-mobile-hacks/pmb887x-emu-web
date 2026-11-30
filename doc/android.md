@@ -297,7 +297,10 @@ All of it is `android/app/src/main/java/.../MainActivity.kt`.
   page's messages in order on a worker thread, and a file read back during
   the run (Export, Save card) on a thread of its own, so keys, frame
   credits and `PAUSE` don't wait for it.
-- **Kill** is `destroyForcibly()` (`SIGKILL`), which closes qemu's output
+- **Kill** is `kill9()` (Session.kt): a `SIGKILL` to the pid, then
+  `destroyForcibly()`. On Android `destroyForcibly()` alone is `destroy()`,
+  a `SIGTERM`, which a stopped qemu never takes and a stuck main loop never
+  acts on: Force stop left a hung qemu running. It closes qemu's output
   under its reader: the readers take that as their end, since an exception
   that ends a thread ends an Android app. A kill never waits: the page
   posts it ahead of the pieces still to go, `Link.kt` applies it on the

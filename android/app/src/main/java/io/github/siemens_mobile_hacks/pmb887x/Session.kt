@@ -25,6 +25,15 @@ private const val CONNECT_TIMEOUT_MS = 30_000L
 // what qemu prints while it waits for the app: not the page's business
 private const val WAITING = "QEMU waiting for connection on:"
 
+// SIGKILL. destroyForcibly() is destroy() on Android, a SIGTERM, which a
+// stopped qemu never takes and a stuck main loop never acts on. The pid is
+// only in the process's toString() there ("Process[pid=…"); pid() is Java 9.
+fun Process.kill9() {
+    val pid = Regex("pid=(\\d+)").find(toString())?.groupValues?.get(1)?.toIntOrNull()
+    if (pid != null && isAlive) android.os.Process.sendSignal(pid, android.os.Process.SIGNAL_KILL)
+    destroyForcibly()
+}
+
 fun linkArgs(sock: File) = listOf("-chardev", "socket,id=pg,path=${qemuPath(sock.path)},server=on,wait=on")
 
 // connects to the socket qemu serves, once it exists; null if qemu went first
@@ -102,7 +111,7 @@ class Session(val runDir: File, private val events: SessionEvents) {
         val p = qemuProcess(prefix + listOf(qemu.path) + built.args, runDir, built.env, extraEnv).start()
         synchronized(lock) {
             process = p
-            if (disposed || killed) p.destroyForcibly()
+            if (disposed || killed) p.kill9()
         }
         val output = Thread({ readOutput(p) }, "qemu-output").apply { start() }
         val link = Thread({ readLink(p, sockFile) }, "qemu-link").apply { start() }
@@ -121,7 +130,7 @@ class Session(val runDir: File, private val events: SessionEvents) {
         }, "qemu-wait").start()
     }
 
-    // a kill (destroyForcibly) closes the stream under the read: that is its
+    // a kill closes the stream under the read: that is its
     // end too, and an exception left to end a thread ends the app
     private fun readOutput(p: Process) {
         try {
@@ -223,7 +232,7 @@ class Session(val runDir: File, private val events: SessionEvents) {
         synchronized(lock) {
             if (exited) return
             killed = true
-            process?.destroyForcibly()
+            process?.kill9()
         }
     }
 

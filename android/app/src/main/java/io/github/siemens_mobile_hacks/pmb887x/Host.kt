@@ -83,7 +83,7 @@ class Host(private val ctx: Context) {
             try {
                 p.inputStream.bufferedReader(Charsets.UTF_8).forEachLine { err.append(it).append('\n') }
             } catch (_: IOException) {
-                // destroyForcibly() below closes the stream under the read; an
+                // kill9() below closes the stream under the read; an
                 // exception left to end a thread ends the app
             }
         }.start()
@@ -106,7 +106,7 @@ class Host(private val ctx: Context) {
                 return got ?: throw IOException("qemu sent no HELLO: ${err.trim().lines().lastOrNull() ?: ""}")
             }
         } finally {
-            p.destroyForcibly()
+            p.kill9()
             dir.deleteRecursively()
         }
     }
