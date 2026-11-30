@@ -126,6 +126,10 @@ class QemuAudio extends AudioWorkletProcessor {
         if (this.feeding) this.feed(d);
       } else if (d?.type === "active") {
         if (this.feeding) this.hdr[H_ACTIVE] = d.on ? 1 : 0;
+      } else if (d?.type === "stats") {
+        // the header for tools, where the page cannot read the ring itself
+        // (feed mode: the worklet's own buffer)
+        this.port.postMessage({ type: "stats", hdr: this.hdr ? Array.from(this.hdr) : null });
       } else if (d?.type === "stop") {
         this.dead = true;
       }

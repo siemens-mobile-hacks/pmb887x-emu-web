@@ -73,3 +73,16 @@ test("audio worklet feed: a backlog past the ring starts again from the newest f
   quantum(p);
   assert.ok(((p.hdr[5] - p.read) | 0) < RATE, "the consumer went on from near the write cursor");
 });
+
+test("audio worklet feed: a stats request answers with the header", () => {
+  const { p, send } = node();
+  const sent = [];
+  p.port.postMessage = (m) => sent.push(m);
+  send({ type: "pcm", freq: RATE, channels: 2, end: false, pcm: ramp(1, 441) });
+  send({ type: "stats" });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].type, "stats");
+  assert.equal(sent[0].hdr.length, 16);
+  assert.equal(sent[0].hdr[5], 441);   // H_WRITE
+  assert.equal(sent[0].hdr[3], RATE);  // H_FREQ
+});
