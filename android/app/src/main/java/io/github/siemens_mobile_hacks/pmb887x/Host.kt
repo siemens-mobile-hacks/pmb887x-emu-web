@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.res.AssetManager
 import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.util.Log
 import android.webkit.WebResourceResponse
 import androidx.webkit.WebViewAssetLoader
@@ -72,7 +74,7 @@ class Host(private val ctx: Context) {
         val err = StringBuffer()
         Thread {
             try {
-                p.inputStream.bufferedReader(Charsets.ISO_8859_1).forEachLine { err.append(it).append('\n') }
+                p.inputStream.bufferedReader(Charsets.UTF_8).forEachLine { err.append(it).append('\n') }
             } catch (_: IOException) {
                 // destroyForcibly() below closes the stream under the read; an
                 // exception left to end a thread ends the app
@@ -152,14 +154,63 @@ class Host(private val ctx: Context) {
     // (scripts/android/libslirp-resolv-conf.patch): the active network's.
     fun runEnv(dir: File): Map<String, String> {
         val resolv = File(dir, "resolv.conf")
-        resolv.writeText(dnsServers().joinToString("") { "nameserver $it\n" })
+        synchronized(dnsLock) {
+            if (dns.isEmpty()) dns = activeDns()
+            writeResolv(resolv)
+        }
         val tmp = File(dir, "tmp").apply { mkdirs() }
         return mapOf("SLIRP_RESOLV_CONF" to resolv.path, "TMPDIR" to tmp.path)
     }
 
-    private fun dnsServers(): List<String> {
-        val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return emptyList()
-        val lp = cm.getLinkProperties(cm.activeNetwork) ?: return emptyList()
+    // The servers follow the network: a move from Wi-Fi to mobile data, or a
+    // VPN, rewrites every run's resolv.conf, which slirp reads again once
+    // it is a new file (its inode, size or mtime). A network that goes
+    // leaves the last servers in place.
+    private val cm = ctx.getSystemService(ConnectivityManager::class.java)
+    private val dnsLock = Object()
+    private var dns: List<String> = emptyList()
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
+            val servers = lp.dnsServers.mapNotNull { it.hostAddress }
+            synchronized(dnsLock) {
+                if (servers.isEmpty() || servers == dns) return
+                dns = servers
+                ctx.cacheDir.listFiles()?.filter { it.name.startsWith("run-") }?.forEach { dir ->
+                    val resolv = File(dir, "resolv.conf")
+                    if (resolv.isFile) writeResolv(resolv)
+                }
+            }
+        }
+    }
+
+    init {
+        try {
+            cm?.registerDefaultNetworkCallback(network)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "no network callback: ${e.message}")
+        }
+    }
+
+    fun close() {
+        try {
+            cm?.unregisterNetworkCallback(network)
+        } catch (_: RuntimeException) {
+        }
+    }
+
+    // whole or not at all: written beside it, then renamed over it
+    private fun writeResolv(resolv: File) {
+        val next = File(resolv.parentFile, "resolv.conf.next")
+        try {
+            next.writeText(dns.joinToString("") { "nameserver $it\n" })
+            if (!next.renameTo(resolv)) next.delete()
+        } catch (e: IOException) {
+            Log.w(TAG, "${resolv.path}: ${e.message}")
+        }
+    }
+
+    private fun activeDns(): List<String> {
+        val lp = cm?.getLinkProperties(cm.activeNetwork) ?: return emptyList()
         return lp.dnsServers.mapNotNull { it.hostAddress }
     }
 }

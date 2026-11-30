@@ -47,7 +47,7 @@ android {
     packaging {
         jniLibs {
             // extracted at install: the native library directory is the one
-            // place an app may execute a file from (Bridge.kt)
+            // place an app may execute a file from (Host.kt)
             useLegacyPackaging = true
             // stripped by scripts/build-android-qemu.sh already
             keepDebugSymbols += "**/libqemu-system-arm.so"

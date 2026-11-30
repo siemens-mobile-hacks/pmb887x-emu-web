@@ -10,7 +10,8 @@ import org.junit.Test
 import java.io.File
 
 // tests/fixtures/native-args.json, the cases desktop/bridge.mjs is tested
-// against too (tests/unit/native-args-vectors.test.mjs)
+// against too (tests/unit/native-args-vectors.test.mjs): the command line and
+// the messages the page may send qemu as they are
 class BridgeTest {
     private val v = JSONObject(File(System.getProperty("pmb.vectors")!!).readText())
 
@@ -50,6 +51,18 @@ class BridgeTest {
             assertEquals(name, strings(c.getJSONArray("args")), r.args)
             val qenv = c.getJSONObject("qenv")
             assertEquals(name, qenv.keys().asSequence().associateWith { qenv.getString(it) }, r.env)
+        }
+    }
+
+    @Test
+    fun pageMessagesAreWholeAndOfThePagesTypes() {
+        val msgs = v.getJSONArray("pageMessages")
+        assertTrue(msgs.length() >= 10)
+        for (i in 0 until msgs.length()) {
+            val m = msgs.getJSONObject(i)
+            val hex = m.getString("hex")
+            val b = ByteArray(hex.length / 2) { hex.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
+            assertEquals(m.getString("name"), m.getBoolean("ok"), pageMessage(b))
         }
     }
 

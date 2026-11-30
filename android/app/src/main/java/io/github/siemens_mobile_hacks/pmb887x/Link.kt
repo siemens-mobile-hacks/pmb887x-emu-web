@@ -15,9 +15,16 @@ import androidx.webkit.WebMessagePortCompat
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.Semaphore
+
+// pieces of a file on their way to the page at once: the worker reads the
+// next one only when the main thread has passed one on, so a card image of a
+// gigabyte is never in the heap whole
+private const val PIECES_IN_FLIGHT = 2
 
 interface LinkListener {
     fun runsChanged()          // a run started or ended (main thread)
@@ -37,6 +44,9 @@ class Link(
     // before the message after it
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
     private var session: Session? = null   // worker thread only
+    private var started = false            // worker thread: one start per port
+    private var lost: String? = null       // worker thread: a run file not written before the start
+    private val inFlight = Semaphore(PIECES_IN_FLIGHT)
     private var pending: JSONObject? = null   // main thread: a header whose bytes come next
     @Volatile private var closed = false
     @Volatile private var paused = false
@@ -64,7 +74,7 @@ class Link(
             val bytes = msg.arrayBuffer
             val head = pending
             pending = null
-            if (head == null) later { session?.send(bytes) }
+            if (head == null) later { sendRaw(bytes) }
             else later { handle(head, bytes) }
             return
         }
@@ -79,12 +89,45 @@ class Link(
 
     private fun session(): Session = session ?: Session(host.newRunDir(), events).also { session = it }
 
-    private fun handle(m: JSONObject, bytes: ByteArray?) {
-        val t = m.optString("t")
+    // a qemu message the page built itself: only whole ones of its own types
+    private fun sendRaw(bytes: ByteArray) {
         try {
-            when (t) {
-                "put" -> session().put(m.getString("path"), m.getLong("at"), bytes ?: ByteArray(0))
-                "start" -> launch(m)
+            session?.send(bytes)
+        } catch (e: Refused) {
+            postError(e.message ?: e.toString())
+        }
+    }
+
+    private fun postError(message: String) = post(JSONObject().put("t", "error").put("message", message))
+
+    private fun handle(m: JSONObject, bytes: ByteArray?) {
+        try {
+            when (m.optString("t")) {
+                // each piece answered once written, so the page sends the
+                // next (engine-native.js PUTS_IN_FLIGHT): the page's pieces
+                // never pile up in the heap
+                "put" -> {
+                    val path = m.getString("path")
+                    try {
+                        session().put(path, m.getLong("at"), bytes ?: ByteArray(0))
+                    } catch (e: Exception) {
+                        if (!started && lost == null) lost = path
+                        throw e
+                    } finally {
+                        post(JSONObject().put("t", "took"))
+                    }
+                }
+                "start" -> {
+                    if (started) throw IllegalStateException("the run has started already")
+                    started = true
+                    try {
+                        launch(m)
+                    } catch (e: Exception) {
+                        postError(e.message ?: e.toString())
+                        drop()
+                        close()
+                    }
+                }
                 "card" -> session?.card(m.getLong("seq"), m.getInt("op"), m.optString("path"))
                 "read" -> {
                     val s = session ?: throw IllegalStateException("no run")
@@ -92,22 +135,19 @@ class Link(
                     val path = m.getString("path")
                     try {
                         send(s, id, path)
-                    } catch (e: Exception) {
+                    } catch (e: Throwable) {
                         post(JSONObject().put("t", "missing").put("id", id).put("path", path))
                     }
                 }
                 "kill" -> session?.kill()
             }
         } catch (e: Exception) {
-            post(JSONObject().put("t", "error").put("message", e.message ?: e.toString()))
-            if (t == "start") {
-                drop()
-                close()
-            }
+            postError(e.message ?: e.toString())
         }
     }
 
     private fun launch(m: JSONObject) {
+        lost?.let { throw IllegalStateException("$it could not be written: the run does not start") }
         val run = session()
         val hello = host.hello()
         if (closed) return
@@ -127,7 +167,11 @@ class Link(
     // a file to the page in pieces (id 0: the run's files at its end)
     private fun send(s: Session, id: Any, path: String) {
         s.pieces(path) { at, size, bytes ->
-            post(JSONObject().put("t", "piece").put("id", id).put("path", path).put("at", at).put("size", size).put("bin", "bytes"), bytes)
+            if (closed) throw IOException("the page went away")
+            inFlight.acquire()
+            post(JSONObject().put("t", "piece").put("id", id).put("path", path).put("at", at).put("size", size).put("bin", "bytes"), bytes) {
+                inFlight.release()
+            }
         }
     }
 
@@ -151,7 +195,7 @@ class Link(
                 for (f in s.dataFiles()) {
                     try {
                         send(s, 0, f)
-                    } catch (e: Exception) {
+                    } catch (e: Throwable) {
                         post(JSONObject().put("t", "stderr").put("line", "$f could not be read back: ${e.message}"))
                     }
                 }
@@ -163,13 +207,16 @@ class Link(
         }
     }
 
-    private fun post(m: JSONObject, bytes: ByteArray? = null) {
+    // done: on the main thread once the message has gone
+    private fun post(m: JSONObject, bytes: ByteArray? = null, done: (() -> Unit)? = null) {
         val s = m.toString()
         main.post {
             try {
                 port.postMessage(WebMessageCompat(s))
                 if (bytes != null) port.postMessage(WebMessageCompat(bytes))
             } catch (_: Exception) {
+            } finally {
+                done?.invoke()
             }
         }
     }

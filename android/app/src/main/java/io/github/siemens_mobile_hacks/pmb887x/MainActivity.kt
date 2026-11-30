@@ -42,6 +42,7 @@ import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 import java.io.OutputStream
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 private const val DOMAIN = "appassets.androidplatform.net"
 private const val ORIGIN = "https://$DOMAIN"
@@ -155,8 +156,12 @@ class MainActivity : Activity(), LinkListener {
                 return true
             }
 
-            // a load or a reload: the old page's runs end with it
-            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) = closeLinks()
+            // a load or a reload: the old page's runs end with it, and its
+            // saves, which it will never finish
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                closeLinks()
+                dropSaves()
+            }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 closeLinks()
@@ -263,15 +268,44 @@ class MainActivity : Activity(), LinkListener {
                 val ok = m.optBoolean("ok")
                 io.execute {
                     val s = saves.remove(token)
-                    try {
+                    // a provider may write the file out only now (a cloud
+                    // one uploads it): a close that fails is a failed save
+                    val error = try {
                         s?.second?.close()
-                        // a save that failed half way leaves no half file
-                        if (s != null && !ok) DocumentsContract.deleteDocument(contentResolver, s.first)
-                    } catch (_: Exception) {
+                        null
+                    } catch (e: Exception) {
+                        e.message ?: e.toString()
                     }
-                    answer(reply, id)
+                    // a save that failed half way leaves no half file
+                    if (s != null && (!ok || error != null)) deleteSave(s.first)
+                    if (error != null) answer(reply, id, error = error) else answer(reply, id)
                 }
             }
+        }
+    }
+
+    private fun deleteSave(uri: Uri) {
+        try {
+            DocumentsContract.deleteDocument(contentResolver, uri)
+        } catch (_: Exception) {
+        }
+    }
+
+    // the saves a page left open: closed, and their half files deleted
+    private fun dropSaves() {
+        saveAsk = null
+        try {
+            io.execute {
+                for ((uri, out) in saves.values) {
+                    try {
+                        out.close()
+                    } catch (_: Exception) {
+                    }
+                    deleteSave(uri)
+                }
+                saves.clear()
+            }
+        } catch (_: RejectedExecutionException) {
         }
     }
 
@@ -439,11 +473,14 @@ class MainActivity : Activity(), LinkListener {
 
     override fun onDestroy() {
         closeLinks()
+        dropSaves()
         web?.let {
             root.removeView(it)
             it.destroy()
         }
         web = null
+        if (::host.isInitialized) host.close()
+        io.shutdown()
         super.onDestroy()
     }
 }

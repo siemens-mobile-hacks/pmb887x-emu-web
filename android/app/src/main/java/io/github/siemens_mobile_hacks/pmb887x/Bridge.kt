@@ -12,9 +12,21 @@ object Proto {
     const val PIECE = 8 shl 20   // site/engine-native.js PIECE
 
     const val Q_HELLO = 0x01
+    const val H_KEY = 0x81
+    const val H_FB_CREDIT = 0x82
+    const val H_QUIT = 0x83
+    const val H_ACCESSORY = 0x84
     const val H_CARD = 0x85
+    const val H_MIC = 0x86
+    const val H_MUTE = 0x87
+    const val H_CHAN = 0x88
+    const val H_CHAN_OPEN = 0x89
     const val H_REC = 0x8a
     const val H_PAUSE = 0x8b
+
+    // what the page may send qemu as it is; CARD (a path) and PAUSE are the
+    // host's to build
+    val PAGE_TYPES = setOf(H_KEY, H_FB_CREDIT, H_QUIT, H_ACCESSORY, H_MIC, H_MUTE, H_CHAN, H_CHAN_OPEN, H_REC)
 
     const val CAP_CARD = 0x4
     const val CAP_RELAY = 0x10
@@ -34,6 +46,12 @@ fun frame(type: Int, payload: ByteArray = ByteArray(0)): ByteArray {
     payload.copyInto(b, 5)
     return b
 }
+
+// A message the page sends qemu itself (site/engine-native.js send): exactly
+// one whole message, of a type in PAGE_TYPES (desktop/bridge.mjs pageMessage)
+fun pageMessage(b: ByteArray): Boolean =
+    b.size >= 5 && u32(b, 0) == (b.size - 4).toLong() && b.size - 4 <= Proto.MAX_MSG &&
+        (b[4].toInt() and 0xff) in Proto.PAGE_TYPES
 
 fun u16(b: ByteArray, at: Int): Int = (b[at].toInt() and 0xff) or ((b[at + 1].toInt() and 0xff) shl 8)
 

@@ -122,7 +122,7 @@ class Session(val runDir: File, private val events: SessionEvents) {
     // end too, and an exception left to end a thread ends the app
     private fun readOutput(p: Process) {
         try {
-            p.inputStream.bufferedReader(Charsets.ISO_8859_1).useLines { lines ->
+            p.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
                 for (line in lines) if (!line.contains(WAITING)) events.stderr(line)
             }
         } catch (_: IOException) {
@@ -159,8 +159,14 @@ class Session(val runDir: File, private val events: SessionEvents) {
         }
     }
 
-    // a host message, as engine-native.js encodes it (length word included)
+    // a message from the page, as engine-native.js encodes it (length word
+    // included): only one it may send (pageMessage), else this throws
     fun send(b: ByteArray) {
+        if (!pageMessage(b)) throw Refused("not a message the page may send qemu")
+        write(b)
+    }
+
+    private fun write(b: ByteArray) {
         synchronized(lock) {
             if (exited) return
             val o = out
@@ -180,10 +186,10 @@ class Session(val runDir: File, private val events: SessionEvents) {
         putU32(payload, 0, seq)
         payload[4] = op.toByte()
         path.copyInto(payload, 8)
-        send(frame(Proto.H_CARD, payload))
+        write(frame(Proto.H_CARD, payload))
     }
 
-    fun pause(on: Boolean) = send(frame(Proto.H_PAUSE, byteArrayOf(if (on) 1 else 0)))
+    fun pause(on: Boolean) = write(frame(Proto.H_PAUSE, byteArrayOf(if (on) 1 else 0)))
 
     // the run directory's /data files, as page paths
     fun dataFiles(): List<String> =
