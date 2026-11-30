@@ -1,5 +1,5 @@
 {
-  "about": "The command line the page builds for a native run (site/app.js boot(), site/engine-native.js nativeOptions) made the run's: desktop/bridge.mjs nativeArgs and runPath, and android/.../Bridge.kt, which tests/unit/native-args-vectors.test.mjs and android/app/src/test check against these. Written by tools/gen-native-args.mjs from bridge.mjs, then read through.",
+  "about": "The command line the page builds for a native run (site/app.js boot(), site/engine-native.js nativeOptions) made the run's, and the messages the page may send qemu as they are: desktop/bridge.mjs nativeArgs, runPath and pageMessage, and android/.../Bridge.kt, which tests/unit/native-args-vectors.test.mjs and android/app/src/test check against these. Written by tools/gen-native-args.mjs from bridge.mjs, then read through.",
   "runDir": "/tmp/run",
   "link": [
     "-chardev",
@@ -551,6 +551,93 @@
     {
       "path": null,
       "throws": true
+    }
+  ],
+  "pageMessages": [
+    {
+      "name": "KEY",
+      "hex": "110000008100000000000000000000000000000000",
+      "ok": true
+    },
+    {
+      "name": "FB_CREDIT",
+      "hex": "050000008201000000",
+      "ok": true
+    },
+    {
+      "name": "QUIT",
+      "hex": "0100000083",
+      "ok": true
+    },
+    {
+      "name": "ACCESSORY",
+      "hex": "06000000840100000068",
+      "ok": true
+    },
+    {
+      "name": "MIC",
+      "hex": "050000008600000000",
+      "ok": true
+    },
+    {
+      "name": "MUTE",
+      "hex": "020000008701",
+      "ok": true
+    },
+    {
+      "name": "CHAN",
+      "hex": "03000000880141",
+      "ok": true
+    },
+    {
+      "name": "CHAN_OPEN",
+      "hex": "03000000890101",
+      "ok": true
+    },
+    {
+      "name": "REC",
+      "hex": "020000008a01",
+      "ok": true
+    },
+    {
+      "name": "CARD: a path is the host's to give",
+      "hex": "180000008501000000020000002f686f6d652f752f2e626173687263",
+      "ok": false
+    },
+    {
+      "name": "PAUSE: the host's",
+      "hex": "020000008b01",
+      "ok": false
+    },
+    {
+      "name": "a type qemu does not know",
+      "hex": "010000008c",
+      "ok": false
+    },
+    {
+      "name": "a qemu message",
+      "hex": "09000000010000000000000000",
+      "ok": false
+    },
+    {
+      "name": "a KEY with a CARD behind it",
+      "hex": "110000008100000000000000000000000000000000180000008501000000020000002f686f6d652f752f2e626173687263",
+      "ok": false
+    },
+    {
+      "name": "a length that is not the buffer's",
+      "hex": "050000008100000000000000000000000000000000",
+      "ok": false
+    },
+    {
+      "name": "a length word alone",
+      "hex": "01000000",
+      "ok": false
+    },
+    {
+      "name": "nothing",
+      "hex": "",
+      "ok": false
     }
   ]
 }

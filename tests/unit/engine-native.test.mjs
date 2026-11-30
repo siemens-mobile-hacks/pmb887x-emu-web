@@ -199,3 +199,16 @@ test("native engine: after a kill, a read waits for the files the run left", asy
   assert.deepEqual(got, [9, 8]);
   await mod.settled();
 });
+
+test("native engine: a failed start kills what the host started, and its exit never reaches the page", async () => {
+  const port = fakePort();
+  const mod = new NativeEngine(port, ALL, {});
+  mod.start([]);
+  port.onmessage({ data: { t: "error", message: "/data/card.img could not be written" } });
+  await assert.rejects(mod.startedP, /could not be written/);
+  mod.abandon();
+  assert.equal(port.sent.at(-1).t, "kill");
+  assert.equal(port.closed, true);
+  assert.equal(port.onmessage, null);
+  assert.equal(mod.running, false);
+});

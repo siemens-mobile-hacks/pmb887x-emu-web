@@ -337,6 +337,15 @@ export class NativeEngine {
     this.port.postMessage({ t: "kill" });
   }
 
+  // a start that failed: whatever the host started anyway is killed, and
+  // nothing of it reaches the page (its exit would end the run after it)
+  abandon() {
+    this.port.onmessage = null;
+    this.kill();
+    this.running = this.live = false;
+    this.port.close();
+  }
+
   start(argv) {
     this.running = true;
     for (const [path, f] of this.files) {
@@ -490,6 +499,11 @@ export async function nativeFactory(opts) {
   const pre = opts.preRun;
   for (const f of Array.isArray(pre) ? pre : pre ? [pre] : []) f(emu);
   emu.start(opts.arguments ?? []);
-  await emu.startedP;
+  try {
+    await emu.startedP;
+  } catch (e) {
+    emu.abandon();
+    throw e;
+  }
   return emu;
 }

@@ -4,7 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import net from "node:net";
-import { CAP, Deframer, frame, nativeArgs, Q, runPath, Session, tcpLink } from "../../desktop/bridge.mjs";
+import { spawnSync } from "node:child_process";
+import { CAP, Deframer, frame, H, nativeArgs, pageMessage, Q, runPath, Session, sweepRuns, tcpLink } from "../../desktop/bridge.mjs";
 
 const RUN = path.join(path.sep, "tmp", "run");
 const LINK = ["-chardev", "socket,id=pg,path=/tmp/run/pg.sock"];
@@ -148,4 +149,83 @@ test("desktop bridge: Windows' TCP link is the connection whose HELLO ends with 
   await dial(hello(token)).closed;
   right.s.destroy();
   link.close();
+});
+
+test("desktop bridge: a connection that has not said HELLO waits while the run lasts, and goes with the link", async () => {
+  const link = await tcpLink();
+  const port = Number(/port=(\d+)/.exec(link.args.join(" "))[1]);
+  const token = /data=([0-9a-f]+)/.exec(link.args.join(" "))[1];
+  const dial = () => {
+    const s = net.connect(port, "127.0.0.1");
+    s.on("error", () => {});
+    return { s, closed: new Promise((r) => s.on("close", r)) };
+  };
+  // qemu connects at once and says HELLO once its machine is up
+  const slow = dial();
+  const idle = dial();
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(slow.s.destroyed, false);
+  slow.s.write(frame(Q.HELLO, Buffer.concat([Buffer.from([1, 0, 0, 0, 0xff, 0x07, 0, 0]), Buffer.from(token)])));
+  const sock = await link.connected;
+  await idle.closed;
+  // the run's end: what is left waiting goes too
+  const late = dial();
+  await late.closed;
+  sock.destroy();
+  link.close();
+});
+
+test("desktop bridge: the page sends qemu only whole messages of its own types", () => {
+  const ok = (type, n = 1) => frame(type, Buffer.alloc(n));
+  for (const t of [H.KEY, H.FB_CREDIT, H.QUIT, H.ACCESSORY, H.MIC, H.MUTE, H.CHAN, H.CHAN_OPEN, H.REC]) {
+    const b = ok(t, 4);
+    assert.deepEqual(pageMessage(new Uint8Array(b).buffer), b, `0x${t.toString(16)}`);
+  }
+  // CARD names a file qemu opens, PAUSE is the host's
+  const card = frame(H.CARD, Buffer.concat([Buffer.from([1, 0, 0, 0, 2, 0, 0, 0]), Buffer.from("/home/u/.bashrc")]));
+  assert.throws(() => pageMessage(card), /type 0x85/);
+  assert.throws(() => pageMessage(ok(0x8b)), /type 0x8b/);
+  // a second message behind a first, or a length that is not the buffer's
+  assert.throws(() => pageMessage(Buffer.concat([ok(H.KEY, 16), card])), /not a message/);
+  const short = ok(H.KEY, 16);
+  short.writeUInt32LE(5, 0);
+  assert.throws(() => pageMessage(short), /not a message/);
+  assert.throws(() => pageMessage(Buffer.from([1, 0, 0, 0])), /not a message/);
+  assert.throws(() => pageMessage("KEY"), /not a message/);
+  // the session takes from the page what pageMessage does, and builds CARD itself
+  const s = Session.create();
+  try {
+    assert.throws(() => s.send(card), /type 0x85/);
+    s.send(ok(H.KEY, 16));
+    s.card(1, 2, "/data/card.img");
+    assert.deepEqual(s.pending.map((b) => b[4]), [H.KEY, H.CARD]);
+    assert.throws(() => s.card(2, 2, "/home/u/.bashrc"), /not a run file/);
+  } finally {
+    s.dispose();
+  }
+});
+
+test("desktop bridge: the directories of an app that is gone are swept, a live one's and a stranger's stay", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-sweep-"));
+  try {
+    const dead = spawnSync(process.execPath, ["-e", "0"]).pid;
+    const mk = (name, owner) => {
+      fs.mkdirSync(path.join(root, name, "data"), { recursive: true });
+      fs.writeFileSync(path.join(root, name, "data", "fullflash.bin"), "x");
+      if (owner != null) fs.writeFileSync(path.join(root, name, ".owner"), String(owner));
+    };
+    mk("pmb887x-run-dead", dead);
+    mk("pmb887x-probe-dead", dead);
+    mk("pmb887x-run-live", process.pid);
+    mk("pmb887x-run-stranger", null);
+    mk("other-dead", dead);
+    sweepRuns([root]);
+    assert.deepEqual(fs.readdirSync(root).sort(), ["other-dead", "pmb887x-run-live", "pmb887x-run-stranger"]);
+    const s = Session.create({ tmpRoot: root });
+    assert.equal(fs.readFileSync(path.join(s.runDir, ".owner"), "utf8"), String(process.pid));
+    assert.deepEqual(s.dataFiles(), []);
+    s.dispose();
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

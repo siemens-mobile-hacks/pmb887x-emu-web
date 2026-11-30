@@ -14,7 +14,7 @@ import { app, BrowserWindow, ipcMain, MessageChannelMain, protocol, session, she
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { probe, Session } from "./bridge.mjs";
+import { probe, Session, sweepRuns } from "./bridge.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ORIGIN = "app://localhost";
@@ -71,10 +71,13 @@ const caps = () => (capsP ??= probe(QEMU).catch((e) => { capsP = null; throw e; 
 const sessions = new Set();
 
 // one port, one run: the page's pieces fill the run directory, its start
-// message starts qemu, and the run's end or the port's close ends it
+// message starts qemu, and the run's end or the port's close ends it. One
+// start per port: a run whose files did not all arrive never starts
 function wire(port) {
   let s = null;
   let closed = false;
+  let started = false;
+  let lost = null;   // a file of the run that could not be written before its start
   const post = (m) => { try { port.postMessage(m); } catch { /* the page went away */ } };
   const session = () => {
     if (!s) sessions.add((s = Session.create()));
@@ -89,32 +92,50 @@ function wire(port) {
   const send = async (id, path) => {
     for await (const piece of s.pieces(path)) post({ t: "piece", id, path, ...piece });
   };
+  const start = async (m) => {
+    if (lost) throw new Error(`${lost} could not be written: the run does not start`);
+    const run = session();
+    const { caps: c, pageAudio } = await caps();
+    if (closed) return;
+    run.on("message", (data) => post({ t: "q", data }));
+    run.on("stderr", (line) => post({ t: "stderr", line }));
+    run.on("exit", async (code) => {
+      // the run directory's files as qemu left them, then the exit
+      if (!closed) {
+        for (const f of run.dataFiles()) {
+          await send(0, f).catch((e) => post({ t: "stderr", line: `${f} could not be read back: ${e.message}` }));
+        }
+        post({ t: "exit", code });
+        port.close();
+      }
+      drop();
+    });
+    await run.launch({ qemu: QEMU, caps: c, argv: m.argv, env: m.env, audio: AUDIO ?? (pageAudio ? "none" : null), dev: DEV });
+    if (closed) run.kill();
+    else post({ t: "started" });
+  };
   port.on("message", async ({ data: m }) => {
     try {
       switch (m?.t) {
-        case "put": session().put(m.path, m.at, m.bytes); break;
-        case "start": {
-          const run = session();
-          const { caps: c, pageAudio } = await caps();
-          if (closed) return;
-          run.on("message", (data) => post({ t: "q", data }));
-          run.on("stderr", (line) => post({ t: "stderr", line }));
-          run.on("exit", async (code) => {
-            // the run directory's files as qemu left them, then the exit
-            if (!closed) {
-              for (const f of run.dataFiles()) {
-                await send(0, f).catch((e) => post({ t: "stderr", line: `${f} could not be read back: ${e.message}` }));
-              }
-              post({ t: "exit", code });
-              port.close();
-            }
-            drop();
-          });
-          await run.launch({ qemu: QEMU, caps: c, argv: m.argv, env: m.env, audio: AUDIO ?? (pageAudio ? "none" : null), dev: DEV });
-          if (closed) run.kill();
-          else post({ t: "started" });
+        case "put":
+          try {
+            session().put(m.path, m.at, m.bytes);
+          } catch (e) {
+            if (!started) lost ??= String(m.path);
+            throw e;
+          }
           break;
-        }
+        case "start":
+          if (started) throw new Error("the run has started already");
+          started = true;
+          try {
+            await start(m);
+          } catch (e) {
+            post({ t: "error", message: String(e?.message ?? e) });
+            drop();
+            port.close();
+          }
+          break;
         case "q": s?.send(m.data); break;
         case "card": s?.card(m.seq, m.op, m.path); break;
         case "read":
@@ -125,10 +146,6 @@ function wire(port) {
       }
     } catch (e) {
       post({ t: "error", message: String(e?.message ?? e) });
-      if (m?.t === "start") {
-        drop();
-        port.close();
-      }
     }
   });
   // the page went away (a reload, the window closed): its qemu goes too, and
@@ -192,13 +209,15 @@ app.whenReady().then(() => {
     wire(port1);
     e.sender.postMessage("pmb:port", String(id), [port2]);
   });
+  sweepRuns();
   createWindow();
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
 app.on("window-all-closed", () => app.quit());
 
-// no qemu outlives the app, and no copy of a user's flash stays in the temp folder
+// no qemu outlives the app, and no copy of a user's flash stays in the temp
+// folder: what a crash or a kill leaves, the next start removes (sweepRuns)
 app.on("will-quit", () => {
   for (const s of sessions) s.dispose();
   sessions.clear();

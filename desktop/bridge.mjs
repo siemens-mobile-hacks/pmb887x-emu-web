@@ -24,6 +24,9 @@ export const CAP = {
   KEYS_TIMED: 0x1, ACCESSORY: 0x2, CARD: 0x4, MIC: 0x8, RELAY: 0x10,
   GSM_STATE: 0x20, BANKED: 0x40, HALTS: 0x80, MUTE: 0x100, REC_AUDIO: 0x200,
 };
+// what the page may send qemu as it is; CARD (a path) and PAUSE are the
+// host's to build
+const PAGE_TYPES = new Set([H.KEY, H.FB_CREDIT, H.QUIT, H.ACCESSORY, H.MIC, H.MUTE, H.CHAN, H.CHAN_OPEN, H.REC]);
 const MAX_MSG = 1 << 20;
 const PIECE = 8 << 20;   // engine-native.js PIECE
 const WIN = process.platform === "win32";
@@ -35,6 +38,17 @@ export function frame(type, payload = Buffer.alloc(0)) {
   b.writeUInt32LE(1 + payload.length, 0);
   b[4] = type;
   payload.copy(b, 5);
+  return b;
+}
+
+// A message the page sends qemu itself (engine-native.js send): exactly one
+// whole message, of a type in PAGE_TYPES. Returns it as a Buffer; throws
+// otherwise.
+export function pageMessage(data) {
+  const b = data instanceof ArrayBuffer || ArrayBuffer.isView(data) ? toBuffer(data) : null;
+  if (!b || b.length < 5 || b.readUInt32LE(0) !== b.length - 4 || b.length - 4 > MAX_MSG || !PAGE_TYPES.has(b[4])) {
+    throw new Error(`not a message the page may send qemu${b?.length >= 5 ? ` (type 0x${b[4].toString(16)})` : ""}`);
+  }
   return b;
 }
 
@@ -60,6 +74,50 @@ export class Deframer {
   }
 }
 
+// A directory of a run, a probe or a link names the process it belongs to,
+// so what an app that crashed or was killed left (a copy of a user's flash)
+// goes when the next one starts (sweepRuns)
+const OWNER = ".owner";
+function owned(dir) {
+  fs.writeFileSync(path.join(dir, OWNER), String(process.pid));
+  return dir;
+}
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+};
+
+// removes the run, probe and link directories whose process is gone; one
+// with no owner (another program's) stays
+export function sweepRuns(roots = [os.tmpdir(), ...(WIN ? [] : ["/tmp"])]) {
+  for (const root of new Set(roots.map((r) => path.resolve(r)))) {
+    let names;
+    try {
+      names = fs.readdirSync(root);
+    } catch {
+      continue;
+    }
+    for (const name of names.filter((n) => /^pmb887x-(run|probe|link)-/.test(n))) {
+      const dir = path.join(root, name);
+      let pid;
+      try {
+        pid = Number(fs.readFileSync(path.join(dir, OWNER), "utf8"));
+      } catch {
+        continue;
+      }
+      if (!Number.isInteger(pid) || pid <= 0 || alive(pid)) continue;
+      try {
+        fs.rmSync(dir, { recursive: true, force: true });
+      } catch { /* a file a dying qemu still holds (Windows): the next start's */ }
+    }
+  }
+}
+
 const qemuPath = (p) => p.replaceAll(",", ",,");
 const listen = (server, where) => new Promise((resolve, reject) => {
   server.once("error", reject);
@@ -76,7 +134,7 @@ async function openLink(dir) {
   // past sun_path's room (a long TMPDIR or user name): a directory of the
   // link's own in /tmp
   if (Buffer.byteLength(sock) >= SUN_PATH) {
-    own = await fsp.mkdtemp("/tmp/pmb887x-link-");
+    own = owned(await fsp.mkdtemp("/tmp/pmb887x-link-"));
     sock = path.join(own, "pg.sock");
   }
   const server = net.createServer();
@@ -105,28 +163,32 @@ async function openLink(dir) {
 // link is TCP on 127.0.0.1. Any local process can connect there, so qemu
 // proves itself: its HELLO ends with this run's token (-display
 // page,token-secret=), and a connection that sends anything else is dropped.
-const TOKEN_WAIT_MS = 10000;
+// qemu connects early but says HELLO only once its machine is up (the board,
+// the flash and the card read in), so a connection waits for it as long as
+// the link lasts: until the run's qemu has exited (close()).
 export async function tcpLink() {
   const token = Buffer.from(crypto.randomBytes(16).toString("hex"));
   const helloLen = 9 + token.length;   // type, version, 0, caps, token
   const server = net.createServer({ pauseOnConnect: true });
   await listen(server, { host: "127.0.0.1", port: 0, exclusive: true });
   let done = false;
+  const waiting = new Set();
   const connected = new Promise((resolve) => server.on("connection", (s) => {
     if (done) return s.destroy();
     let head = Buffer.alloc(0);
-    const t = setTimeout(() => s.destroy(), TOKEN_WAIT_MS);
+    waiting.add(s);
     s.on("error", () => {});
-    s.on("close", () => clearTimeout(t));
+    s.on("close", () => waiting.delete(s));
     const onData = (c) => {
       head = Buffer.concat([head, c]);
       if (head.length >= 4 && head.readUInt32LE(0) !== helloLen) return s.destroy();
       if (head.length < 4 + helloLen || done) return;
       const m = head.subarray(4, 4 + helloLen);
       if (m[0] !== Q.HELLO || !crypto.timingSafeEqual(m.subarray(9), token)) return s.destroy();
-      clearTimeout(t);
       done = true;
+      waiting.delete(s);
       server.close();
+      for (const other of waiting) other.destroy();
       s.removeListener("data", onData);
       s.pause();
       s.unshift(head);
@@ -140,7 +202,12 @@ export async function tcpLink() {
     args: ["-object", `secret,id=pgtoken,data=${token}`,
       "-chardev", `socket,id=pg,host=127.0.0.1,port=${port},nodelay=on`],
     display: "page,chardev=pg,token-secret=pgtoken",
-    connected, close: () => { done = true; server.close(); },
+    connected,
+    close: () => {
+      done = true;
+      server.close();
+      for (const s of waiting) s.destroy();
+    },
   };
 }
 
@@ -165,7 +232,7 @@ function audioDrivers(qemu, timeoutMs) {
 export async function probe(qemu, { timeoutMs = 15000 } = {}) {
   const drivers = audioDrivers(qemu, timeoutMs);
   drivers.catch(() => {});
-  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "pmb887x-probe-"));
+  const dir = owned(await fsp.mkdtemp(path.join(os.tmpdir(), "pmb887x-probe-")));
   let child = null, link = null;
   try {
     link = await openLink(dir);
@@ -312,7 +379,7 @@ export function nativeArgs(argv, env, { caps, runDir, link, display = "page,char
 // dispose(), so its files can go back to the page first (dataFiles, pieces).
 export class Session extends EventEmitter {
   static create({ tmpRoot = os.tmpdir() } = {}) {
-    return new Session(fs.mkdtempSync(path.join(tmpRoot, "pmb887x-run-")));
+    return new Session(owned(fs.mkdtempSync(path.join(tmpRoot, "pmb887x-run-"))));
   }
 
   constructor(runDir) {
@@ -376,8 +443,8 @@ export class Session extends EventEmitter {
         tail = tail.slice(i + 1);
       }
     };
-    child.stdout.setEncoding("latin1").on("data", lines);
-    child.stderr.setEncoding("latin1").on("data", lines);
+    child.stdout.setEncoding("utf8").on("data", lines);
+    child.stderr.setEncoding("utf8").on("data", lines);
     child.once("error", (e) => {
       this.emit("stderr", String(e?.message ?? e));
       this.finish(-1);
@@ -401,10 +468,14 @@ export class Session extends EventEmitter {
     }, () => {});
   }
 
-  // a host message, as engine-native.js encodes it (length word included)
+  // a message from the page, as engine-native.js encodes it (length word
+  // included): only one it may send (pageMessage), else this throws
   send(buf) {
+    this.write(pageMessage(buf));
+  }
+
+  write(b) {
     if (this.exited) return;
-    const b = toBuffer(buf);
     if (this.sock) this.sock.write(b);
     else this.pending.push(b);
   }
@@ -415,7 +486,7 @@ export class Session extends EventEmitter {
     payload.writeUInt32LE(seq >>> 0, 0);
     payload[4] = op;
     pathBytes.copy(payload, 8);
-    this.send(frame(H.CARD, payload));
+    this.write(frame(H.CARD, payload));
   }
 
   // the run directory's /data files, as page paths

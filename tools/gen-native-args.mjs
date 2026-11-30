@@ -1,7 +1,8 @@
 // Writes tests/fixtures/native-args.json: the command line the page builds
 // for a native run (site/app.js boot(), site/engine-native.js nativeOptions)
-// made the run's by desktop/bridge.mjs, in the cases both of its
-// implementations are held to. tests/unit/native-args-vectors.test.mjs runs
+// made the run's by desktop/bridge.mjs, and the messages the page may send
+// qemu as they are (pageMessage), in the cases both of its implementations
+// are held to. tests/unit/native-args-vectors.test.mjs runs
 // them through bridge.mjs, android/app/src/test (BridgeTest.kt) through
 // Bridge.kt. After a deliberate change to bridge.mjs, run this, read the diff
 // through, and port the change to Bridge.kt.
@@ -9,7 +10,7 @@
 //   node tools/gen-native-args.mjs [out]   (default: tests/fixtures/native-args.json)
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { CAP, nativeArgs, runPath } from "../desktop/bridge.mjs";
+import { CAP, frame, H, nativeArgs, pageMessage, runPath } from "../desktop/bridge.mjs";
 
 const RUN = "/tmp/run";
 const LINK = ["-chardev", "socket,id=pg,path=/tmp/run/pg.sock"];
@@ -103,15 +104,36 @@ for (const p of ["/data/../x", "/data/..\\..\\x.bat", "/data/a\\b", "/data/C:x",
   if (!threw) throw new Error(`runPath ${p} did not throw`);
   paths.push({ path: p, throws: true });
 }
+// what the page may send qemu as it is (bridge.mjs pageMessage)
+const msgs = [];
+const key = frame(H.KEY, Buffer.alloc(16));
+const card = frame(H.CARD, Buffer.concat([Buffer.from([1, 0, 0, 0, 2, 0, 0, 0]), Buffer.from("/home/u/.bashrc")]));
+const badLength = Buffer.from(key);
+badLength.writeUInt32LE(5, 0);
+for (const [name, b] of [
+  ["KEY", key], ["FB_CREDIT", frame(H.FB_CREDIT, Buffer.from([1, 0, 0, 0]))], ["QUIT", frame(H.QUIT)],
+  ["ACCESSORY", frame(H.ACCESSORY, Buffer.from([1, 0, 0, 0, 0x68]))], ["MIC", frame(H.MIC, Buffer.alloc(4))],
+  ["MUTE", frame(H.MUTE, Buffer.from([1]))], ["CHAN", frame(H.CHAN, Buffer.from([1, 0x41]))],
+  ["CHAN_OPEN", frame(H.CHAN_OPEN, Buffer.from([1, 1]))], ["REC", frame(H.REC, Buffer.from([1]))],
+  ["CARD: a path is the host's to give", card], ["PAUSE: the host's", frame(0x8b, Buffer.from([1]))],
+  ["a type qemu does not know", frame(0x8c)], ["a qemu message", frame(0x01, Buffer.alloc(8))],
+  ["a KEY with a CARD behind it", Buffer.concat([key, card])], ["a length that is not the buffer's", badLength],
+  ["a length word alone", Buffer.from([1, 0, 0, 0])], ["nothing", Buffer.alloc(0)],
+]) {
+  let ok = true;
+  try { pageMessage(b); } catch { ok = false; }
+  msgs.push({ name, hex: b.toString("hex"), ok });
+}
 const doc = {
-  about: "The command line the page builds for a native run (site/app.js boot(), site/engine-native.js nativeOptions) made the run's: desktop/bridge.mjs nativeArgs and runPath, and android/.../Bridge.kt, which tests/unit/native-args-vectors.test.mjs and android/app/src/test check against these. Written by tools/gen-native-args.mjs from bridge.mjs, then read through.",
+  about: "The command line the page builds for a native run (site/app.js boot(), site/engine-native.js nativeOptions) made the run's, and the messages the page may send qemu as they are: desktop/bridge.mjs nativeArgs, runPath and pageMessage, and android/.../Bridge.kt, which tests/unit/native-args-vectors.test.mjs and android/app/src/test check against these. Written by tools/gen-native-args.mjs from bridge.mjs, then read through.",
   runDir: RUN,
   link: LINK,
   caps: CAPS,
   recipe,
   cases: out,
   runPath: paths,
+  pageMessages: msgs,
 };
 const to = process.argv[2] ?? fileURLToPath(new URL("../tests/fixtures/native-args.json", import.meta.url));
 fs.writeFileSync(to, JSON.stringify(doc, null, 2) + "\n");
-console.log(out.length, "cases,", paths.length, "paths");
+console.log(out.length, "cases,", paths.length, "paths,", msgs.length, "page messages");
