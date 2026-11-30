@@ -26,12 +26,13 @@
 // card refresh and network state the caps allow and none they don't, and no
 // relay; a timed key sequence is taken, spaced in guest time (the typing
 // path); a recording over the power-on jingle has its sound (the qemu's
-// REC_AUDIO, read back with ffmpeg if there is one); the serial log is
-// tapped; Export ▸ Flash saves the run's flash;
+// REC_AUDIO, read back with ffmpeg: SKIP, outside the count, without one);
+// the serial log is tapped; Export ▸ Flash saves the run's flash;
 // Stop ends the run with exit code 0; Restart boots again; the page never
 // fetched the wasm engine; and the app, once quit, left no run directory in
 // its temp folder (no copy of a user's flash stays behind). With
-// --app (and no --qemu), the qemu that ran is the app's own. With --preset
+// --app (and no --qemu), the qemu that ran is the app's own, and the app's
+// Electron fuses are set (not read inside an AppImage). With --preset
 // (an id of site/fullflashes.js, such as cx70v56lg3, 32 MB; needs the
 // network): Start downloads the preset from its repo under the page's COEP
 // and boots it, the Cache API on app:// keeps it, and after the app is
@@ -73,6 +74,28 @@ const check = (name, ok, detail = "") => {
   results.push({ name, ok: !!ok, detail });
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  " + detail : ""}`);
 };
+// a check this host cannot make: said, and left out of the count
+const skipped = [];
+const skip = (name, why) => {
+  skipped.push(name);
+  console.log(`SKIP  ${name}  ${why}`);
+};
+
+// The packaged app's Electron fuses (desktop/package.json electronFuses), as
+// @electron/fuses reads them: the wire after its sentinel, one byte a fuse,
+// "0" off and "1" on. Off: running as plain Node, NODE_OPTIONS and
+// --inspect (any local program could run its code as the app, with the
+// app's mic grant); on: the asar's integrity and loading the app from it alone
+const FUSES = [["RunAsNode", 0, "0"], ["EnableNodeOptionsEnvironmentVariable", 2, "0"],
+  ["EnableNodeCliInspectArguments", 3, "0"], ["EnableEmbeddedAsarIntegrityValidation", 4, "1"],
+  ["OnlyLoadAppFromAsar", 5, "1"]];
+function fuses(exe) {
+  const b = fs.readFileSync(exe);
+  const at = b.indexOf("dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX");
+  if (at < 0) return null;
+  const wire = b.subarray(at + 34, at + 34 + b[at + 33]).toString("latin1");
+  return FUSES.filter(([, i, want]) => wire[i] !== want).map(([name, i]) => `${name} ${wire[i] === "1" ? "on" : wire[i] === "0" ? "off" : wire[i]}`);
+}
 
 // The qemu-system-arm a process tree runs, by its executable (Linux only).
 // Wine parents every process to init, so there it is the qemu-system-arm.exe
@@ -250,7 +273,7 @@ async function recordedSound(page) {
   if (!file) return [false, "no recording saved"];
   const r = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", file, "-map", "0:a", "-af", "volumedetect", "-f", "null", "-"],
     { encoding: "utf8" });
-  if (r.error?.code === "ENOENT") return [true, "skipped: no ffmpeg to read it"];
+  if (r.error?.code === "ENOENT") return [null, `no ffmpeg to read ${path.basename(file)}`];
   const out = `${r.stdout}${r.stderr}`;
   const peak = /max_volume: (-?[\d.]+|-inf) dB/.exec(out)?.[1];
   // silence is -inf, or about -91 dB once encoded
@@ -338,7 +361,11 @@ async function ownFlash(app) {
   check("timed keys are taken, spaced in guest time", keys.skipped || (keys.queued === 0 && keys.spent >= 300),
     keys.skipped ? "the qemu has no timed keys" : `last edge ${keys.spent.toFixed(0)} guest ms after sending`);
 
-  if (recording) check("a recording has the guest's sound", ...await recordedSound(page));
+  if (recording) {
+    const [ok, detail] = await recordedSound(page);
+    if (ok === null) skip("a recording has the guest's sound", detail);
+    else check("a recording has the guest's sound", ok, detail);
+  }
 
   // the firmware prints nothing on a plain boot: the tap on the log is what
   // the serial view and the Firmware EXIT report need (page-proto-check.mjs
@@ -432,6 +459,12 @@ console.log(`app: ${APP ?? "desktop/ on " + ELECTRON}; qemu: ${QEMU ?? "the app'
 
 let app = null;
 try {
+  if (APP && /\.AppImage$/i.test(APP)) skip("the app's Electron fuses", "not read inside an AppImage");
+  else if (APP) {
+    const wrong = fuses(APP);
+    check("the app's Electron fuses: no Node mode, NODE_OPTIONS or --inspect; the asar checked",
+      wrong && wrong.length === 0, wrong ? wrong.join(", ") : "no fuse wire in " + path.basename(APP));
+  }
   app = await launchApp(env, profile);
   await watch(app.page);
   await ownFlash(app);
@@ -469,5 +502,6 @@ try {
 }
 
 const failed = results.filter((r) => !r.ok);
-console.log(failed.length ? `FAIL (${failed.length} of ${results.length})` : `PASS (${results.length} checks)`);
+const skips = skipped.length ? `, ${skipped.length} skipped` : "";
+console.log(failed.length ? `FAIL (${failed.length} of ${results.length}${skips})` : `PASS (${results.length} checks${skips})`);
 process.exit(failed.length ? 1 : 0);

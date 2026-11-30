@@ -24,6 +24,13 @@
     "directories": { "output": "../build/desktop-dist" },
     "files": ["main.mjs", "preload.cjs", "bridge.mjs", "package.json"],
     "extraResources": [{ "from": "../build/desktop-site", "to": "site" }],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
     "linux": {
       "target": ["deb", "AppImage"],
       "executableName": "pmb887x-desktop",

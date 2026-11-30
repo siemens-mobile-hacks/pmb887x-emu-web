@@ -4,7 +4,7 @@
 # the page and a booted phone, checked by tools/desktop-smoke.mjs; and its
 # NSIS installer, installed, run and uninstalled silently.
 #
-#   scripts/desktop-wine.sh [setup|smoke|installer]... [-- desktop-smoke options]
+#   scripts/desktop-wine.sh [setup|smoke|bridge|installer]... [-- desktop-smoke options]
 #
 # setup      WineHQ's wine-stable $WINE_VER into /opt/wine-stable (apt, sudo),
 #            next to the distribution's wine.  Ubuntu 26.04's wine 10.0 cannot
@@ -13,6 +13,11 @@
 #            ends the browser process (exit 3).  Wine has it since 10.10.
 #            The repository's key is checked by fingerprint first.
 # smoke      desktop-smoke.mjs --app build/desktop-dist/win-unpacked/<exe> --wine
+# bridge     Windows' Node (nodejs.org's win-x64 zip, pinned by SHA-256 as the
+#            cross builds' downloads are) runs desktop-bridge-check.mjs and
+#            page-proto-check.mjs --mute against the packaged qemu: the
+#            bridge's Windows link and paths without Electron, whose fuses
+#            keep the app's exe from running as Node
 # installer  pmb887x-desktop-<version>-win-x64.exe /S into a new prefix; the
 #            smoke on the installed app; the installer again over a running
 #            app, which must close it; the uninstaller, which must leave no
@@ -40,6 +45,8 @@ export WINEDEBUG="${WINEDEBUG:--all}"
 export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-mscoree,mshtml=}"
 
 OUT="$BUILD/desktop-dist"
+NODE_WIN_VER=22.22.1
+NODE_WIN_SHA=877cb93829e14fffbbc7903e7d8037336c9a79f3ea43c5d0b8c2379b79da56de
 PRODUCT="$(node -p 'require(process.argv[1]).build.productName' "$WEB_DIR/desktop/package.json")"
 VERSION="$(node -p 'require(process.argv[1]).version' "$WEB_DIR/desktop/package.json")"
 
@@ -49,9 +56,9 @@ say() { echo "desktop-wine: $*"; }
 steps=() smoke_args=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    setup|smoke|installer) steps+=("$1"); shift ;;
+    setup|smoke|bridge|installer) steps+=("$1"); shift ;;
     --) shift; smoke_args=("$@"); break ;;
-    *) die "unknown step '$1' (setup, smoke, installer)" ;;
+    *) die "unknown step '$1' (setup, smoke, bridge, installer)" ;;
   esac
 done
 [ ${#steps[@]} -gt 0 ] || steps=(smoke)
@@ -123,6 +130,38 @@ smoke() {
   [ -f "$exe" ] || die "no $exe: scripts/build-desktop.sh --target win-x64 pack"
   use_prefix wine-11
   smoke_app "$exe"
+}
+
+bridge() {
+  need_wine
+  local qemu="$OUT/win-unpacked/resources/qemu/qemu-system-arm.exe" zip dir
+  [ -f "$qemu" ] || die "no $qemu: scripts/build-desktop.sh --target win-x64 pack"
+  # shellcheck source=desktop-cross.sh
+  . "$WEB_DIR/scripts/desktop-cross.sh"
+  zip="$(cross_fetch "node-v$NODE_WIN_VER-win-x64.zip" "$NODE_WIN_SHA" \
+    "https://nodejs.org/dist/v$NODE_WIN_VER/node-v$NODE_WIN_VER-win-x64.zip")" || die "no Windows Node"
+  dir="$CROSS/node-win-x64"
+  if [ ! -f "$dir/node-v$NODE_WIN_VER-win-x64/node.exe" ]; then
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    unzip -q "$zip" -d "$dir" || die "could not unpack $zip"
+  fi
+  # wine names Unix files in the locale's charset: in C or POSIX it cannot
+  # make the check's Cyrillic folder, and Node's recursive mkdir then spins
+  [[ "$(locale charmap 2>/dev/null)" == UTF-8 ]] || export LC_ALL=C.UTF-8
+  use_prefix wine-11
+  local node="$dir/node-v$NODE_WIN_VER-win-x64/node.exe" wq rc=0 out t
+  wq="$("$WINE" winepath.exe -w "$qemu" | tr -d '\r')"
+  # Windows' Node under wine fails to open a pipe as its stdout (EBADF): a file
+  out="$(mktemp)"
+  for t in "desktop-bridge-check.mjs --qemu $wq" "page-proto-check.mjs --qemu $wq --mute"; do
+    # shellcheck disable=SC2086
+    (cd "$WEB_DIR" && "$WINE" "$node" tools\\$t > "$out" 2>&1) || rc=1
+    grep -v "XDG_RUNTIME_DIR" "$out" || true
+  done
+  rm -f "$out"
+  "$WINESERVER" -w
+  [ "$rc" = 0 ] || die "a bridge check failed under Windows' Node"
 }
 
 # the processes of this prefix whose Windows exe is under the folder ($1, a
