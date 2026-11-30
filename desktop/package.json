@@ -45,7 +45,7 @@
       "artifactName": "${name}-${version}-win-${arch}.${ext}",
       "extraResources": [{ "from": "../build/desktop-qemu-win-${arch}", "to": "qemu" }]
     },
-    "nsis": { "differentialPackage": false },
+    "nsis": { "differentialPackage": false, "include": "installer.nsh" },
     "mac": {
       "target": ["dmg", "zip"],
       "category": "public.app-category.developer-tools",
