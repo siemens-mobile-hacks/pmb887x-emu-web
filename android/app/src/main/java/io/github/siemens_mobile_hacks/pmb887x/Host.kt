@@ -6,12 +6,15 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.res.AssetManager
 import android.net.ConnectivityManager
+import android.util.Log
 import android.webkit.WebResourceResponse
 import androidx.webkit.WebViewAssetLoader
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.security.SecureRandom
+
+private const val TAG = "pmb887x"
 
 class Hello(val version: Int, val caps: Int)
 
@@ -97,6 +100,51 @@ class Host(private val ctx: Context) {
             p.destroyForcibly()
             dir.deleteRecursively()
         }
+    }
+
+    // The cores qemu is started on (fastCores), read once: the cores'
+    // cpu_capacity, else their top frequency
+    private val cores: Long? by lazy {
+        val capacity = perCore("cpu_capacity")
+        val values = if (capacity.any { it != null }) capacity else perCore("cpufreq/cpuinfo_max_freq")
+        fastCores(values).also {
+            Log.i(TAG, "qemu's cores: ${it?.let(java.lang.Long::toHexString) ?: "all"} (${values.joinToString(" ")})")
+        }
+    }
+
+    private fun perCore(name: String): List<Long?> {
+        val cpu = Regex("cpu(\\d+)")
+        val dirs = File("/sys/devices/system/cpu").listFiles()
+            ?.mapNotNull { f -> cpu.matchEntire(f.name)?.let { it.groupValues[1].toInt() to f } }?.toMap()
+            ?: return emptyList()
+        val n = (dirs.keys.maxOrNull() ?: -1) + 1
+        return List(n) { i ->
+            try {
+                dirs[i]?.let { File(it, name).readText().trim().toLong() }
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    // The head of a run's command: taskset onto the fast cores, which then
+    // execs qemu (the pid stays qemu's). files/cpu-mask, a debug switch for
+    // A/B runs written with run-as, is read at each run: "off" starts qemu
+    // as it is, a hex mask replaces the computed one.
+    fun cpuPrefix(): List<String> {
+        val taskset = File("/system/bin/taskset")
+        if (!taskset.canExecute()) return emptyList()
+        val switch = try {
+            File(ctx.filesDir, "cpu-mask").takeIf { it.isFile }?.readText()?.trim()
+        } catch (_: IOException) {
+            null
+        }
+        val mask = when {
+            switch == "off" -> null
+            switch != null && Regex("[0-9a-fA-F]{1,16}").matches(switch) -> switch.toLong(16)
+            else -> cores
+        } ?: return emptyList()
+        return listOf(taskset.path, java.lang.Long.toHexString(mask))
     }
 
     // What a run needs beside the page's recipe. libslirp reads the DNS

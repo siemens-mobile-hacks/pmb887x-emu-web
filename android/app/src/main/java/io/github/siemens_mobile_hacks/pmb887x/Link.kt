@@ -112,7 +112,8 @@ class Link(
         val hello = host.hello()
         if (closed) return
         canPause = (hello.caps and Proto.CAP_PAUSE) != 0
-        run.launch(host.qemu, hello.caps, list(m.optJSONArray("argv")), map(m.optJSONObject("env")), host.runEnv(run.runDir), host.dev)
+        run.launch(host.qemu, hello.caps, list(m.optJSONArray("argv")), map(m.optJSONObject("env")), host.runEnv(run.runDir), host.dev,
+            host.cpuPrefix())
         if (closed) {
             run.kill()
             return

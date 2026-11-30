@@ -86,15 +86,17 @@ class Session(val runDir: File, private val events: SessionEvents) {
         }
     }
 
-    // env: SLIRP_RESOLV_CONF, TMPDIR and the like, beside the recipe's
-    fun launch(qemu: File, caps: Int, argv: List<Any?>, env: Map<String, Any?>?, extraEnv: Map<String, String>, dev: Boolean) {
+    // env: SLIRP_RESOLV_CONF, TMPDIR and the like, beside the recipe's;
+    // prefix: what execs qemu in its place (taskset, Host.cpuPrefix)
+    fun launch(qemu: File, caps: Int, argv: List<Any?>, env: Map<String, Any?>?, extraEnv: Map<String, String>, dev: Boolean,
+               prefix: List<String> = emptyList()) {
         synchronized(lock) {
             if (launched || disposed) throw IllegalStateException("the run has started already")
             launched = true
         }
         val sockFile = File(runDir, "pg.sock")
         val built = nativeArgs(argv, env, caps, runDir, linkArgs(sockFile), audio = "none", dev = dev)
-        val p = qemuProcess(listOf(qemu.path) + built.args, runDir, built.env, extraEnv).start()
+        val p = qemuProcess(prefix + listOf(qemu.path) + built.args, runDir, built.env, extraEnv).start()
         synchronized(lock) {
             process = p
             if (disposed) p.destroyForcibly()

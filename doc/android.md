@@ -283,6 +283,26 @@ their data directory, but their native library directory is executable. So
 qemu ships as `jniLibs/<abi>/libqemu-system-arm.so`, extracted at install
 (`useLegacyPackaging = true`), and runs with `ProcessBuilder`.
 
+**The fast cores.** On big.LITTLE phones the scheduler leaves qemu's vCPU
+thread, one busy thread, partly on the little cores. On the Motorola (six
+A55 at `cpu_capacity` 452, two A77 at 1024) a stopwatch run spent a fifth
+of its seconds on cores 0–5 (section 7).
+- **The wrapper.** The host starts qemu under `/system/bin/taskset <mask>`,
+  which execs it, so the pid stays qemu's. The mask holds every core whose
+  `cpu_capacity` is above the lowest present (`fastCores` in `Bridge.kt`),
+  or whose `cpuinfo_max_freq` is, where no capacity reads.
+- **When it does nothing.** qemu starts as it is where every core is
+  alike, nothing reads or there is no taskset.
+- **Read once and logged.** The mask is read once per app process and
+  logged (tag `pmb887x`: `qemu's cores: c0 (452 452 452 452 452 452 1024
+  1024)`). The app (`untrusted_app`) can read those files
+  (`sysfs_devices_system_cpu`). The affinity is the same after Home and
+  back.
+- **A debug switch for A/B runs,** read at each Start:
+  `adb shell run-as io.github.siemens_mobile_hacks.pmb887x sh -c 'echo off
+  > files/cpu-mask'` starts qemu as it is, a hex mask replaces the computed
+  one, and removing the file goes back. A release build has no `run-as`.
+
 **One allowlist, two implementations, one set of vectors.**
 - The argv and environment translation exists in JS and in Kotlin.
 - `tests/fixtures/native-args.json` holds the page's recipe, caps and the
@@ -458,6 +478,27 @@ Motorola, its vCPU thread 91 % busy on the Cortex-A55 cores (0–5, 1.8 GHz,
 capacity 452) while the A77s (6–7, 2.2 GHz, capacity 1024) idled at their
 lowest clock; top-app's schedtune boost is 0 there, and the big cores are
 neither parked (`core_ctl` off) nor capped.
+
+**The fast cores** (section 5), measured with the wrapper off and on in
+alternate runs, 2026-11-29 23:00–23:16. The phone state, read before and
+after every run:
+- battery 24–26 %, charging;
+- battery saver off, thermal status 0;
+- cpu6's `scaling_max_freq` at its full 2208 MHz throughout;
+- the vCPU thread's core sampled every second.
+
+Results:
+- **Stopwatch.** The app with scenebench attached (30 s measured,
+  `--keyscale 3`). Off: x0.879 and x0.858. On: x0.888 and x0.910, so +3.5 %
+  on the means, at 62 fps both ways.
+  - Off, the vCPU thread was on cores 0–5 in 25 of 125 samples, and on 6–7
+    in the rest.
+  - On, it was on 6–7 in all 125, with `Cpus_allowed_list` 6-7.
+- **The EL71 and CX70 boots** keep real time either way: x0.995–1.05 over
+  the 15 s from the guest clock's start, with the vCPU 84–87 % busy, 2+2
+  runs each. So they show no gain and no loss.
+
+The wrapper is on by default.
 
 The web and desktop gates are unchanged: `gate.sh keep` and `close`,
 `tools/ui-acceptance.mjs`, `tools/desktop-smoke.mjs`, and a web A/B for

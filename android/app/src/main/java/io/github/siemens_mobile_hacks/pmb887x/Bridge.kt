@@ -185,6 +185,22 @@ fun nativeArgs(
     return NativeRun(out, qenv)
 }
 
+// The cores qemu is started on (doc/android.md § 5). On big.LITTLE phones the
+// scheduler can leave qemu's vCPU thread, one busy thread, on a little core
+// while the big ones idle. values: each core's cpu_capacity (or its top
+// frequency), by core number, null where unreadable. The mask holds every
+// core faster than the slowest kind: the two A77s of 6 × A55 + 2 × A77, the
+// four A715s and the X3 of a Tensor G3, so the vCPU and the main loop do not
+// share one core. null where every core is alike or none was read.
+fun fastCores(values: List<Long?>): Long? {
+    val known = values.withIndex().filter { it.value != null && it.index < 64 }
+    if (known.isEmpty()) return null
+    val slowest = known.minOf { it.value!! }
+    var mask = 0L
+    for ((i, v) in known) if (v!! > slowest) mask = mask or (1L shl i)
+    return mask.takeIf { it != 0L }
+}
+
 // The type a page's save asks Android's create-document picker for. The
 // provider appends its type's extension to a name whose own extension maps to
 // another type: the page's text/plain "…-serial.log" was saved as

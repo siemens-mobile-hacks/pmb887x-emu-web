@@ -112,6 +112,18 @@ class BridgeTest {
     }
 
     @Test
+    fun fastCoresAreThoseAboveTheSlowestKind() {
+        // Snapdragon 750G: 6 x A55 (452), 2 x A77 (1024)
+        assertEquals(0xc0L, fastCores(List(6) { 452L } + List(2) { 1024L }))
+        // Tensor G3: 4 x A510, 4 x A715, 1 x X3: the A715s and the X3
+        assertEquals(0x1f0L, fastCores(List(4) { 160L } + List(4) { 498L } + listOf(1024L)))
+        // all alike, nothing read, or only what could be read
+        assertEquals(null, fastCores(List(8) { 1024L }))
+        assertEquals(null, fastCores(List(4) { null }))
+        assertEquals(0x8L, fastCores(listOf(100L, null, 100L, 200L)))
+    }
+
+    @Test
     fun aSaveKeepsThePagesName() {
         val types = mapOf("png" to "image/png", "mp4" to "video/mp4", "bin" to "application/octet-stream")
         val type = { name: String, page: String -> saveType(name, page) { types[it] } }
