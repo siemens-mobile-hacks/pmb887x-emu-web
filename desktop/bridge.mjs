@@ -199,7 +199,7 @@ export async function probe(qemu, { timeoutMs = 15000 } = {}) {
   }
 }
 
-// a page path (MEMFS) -> the run directory's; only /boards and /data exist,
+// a path of the engine's files -> the run directory's; only /boards and /data exist,
 // and a name is plain (no "..", no "\" or ":", which Windows would follow)
 export function runPath(runDir, p) {
   const parts = typeof p === "string" ? p.split("/").filter((s) => s && s !== ".") : [];
@@ -309,7 +309,7 @@ export function nativeArgs(argv, env, { caps, runDir, link, display = "page,char
   return { args: out, env: qenv };
 }
 
-// One run: its directory (the files the page wrote into MEMFS), its link and
+// One run: its directory (the files the page wrote into the engine), its link and
 // its qemu. create() makes the directory, put() fills it piece by piece (one
 // IPC message has a size limit, and a card image can be 2 GiB), launch()
 // starts qemu. Events: "message" (an ArrayBuffer: a qemu message, type byte

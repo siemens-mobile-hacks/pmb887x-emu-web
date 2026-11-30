@@ -8,8 +8,6 @@
 // the loader replaces the exports with stubs that abort, and the callers
 // catch that. MEMFS stays readable after the exit.
 
-const NATIVE_MEMBERS = ["setMuted", "setRec", "setAudioSink", "readRunFile", "settled", "kill"];
-
 export function wasmEngine(m) {
   const has = (name) => typeof m[name] === "function";
   const FS = m.FS;
@@ -26,14 +24,12 @@ export function wasmEngine(m) {
   };
 
   const e = {
-    kind: m.native ? "native" : "wasm",
+    kind: "wasm",
     module: m,
     quit: () => m._wasm_quit(),
     vclock: () => Number(m._wasm_vclock()),
     fbUpdates: () => Number(m._wasm_fb_updates()),
     sendKey: (lnx, down) => m._wasm_send_key(lnx, down ? 1 : 0),
-    netLocal: !!m.netLocal,
-    pageAudio: !!m.pageAudio,
 
     writeFile(path, bytes, { own = false } = {}) {
       FS.mkdirTree(path.slice(0, path.lastIndexOf("/")) || "/");
@@ -153,6 +149,5 @@ export function wasmEngine(m) {
       return ptr ? { buffer: m.HEAPU8.buffer, ptr } : null;
     };
   }
-  for (const k of NATIVE_MEMBERS) if (typeof m[k] === "function") e[k] = m[k].bind(m);
   return e;
 }

@@ -1,15 +1,14 @@
 // The emulator engine as a native qemu run by a shell: the desktop's
-// (desktop/) or the Android app's (android/). A Module-shaped object with the
-// wasm build's export ABI (qemu/ui/page-wasm.c's _wasm_* functions, HEAPU8,
-// ENV and the bits of MEMFS app.js uses), so app.js drives a native qemu
-// exactly as it drives the wasm one. The calls become doc/page-protocol.md's
-// messages, which the shell's bridge relays to qemu's -display page over a
-// MessagePort (desktop) or a WebMessagePort (Android, native-link.js).
+// (desktop/) or the Android app's (android/). It has the members app.js
+// drives an engine by (doc/architecture.md, "The engine"; engine-wasm.js is
+// the other one), and turns them into doc/page-protocol.md's messages, which
+// the shell's bridge relays to qemu's -display page over a MessagePort
+// (desktop) or a WebMessagePort (Android, native-link.js).
 //
-// What the qemu cannot do is left out of the object: app.js already checks
-// for an export before it offers what needs it, so a qemu without card
-// assist, the mic or the cell's state (upstream's) runs with those parts
-// gone from the UI. Only imported where the shell is there (app.js NATIVE).
+// What the qemu cannot do is left out of the engine: app.js checks for a
+// member before it offers what needs it, so a qemu without card assist, the
+// mic or the cell's state (upstream's) runs with those parts gone from the
+// UI. Only imported where the shell is there (app.js NATIVE).
 
 export const nativeHost = globalThis.pmbNative ?? null;
 
@@ -31,17 +30,10 @@ const CHAN_SERIAL = 0;
 // card image can be 2 GiB
 const PIECE = 8 << 20;
 const CARD_EJECT = 1, CARD_INSERT = 2, CARD_UNMOUNT = 3;
-
-// The heap: the buffers the page writes into before a call (as on wasm, where
-// they live in qemu's memory), and the screen the frames are copied into.
-const ACC_OFF = 0, ACC_LEN = 64;          // wasm_accessory_buf
-const CARD_OFF = 64, CARD_LEN = 512;      // wasm_card_buf
-const MIC_OFF = 1024, MIC_SAMPLES = 2048; // wasm_mic_buf (int16)
-const FB_OFF = 8192;                      // the screen, XRGB8888, stride width*4
-const FB_ROOM = 640 * 480 * 4;            // past the largest panel (240x320)
+const MIC_SAMPLES = 2048;   // per MIC, as the wasm build's buffer holds
+const SERIAL_LOG = "/serial.log";   // app.js SERIAL_PATH, until tapSerial() names it
 
 const enc = new TextEncoder();
-const dec = new TextDecoder();
 
 let capsP = null;
 // what the shell's qemu can do: { version, caps } once per page (the bridge
@@ -77,91 +69,22 @@ async function openPort(info) {
   });
 }
 
-// A file of the facade's FS: MEMFS's shape where app.js reaches into it (the
-// serial tap wraps node.stream_ops.write, app.js tapSerial).
-function makeNode(bytes) {
-  const node = { bytes, size: bytes.length, stream_ops: null };
-  node.stream_ops = {
-    write(stream, buffer, offset, length) {
-      const end = node.size + length;
-      if (end > node.bytes.length) {
-        const grown = new Uint8Array(Math.max(end, node.bytes.length * 2, 4096));
-        grown.set(node.bytes.subarray(0, node.size));
-        node.bytes = grown;
-      }
-      node.bytes.set(buffer.subarray(offset, offset + length), node.size);
-      node.size = end;
-      return length;
-    },
-  };
-  return node;
+// a file of the run as the page has it: bytes[0, size), room to grow for
+// the serial log
+const file = (bytes) => ({ bytes, size: bytes.length });
+
+function append(f, data) {
+  const end = f.size + data.length;
+  if (end > f.bytes.length) {
+    const grown = new Uint8Array(Math.max(end, f.bytes.length * 2, 4096));
+    grown.set(f.bytes.subarray(0, f.size));
+    f.bytes = grown;
+  }
+  f.bytes.set(data, f.size);
+  f.size = end;
 }
 
 const enoent = (path) => Object.assign(new Error(`${path}: no such file`), { code: "ENOENT", errno: 44 });
-
-// The few MEMFS calls app.js makes. Files under /data and /boards go to the
-// run directory when the run starts; a /data file written during the run goes
-// there at once (the card image before an insert). The files come back when
-// the run ends, so Restart and the downloads read them as they do on wasm.
-class NativeFS {
-  constructor(mod) {
-    this.mod = mod;
-    this.files = new Map();
-  }
-
-  writeFile(path, data) {
-    let bytes = typeof data === "string" ? enc.encode(data)
-      : data instanceof Uint8Array ? data : new Uint8Array(data.buffer ?? data, data.byteOffset ?? 0, data.byteLength);
-    // a view into a bigger buffer (a file untarred from boards.tar) would
-    // carry that whole buffer across the port
-    if (bytes.byteLength !== bytes.buffer.byteLength) bytes = bytes.slice();
-    this.files.set(path, makeNode(bytes));
-    this.mod.fileWritten(path, bytes);
-  }
-
-  readFile(path, opts) {
-    const node = this.files.get(path);
-    if (!node) throw enoent(path);
-    const bytes = node.bytes.slice(0, node.size);
-    return opts?.encoding === "utf8" ? dec.decode(bytes) : bytes;
-  }
-
-  mkdirTree() {}
-  analyzePath(path) { return { exists: this.files.has(path) }; }
-
-  stat(path) {
-    const node = this.files.get(path);
-    if (!node) throw enoent(path);
-    return { size: node.size };
-  }
-
-  lookupPath(path) {
-    const node = this.files.get(path);
-    if (!node) throw enoent(path);
-    return { node };
-  }
-
-  open(path) {
-    const node = this.files.get(path);
-    if (!node) throw enoent(path);
-    return { node };
-  }
-
-  read(fd, buf, off, len, pos) {
-    const n = Math.max(0, Math.min(len, fd.node.size - pos));
-    buf.set(fd.node.bytes.subarray(pos, pos + n), off);
-    return n;
-  }
-
-  close() {}
-
-  // bytes the guest printed on a channel that is a file here (the serial log)
-  append(path, bytes) {
-    let node = this.files.get(path);
-    if (!node) this.files.set(path, (node = makeNode(new Uint8Array(0))));
-    node.stream_ops.write(null, bytes, 0, bytes.length, node.size);
-  }
-}
 
 function message(type, size) {
   const buf = new ArrayBuffer(5 + size);
@@ -171,24 +94,31 @@ function message(type, size) {
   return { buf, v, u8: new Uint8Array(buf) };
 }
 
-export class NativeModule {
+export class NativeEngine {
   constructor(port, caps, opts, info = {}) {
+    this.kind = "native";
     this.port = port;
     this.caps = caps;
     this.opts = opts;
-    this.native = true;
     // the page plays the sound (Android): qemu streams its mix as REC_AUDIO
     this.pageAudio = !!info.pageAudio && (caps & CAP.REC_AUDIO) !== 0;
+    // the cell's IP side is qemu's own slirp: no frames come to the page
+    this.netLocal = true;
     this.recOn = false;        // the last REC asked for, sent once live
     this.audioSink = null;     // (message, transfer) for REC_AUDIO, from app.js
-    this.HEAPU8 = new Uint8Array(FB_OFF + FB_ROOM);
-    this.ENV = {};
-    this.FS = new NativeFS(this);
+    // Files under /data and /boards go to the run directory when the run
+    // starts; a /data file written during the run goes there at once (the
+    // card image before an insert). They come back when the run ends, so
+    // Restart and the downloads read them as they do on wasm.
+    this.files = new Map();
+    this.env = {};
+    this.serialPath = SERIAL_LOG;   // CHAN 0, the guest's serial port
+    this.onSerialBytes = null;
     this.live = false;         // HELLO is in: the machine exists
     this.running = false;      // started and not yet exited
     this.exited = false;
     this.muted = null;         // the last MUTE asked for, sent once live
-    this.fb = { w: 0, h: 0, dirty: 0 };
+    this.fb = { w: 0, h: 0, dirty: 0, px: new Uint32Array(0), u8: new Uint8Array(0) };
     this.st = {
       vclock: 0, fbUpdates: 0, halts: 0, keyLastAt: 0, keySeqDone: 0, cmdSeqDone: 0,
       cardState: -1, cardWrites: 0, cardDone: 0, cardUnmount: 0, gsm: 0, banked: 0,
@@ -202,95 +132,114 @@ export class NativeModule {
     this.killing = false;
     this.startedP = new Promise((resolve, reject) => { this.startedOk = resolve; this.startedFail = reject; });
     this.exitedP = new Promise((resolve) => { this.exitedOk = resolve; });
-    this.defineExports();
+    this.defineMembers();
     port.onmessage = (e) => this.onMessage(e.data);
     port.start?.();
   }
 
-  // the export ABI, as far as the caps go
-  defineExports() {
+  // what the engine has beyond the core, as far as the caps go
+  defineMembers() {
     const has = (bit) => (this.caps & bit) !== 0;
-    const st = this.st, fb = this.fb;
-    Object.assign(this, {
-      _wasm_fb_ptr: () => FB_OFF,
-      _wasm_fb_width: () => fb.w,
-      _wasm_fb_height: () => fb.h,
-      _wasm_fb_stride: () => fb.w * 4,
-      _wasm_fb_take_dirty: () => {
-        const d = fb.dirty;
-        fb.dirty = 0;
-        return d;
-      },
-      _wasm_fb_updates: () => st.fbUpdates,
-      _wasm_vclock: () => st.vclock,
-      _wasm_send_key: (lnx, down) => this.key(lnx, down, -1),
-      _wasm_quit: () => this.send(message(H_QUIT, 0).buf),
-    });
+    const st = this.st;
     if (has(CAP.KEYS_TIMED)) {
       Object.assign(this, {
-        _wasm_send_key_after: (lnx, down, us) => this.key(lnx, down, us),
+        sendKeyAfter: (lnx, down, us) => this.key(lnx, down, us),
         // a STATUS older than the last KEY can never make the queue look empty
-        _wasm_keys_queued: () => Math.max(0, this.keySeq - st.keySeqDone),
-        _wasm_key_last_at: () => st.keyLastAt,
+        keysQueued: () => Math.max(0, this.keySeq - st.keySeqDone),
+        keyLastAt: () => st.keyLastAt,
       });
     }
-    if (has(CAP.BANKED)) this._wasm_clock_banked = () => st.banked;
-    if (has(CAP.HALTS)) this._wasm_halts = () => st.halts;
-    if (has(CAP.GSM_STATE)) this._wasm_gsm_state = () => Math.max(0, st.gsm);
+    if (has(CAP.BANKED)) this.clockBanked = () => !!st.banked;
+    if (has(CAP.HALTS)) this.halts = () => st.halts;
+    if (has(CAP.GSM_STATE)) this.gsmState = () => Math.max(0, st.gsm);
     if (has(CAP.ACCESSORY)) {
-      Object.assign(this, {
-        _wasm_accessory_buf: () => ACC_OFF,
-        _wasm_accessory_plug: () => {
-          const name = this.cstr(ACC_OFF, ACC_LEN);
-          const b = enc.encode(name);
-          const m = message(H_ACCESSORY, 4 + b.length);
-          m.v.setUint32(5, ++this.cmdSeq, true);
-          m.u8.set(b, 9);
-          this.send(m.buf);
-        },
-      });
+      this.accessoryPlug = (name) => {
+        const b = enc.encode(name);
+        const m = message(H_ACCESSORY, 4 + b.length);
+        m.v.setUint32(5, ++this.cmdSeq, true);
+        m.u8.set(b, 9);
+        this.send(m.buf);
+      };
     }
     if (has(CAP.CARD)) {
       Object.assign(this, {
-        _wasm_card_buf: () => CARD_OFF,
-        _wasm_card_writes: () => st.cardWrites,
-        _wasm_card_state: () => st.cardState,
-        _wasm_card_done: () => st.cardDone,
-        _wasm_card_unmount_state: () => st.cardUnmount,
-        _wasm_card_eject: () => this.card(CARD_EJECT),
-        _wasm_card_insert: () => this.card(CARD_INSERT, this.cstr(CARD_OFF, CARD_LEN)),
+        cardWrites: () => st.cardWrites,
+        cardState: () => st.cardState,
+        cardDone: () => st.cardDone,
+        cardUnmountState: () => st.cardUnmount,
+        cardEject: () => this.card(CARD_EJECT),
+        cardInsert: (path) => this.card(CARD_INSERT, path),
         // pending at once, as wasm_card_unmount sets it on the caller's thread
-        _wasm_card_unmount: () => { st.cardUnmount = 1; this.card(CARD_UNMOUNT); },
+        cardUnmount: () => { st.cardUnmount = 1; this.card(CARD_UNMOUNT); },
       });
     }
     if (has(CAP.MIC)) {
-      Object.assign(this, {
-        _wasm_mic_buf: () => MIC_OFF,
-        _wasm_mic_put: (n) => {
-          if (!this.live) return 0;
-          const count = Math.max(0, Math.min(n, MIC_SAMPLES));
-          const m = message(H_MIC, count * 2);
-          m.u8.set(this.HEAPU8.subarray(MIC_OFF, MIC_OFF + count * 2), 5);
-          this.send(m.buf);
-          return count;
-        },
-      });
+      this.micPut = (samples) => {
+        if (!this.live) return 0;
+        const count = Math.min(samples.length, MIC_SAMPLES);
+        const m = message(H_MIC, count * 2);
+        m.u8.set(new Uint8Array(samples.buffer, samples.byteOffset, count * 2), 5);
+        this.send(m.buf);
+        return count;
+      };
     }
-    // not part of the wasm ABI: what a native run has instead of its pieces.
-    // Where the page plays the sound, the page mutes it.
+    // where the page plays the sound, the page mutes it
     if (has(CAP.MUTE) && !this.pageAudio) this.setMuted = (on) => this.mute(on);
     if (has(CAP.REC_AUDIO)) {
       this.setRec = (on) => this.rec(on);
       this.setAudioSink = (fn) => { this.audioSink = fn; };
     }
-    // the cell's IP side is qemu's own slirp: no frames come to the page
-    this.netLocal = true;
   }
 
-  cstr(off, max) {
-    const b = this.HEAPU8.subarray(off, off + max);
-    const end = b.indexOf(0);
-    return dec.decode(b.subarray(0, end < 0 ? max : end));
+  vclock() { return this.st.vclock; }
+  fbUpdates() { return this.st.fbUpdates; }
+  quit() { this.send(message(H_QUIT, 0).buf); }
+  sendKey(lnx, down) { this.key(lnx, down, -1); }
+
+  fbTakeDirty() {
+    const d = this.fb.dirty;
+    this.fb.dirty = 0;
+    return d;
+  }
+  fbWidth() { return this.fb.w; }
+  fbHeight() { return this.fb.h; }
+  fbStride() { return this.fb.w * 4; }
+  // the screen as the frames left it: XRGB8888, at least `words` words
+  fbPixels() { return this.fb.px; }
+
+  writeFile(path, data) {
+    let bytes = data instanceof Uint8Array ? data : new Uint8Array(data.buffer ?? data, data.byteOffset ?? 0, data.byteLength);
+    // a view into a bigger buffer (a file untarred from boards.tar) would
+    // carry that whole buffer across the port
+    if (bytes.byteLength !== bytes.buffer.byteLength) bytes = bytes.slice();
+    this.files.set(path, file(bytes));
+    if (this.running && path.startsWith("/data/")) this.put(path, bytes, bytes.length);
+  }
+
+  // the page's copy, from byte `from` on: what the run left, once it has
+  // ended (readRunFile has the run directory's while it runs)
+  readFile(path, from = 0) {
+    const f = this.files.get(path);
+    if (!f) throw enoent(path);
+    return f.bytes.slice(from, f.size);
+  }
+
+  exists(path) { return this.files.has(path); }
+
+  size(path) {
+    const f = this.files.get(path);
+    if (!f) throw enoent(path);
+    return f.size;
+  }
+
+  setEnv(name, value) { this.env[name] = value; }
+
+  // the guest's serial port comes as CHAN 0: kept in `path`, each piece
+  // handed to onBytes as it comes
+  tapSerial(path, onBytes) {
+    this.files.set(path, file(new Uint8Array(0)));
+    this.serialPath = path;
+    this.onSerialBytes = onBytes;
   }
 
   send(buf) {
@@ -345,8 +294,8 @@ export class NativeModule {
   // card): the run directory's while the run is on, the one it left after.
   // A killed run's files are the ones it left: they come once it has gone.
   readRunFile(path) {
-    if (this.killing && !this.exited) return this.exitedP.then(() => this.FS.readFile(path));
-    if (!this.running) return Promise.resolve().then(() => this.FS.readFile(path));
+    if (this.killing && !this.exited) return this.exitedP.then(() => this.readFile(path));
+    if (!this.running) return Promise.resolve().then(() => this.readFile(path));
     const id = ++this.readId;
     return new Promise((resolve, reject) => {
       this.reads.set(id, { resolve, reject, path });
@@ -357,10 +306,6 @@ export class NativeModule {
   // resolves once the run has ended and its files are back
   settled() {
     return this.running ? this.exitedP : Promise.resolve();
-  }
-
-  fileWritten(path, bytes) {
-    if (this.running && path.startsWith("/data/")) this.put(path, bytes, bytes.length);
   }
 
   put(path, bytes, size) {
@@ -380,10 +325,10 @@ export class NativeModule {
 
   start(argv) {
     this.running = true;
-    for (const [path, node] of this.FS.files) {
-      if (path.startsWith("/boards/") || path.startsWith("/data/")) this.put(path, node.bytes, node.size);
+    for (const [path, f] of this.files) {
+      if (path.startsWith("/boards/") || path.startsWith("/data/")) this.put(path, f.bytes, f.size);
     }
-    this.port.postMessage({ t: "start", argv, env: { ...this.ENV } });
+    this.port.postMessage({ t: "start", argv, env: { ...this.env } });
   }
 
   // a piece of a file the bridge sends: id 0 for the run directory's files at
@@ -396,7 +341,7 @@ export class NativeModule {
     if (m.at + m.bytes.byteLength < m.size) return;
     this.incoming.delete(key);
     if (m.id === 0) {
-      this.FS.files.set(m.path, makeNode(buf));
+      this.files.set(m.path, file(buf));
     } else {
       const r = this.reads.get(m.id);
       this.reads.delete(m.id);
@@ -433,7 +378,7 @@ export class NativeModule {
     this.running = this.live = false;
     // a read the run's end cut short gets the file the run left
     for (const r of this.reads.values()) {
-      try { r.resolve(this.FS.readFile(r.path)); } catch (e) { r.reject(e); }
+      try { r.resolve(this.readFile(r.path)); } catch (e) { r.reject(e); }
     }
     this.reads.clear();
     this.incoming.clear();
@@ -460,8 +405,20 @@ export class NativeModule {
       case Q_STATUS: this.onStatus(v); break;
       case Q_REC_AUDIO: this.onAudio(v, buf); break;
       case Q_CHAN:
-        if (v.getUint8(1) === CHAN_SERIAL) this.FS.append("/serial.log", new Uint8Array(buf, 2));
+        if (v.getUint8(1) === CHAN_SERIAL) this.onSerial(new Uint8Array(buf, 2));
         break;
+    }
+  }
+
+  onSerial(bytes) {
+    let f = this.files.get(this.serialPath);
+    if (!f) this.files.set(this.serialPath, (f = file(new Uint8Array(0))));
+    append(f, bytes);
+    if (!this.onSerialBytes) return;
+    try {
+      this.onSerialBytes(bytes.slice());
+    } catch (e) {
+      console.error("serial tap:", e);
     }
   }
 
@@ -469,21 +426,20 @@ export class NativeModule {
     const W = v.getUint16(1, true), H = v.getUint16(3, true);
     const x = v.getUint16(5, true), y = v.getUint16(7, true);
     const w = v.getUint16(9, true), h = v.getUint16(11, true);
-    const need = FB_OFF + W * H * 4;
-    if (need > this.HEAPU8.length) {
-      const grown = new Uint8Array(need);
-      grown.set(this.HEAPU8.subarray(0, FB_OFF));
-      this.HEAPU8 = grown;
+    const fb = this.fb;
+    if (W * H > fb.px.length) {
+      fb.px = new Uint32Array(W * H);
+      fb.u8 = new Uint8Array(fb.px.buffer);
     }
-    this.fb.w = W;
-    this.fb.h = H;
+    fb.w = W;
+    fb.h = H;
     const src = new Uint8Array(buf, 13);
     const row = w * 4;
     if (x + w <= W && y + h <= H && src.length >= row * h) {
       for (let r = 0; r < h; r++) {
-        this.HEAPU8.set(src.subarray(r * row, r * row + row), FB_OFF + ((y + r) * W + x) * 4);
+        fb.u8.set(src.subarray(r * row, r * row + row), ((y + r) * W + x) * 4);
       }
-      this.fb.dirty = 1;
+      fb.dirty = 1;
     }
     const c = message(H_FB_CREDIT, 4);
     c.v.setUint32(5, 1, true);
@@ -510,15 +466,16 @@ export class NativeModule {
 }
 
 // The factory app.js calls in place of the wasm loader's (app.js startQemu):
-// the same options, preRun filling FS and ENV before the run starts.
+// the same options, preRun given the engine to write its files and
+// environment into before the run starts.
 export async function nativeFactory(opts) {
   const info = await nativeCaps();
   if (!info) throw new Error("no shell to run the emulator");
   const port = await openPort(info);
-  const mod = new NativeModule(port, info.caps >>> 0, opts, info);
+  const emu = new NativeEngine(port, info.caps >>> 0, opts, info);
   const pre = opts.preRun;
-  for (const f of Array.isArray(pre) ? pre : pre ? [pre] : []) f(mod);
-  mod.start(opts.arguments ?? []);
-  await mod.startedP;
-  return mod;
+  for (const f of Array.isArray(pre) ? pre : pre ? [pre] : []) f(emu);
+  emu.start(opts.arguments ?? []);
+  await emu.startedP;
+  return emu;
 }

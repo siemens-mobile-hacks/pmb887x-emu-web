@@ -73,7 +73,7 @@ fun qemuPath(p: String) = p.replace(",", ",,")
 
 private val PLAIN_NAME = Regex("[\\w+-][\\w.+-]*")
 
-// a page path (MEMFS) -> the run directory's; only /boards and /data exist,
+// a path of the engine's files -> the run directory's; only /boards and /data exist,
 // and a name is plain
 fun runPath(runDir: File, p: Any?): File {
     val s = p as? String

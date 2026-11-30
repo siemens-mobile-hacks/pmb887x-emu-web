@@ -1,5 +1,5 @@
 // One run (desktop/bridge.mjs Session): its directory (the files the page
-// wrote into MEMFS), its link and its qemu.
+// wrote into the engine), its link and its qemu.
 //
 // The link is a Unix socket in the run directory that qemu serves
 // (server=on,wait=on: the machine waits for the host) and the app connects

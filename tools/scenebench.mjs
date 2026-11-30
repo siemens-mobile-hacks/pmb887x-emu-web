@@ -256,17 +256,27 @@ const browserName = process.env.SCENEBENCH_BROWSER || "chromium";
 const outBase = path.join(here, `../tests/results/scenebench-${scenarioName}-` +
   `${browserName === "chromium" ? "" : browserName + "-"}${stamp}-p${process.pid}`);
 
-const SNAP = `(() => {
+// The engine's counters and sound ring: through window.__qemu's exports where
+// it has them (a wasm run's emscripten Module; an older page's native
+// facade), else through the engine, window.__emu (a native run).
+const ENGINE_READ = `(() => {
   const m = window.__qemu;
-  const r = { t: performance.now(), v: Number(m._wasm_vclock()), insns: m._wasm_insns ? Number(m._wasm_insns()) : null,
-    fb: Number(m._wasm_fb_updates()), ui: ${UI_READ} };
-  const ptr = m._wasm_audio_ring_ptr ? Number(m._wasm_audio_ring_ptr()) : 0;
+  if (m?._wasm_vclock) return { v: Number(m._wasm_vclock()), insns: m._wasm_insns ? Number(m._wasm_insns()) : null,
+    fb: Number(m._wasm_fb_updates()), ring: m._wasm_audio_ring_ptr ? { buffer: m.HEAPU8.buffer, ptr: Number(m._wasm_audio_ring_ptr()) } : null };
+  const e = window.__emu;
+  return { v: e.vclock(), insns: e.insns ? e.insns() : null, fb: e.fbUpdates(), ring: e.audioRing ? e.audioRing() : null };
+})()`;
+
+const SNAP = `(() => {
+  const { ring, ...r } = ${ENGINE_READ};
+  Object.assign(r, { t: performance.now(), ui: ${UI_READ} });
+  const ptr = ring?.ptr ?? 0;
   if (ptr) {
-    const h = new Int32Array(m.HEAPU8.buffer, ptr, 16);
+    const h = new Int32Array(ring.buffer, ptr, 16);
     Object.assign(r, { freq: h[3], read: Atomics.load(h, 4), write: Atomics.load(h, 5), active: h[6],
       under: Atomics.load(h, 8), gap: Atomics.load(h, 9), primeMs: h[10], rateMilli: h[11],
       drained: h[13], cut: h[14], stretched: h[15] });
-    const cap = h[1], ch = h[2] || 1, pcm = new Int16Array(m.HEAPU8.buffer, ptr + 64, cap * ch);
+    const cap = h[1], ch = h[2] || 1, pcm = new Int16Array(ring.buffer, ptr + 64, cap * ch);
     let peak = 0;
     for (let i = 1; i <= Math.min(cap, h[3] || 0); i++) {
       const f = ((r.write - i) & (cap - 1)) * ch;
@@ -342,7 +352,8 @@ async function runOnce(spec, run) {
     const t0 = Date.now();
     await pressStart(p);
     // Playwright's own timeout does not hold on a frozen page
-    await pageCall(p.waitForFunction(() => !!(window.__qemu?._wasm_insns || window.__qemu?.native), null, { timeout: 240000 }),
+    await pageCall(p.waitForFunction(() => !!(window.__qemu?._wasm_insns || window.__qemu?.native || window.__emu?.kind === "native"),
+                   null, { timeout: 240000 }),
                    "waiting for the engine", 245000);
 
     const grab = () => pageCall(p.evaluate(() => {
@@ -364,7 +375,8 @@ async function runOnce(spec, run) {
     };
     // Attached to a phone, the walk waits in guest time: an idle guest keeps
     // real time, a busy one that cannot gets the time it needs and no more.
-    const vclockMs = () => pageCall(p.evaluate(() => Number(window.__qemu._wasm_vclock()) / 1e6), "vclock");
+    const vclockMs = () => pageCall(p.evaluate(() => (window.__qemu?._wasm_vclock
+      ? Number(window.__qemu._wasm_vclock()) : window.__emu.vclock()) / 1e6), "vclock");
     const wait = async (ms) => {
       if (!cdp) return sleep(ms);
       const v0 = await vclockMs(), t0 = Date.now();

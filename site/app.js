@@ -718,8 +718,8 @@ async function applyFullflashFile(file) {
  * the wasm fetch and the loader import both resolve against ENGINE_DIR,
  * since fetch() and import() resolve a free-form value differently. */
 const DIST_DEFAULT = "dist";
-// In the desktop shell (desktop/) the engine is a native qemu, driven through
-// the same exports (engine-native.js): no wasm to fetch, no isolation needed.
+// In the desktop and Android apps the engine is a native qemu
+// (engine-native.js): no wasm to fetch, no isolation needed.
 const NATIVE = !!globalThis.pmbNative;
 let nativeInfo = null;   // the shell's qemu: { version, caps }, once probed
 const NATIVE_CAP_MIC = 0x8, NATIVE_CAP_MUTE = 0x100;   // engine-native.js CAP
@@ -969,7 +969,7 @@ function startQemu({ factory, engine, args, opts, setup, report }) {
       releaseHeap(run?.module);
     },
     preRun: (mod) => {
-      run = wasmEngine(mod);
+      run = NATIVE ? mod : wasmEngine(mod);
       engineWorkers.set(run, pool);
       tapSerial(run);   // every byte the guest prints, as it prints it
       setup(run);

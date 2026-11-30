@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CAP, NativeModule } from "../../site/engine-native.js";
+import { CAP, NativeEngine } from "../../site/engine-native.js";
 
 const ALL = Object.values(CAP).reduce((a, b) => a | b, 0);
 const UPSTREAM = CAP.KEYS_TIMED | CAP.ACCESSORY | CAP.MUTE;
@@ -9,10 +9,10 @@ function fakePort() {
   return { sent: [], postMessage(m) { this.sent.push(m); }, start() {}, close() { this.closed = true; }, onmessage: null };
 }
 
-// a started module whose qemu has said hello
+// a started engine whose qemu has said hello
 function live(caps = ALL, opts = {}) {
   const port = fakePort();
-  const mod = new NativeModule(port, caps, opts);
+  const mod = new NativeEngine(port, caps, opts);
   mod.start([]);
   port.onmessage({ data: { t: "started" } });
   const hello = new DataView(new ArrayBuffer(9));
@@ -40,53 +40,76 @@ function status(fields = {}) {
 
 const sentQ = (port) => port.sent.filter((m) => m.t === "q").map((m) => new DataView(m.data));
 
-test("native engine: the exports follow the caps, so the page drops what qemu lacks", () => {
+test("native engine: the members follow the caps, so the page drops what qemu lacks", () => {
   const { mod } = live(UPSTREAM);
-  assert.ok(mod._wasm_send_key_after && mod._wasm_accessory_plug && mod.setMuted);
-  for (const name of ["_wasm_card_eject", "_wasm_mic_put", "_wasm_gsm_state", "_wasm_halts",
-    "_wasm_clock_banked", "_wasm_gsmrelay_ready", "_wasm_net_attach", "_wasm_insns", "_wasm_audio_ring_ptr"]) {
+  assert.equal(mod.kind, "native");
+  assert.ok(mod.sendKeyAfter && mod.accessoryPlug && mod.setMuted);
+  for (const name of ["cardEject", "cardInsert", "cardWrites", "micPut", "gsmState", "halts",
+    "clockBanked", "relayReady", "netAttach", "insns", "audioRing", "setRec"]) {
     assert.equal(mod[name], undefined, name);
   }
-  assert.ok(live(ALL).mod._wasm_card_eject);
+  assert.ok(live(ALL).mod.cardEject);
+  assert.equal(mod.module, undefined);
 });
 
 test("native engine: a key is a KEY message, and the queue counts what STATUS has not seen done", () => {
   const { port, mod } = live();
-  mod._wasm_send_key_after(30, 1, 100000);
-  mod._wasm_send_key_after(30, 0, 120000);
+  mod.sendKeyAfter(30, true, 100000);
+  mod.sendKeyAfter(30, false, 120000);
   const [k1, k2] = sentQ(port);
   assert.deepEqual([k1.getUint8(4), k1.getUint32(5, true), k1.getUint32(9, true), k1.getUint8(13), k1.getInt32(17, true)],
     [0x81, 1, 30, 1, 100000]);
   assert.equal(k2.getUint32(5, true), 2);
-  assert.equal(mod._wasm_keys_queued(), 2);
+  assert.equal(mod.keysQueued(), 2);
   // a STATUS older than the keys can never make the queue look empty
   port.onmessage({ data: status({ keySeqDone: 0 }) });
-  assert.equal(mod._wasm_keys_queued(), 2);
+  assert.equal(mod.keysQueued(), 2);
   port.onmessage({ data: status({ keySeqDone: 2, keyLastAt: 5e9, vclock: 6e9 }) });
-  assert.equal(mod._wasm_keys_queued(), 0);
-  assert.equal(mod._wasm_key_last_at(), 5e9);
-  assert.equal(mod._wasm_vclock(), 6e9);
+  assert.equal(mod.keysQueued(), 0);
+  assert.equal(mod.keyLastAt(), 5e9);
+  assert.equal(mod.vclock(), 6e9);
 });
 
 test("native engine: keys before qemu's hello are dropped, as the wasm exports drop them", () => {
   const port = fakePort();
-  const mod = new NativeModule(port, ALL, {});
+  const mod = new NativeEngine(port, ALL, {});
   mod.start([]);
-  mod._wasm_send_key(30, 1);
+  mod.sendKey(30, true);
   assert.equal(port.sent.filter((m) => m.t === "q").length, 0);
-  assert.equal(mod._wasm_keys_queued(), 0);
+  assert.equal(mod.keysQueued(), 0);
 });
 
 test("native engine: an unmount is pending at once, and an older STATUS cannot undo it", () => {
   const { port, mod } = live();
-  mod._wasm_card_unmount();
-  assert.equal(mod._wasm_card_unmount_state(), 1);
+  mod.cardUnmount();
+  assert.equal(mod.cardUnmountState(), 1);
   const card = port.sent.find((m) => m.t === "card");
   assert.equal(card.op, 3);
   port.onmessage({ data: status({ cmdSeqDone: card.seq - 1, cardUnmount: 0 }) });
-  assert.equal(mod._wasm_card_unmount_state(), 1);
+  assert.equal(mod.cardUnmountState(), 1);
   port.onmessage({ data: status({ cmdSeqDone: card.seq, cardUnmount: 2 }) });
-  assert.equal(mod._wasm_card_unmount_state(), 2);
+  assert.equal(mod.cardUnmountState(), 2);
+});
+
+test("native engine: an insert names the card's path, an accessory goes by name", () => {
+  const { port, mod } = live();
+  mod.cardInsert("/data/card.img");
+  const card = port.sent.find((m) => m.t === "card");
+  assert.deepEqual([card.op, card.path], [2, "/data/card.img"]);
+  mod.accessoryPlug("headset");
+  const [acc] = sentQ(port);
+  assert.equal(acc.getUint8(4), 0x84);
+  assert.equal(new TextDecoder().decode(new Uint8Array(acc.buffer, 9)), "headset");
+});
+
+test("native engine: the mic's samples go as one MIC, none drops the queue", () => {
+  const { port, mod } = live();
+  assert.equal(mod.micPut(Int16Array.of(1, -2, 300)), 3);
+  assert.equal(mod.micPut(new Int16Array(4096)), 2048);
+  assert.equal(mod.micPut(new Int16Array(0)), 0);
+  const mics = sentQ(port).filter((d) => d.getUint8(4) === 0x86);
+  assert.deepEqual(mics.map((d) => d.byteLength - 5), [6, 4096, 0]);
+  assert.deepEqual([...new Int16Array(mics[0].buffer.slice(5))], [1, -2, 300]);
 });
 
 test("native engine: a frame's rectangle lands in the screen buffer, and a credit goes back", () => {
@@ -97,39 +120,41 @@ test("native engine: a frame's rectangle lands in the screen buffer, and a credi
   [W, H, x, y, w, h].forEach((n, i) => v.setUint16(1 + i * 2, n, true));
   for (let i = 0; i < w * h; i++) v.setUint32(13 + i * 4, 0x00112233 + i, true);
   port.onmessage({ data: { t: "q", data: v.buffer } });
-  assert.equal(mod._wasm_fb_take_dirty(), 1);
-  assert.equal(mod._wasm_fb_take_dirty(), 0);
-  assert.deepEqual([mod._wasm_fb_width(), mod._wasm_fb_height(), mod._wasm_fb_stride()], [4, 3, 16]);
-  const fb = new Uint32Array(mod.HEAPU8.buffer, mod._wasm_fb_ptr(), W * H);
-  assert.deepEqual([...fb], [0, 0, 0, 0, 0, 0x00112233, 0x00112234, 0, 0, 0x00112235, 0x00112236, 0]);
+  assert.equal(mod.fbTakeDirty(), 1);
+  assert.equal(mod.fbTakeDirty(), 0);
+  assert.deepEqual([mod.fbWidth(), mod.fbHeight(), mod.fbStride()], [4, 3, 16]);
+  const fb = mod.fbPixels(W * H);
+  assert.deepEqual([...fb.subarray(0, W * H)], [0, 0, 0, 0, 0, 0x00112233, 0x00112234, 0, 0, 0x00112235, 0x00112236, 0]);
   const credit = sentQ(port).find((d) => d.getUint8(4) === 0x82);
   assert.equal(credit.getUint32(5, true), 1);
 });
 
-test("native engine: the guest's serial bytes go through the log's (tapped) stream_ops, as MEMFS writes do", () => {
+const chan = (text) => ({ t: "q", data: new Uint8Array([0x04, 0, ...text.split("").map((c) => c.charCodeAt(0))]).buffer });
+
+test("native engine: the guest's serial bytes go to the tap as they come, and into the log", () => {
   const { port, mod } = live();
-  mod.FS.writeFile("/serial.log", new Uint8Array(0));
-  const node = mod.FS.lookupPath("/serial.log").node;
   const seen = [];
-  const base = node.stream_ops;
-  node.stream_ops = Object.assign(Object.create(base), {
-    write(stream, buffer, offset, length, position) {
-      const n = base.write(stream, buffer, offset, length, position);
-      seen.push(new TextDecoder("latin1").decode(buffer.slice(offset, offset + n)));
-      return n;
-    },
-  });
-  const chan = new Uint8Array([0x04, 0, ..."hi\n".split("").map((c) => c.charCodeAt(0))]);
-  port.onmessage({ data: { t: "q", data: chan.buffer } });
-  assert.deepEqual(seen, ["hi\n"]);
-  assert.equal(new TextDecoder().decode(mod.FS.readFile("/serial.log")), "hi\n");
+  mod.tapSerial("/serial.log", (b) => seen.push(new TextDecoder("latin1").decode(b)));
+  port.onmessage({ data: chan("hi\n") });
+  port.onmessage({ data: chan("ok") });
+  assert.deepEqual(seen, ["hi\n", "ok"]);
+  assert.equal(new TextDecoder().decode(mod.readFile("/serial.log")), "hi\nok");
+  assert.equal(new TextDecoder().decode(mod.readFile("/serial.log", 3)), "ok");
+  assert.equal(mod.size("/serial.log"), 5);
+});
+
+test("native engine: an untapped log is still kept, for the page's poll", () => {
+  const { port, mod } = live();
+  port.onmessage({ data: chan("hi\n") });
+  assert.equal(mod.exists("/serial.log"), true);
+  assert.equal(new TextDecoder().decode(mod.readFile("/serial.log")), "hi\n");
 });
 
 const piece = (id, path, all, at, n) => ({ t: "piece", id, path, at, size: all.length, bytes: all.slice(at, at + n).buffer });
 
 test("native engine: the run's files come back in pieces before its exit, for Restart and the downloads", () => {
   const exits = [];
-  const { port, mod } = live(ALL, { onExit: (c) => exits.push([c, [...mod.FS.readFile("/data/fullflash.bin")]]) });
+  const { port, mod } = live(ALL, { onExit: (c) => exits.push([c, [...mod.readFile("/data/fullflash.bin")]]) });
   const flash = new Uint8Array([1, 2, 3, 4, 5, 6]);
   port.onmessage({ data: piece(0, "/data/fullflash.bin", flash, 0, 4) });
   port.onmessage({ data: piece(0, "/data/fullflash.bin", flash, 4, 2) });
@@ -140,14 +165,23 @@ test("native engine: the run's files come back in pieces before its exit, for Re
 
 test("native engine: files go to the bridge in pieces of their own, not as views of a bigger buffer", () => {
   const port = fakePort();
-  const mod = new NativeModule(port, ALL, {});
+  const mod = new NativeEngine(port, ALL, {});
   const big = new Uint8Array(64);
-  mod.FS.writeFile("/boards/a.toml", big.subarray(8, 12));
-  mod.FS.writeFile("/serial.log", new Uint8Array(0));
-  mod.start(["-display", "wasm"]);
+  mod.writeFile("/boards/a.toml", big.subarray(8, 12));
+  mod.tapSerial("/serial.log", () => {});
+  mod.setEnv("PMB887X_BOARD", "/boards/a.toml");
+  mod.start(["-display", "page"]);
   const puts = port.sent.filter((m) => m.t === "put");
   assert.deepEqual(puts.map((m) => [m.path, m.at, m.bytes.byteLength, m.bytes.buffer.byteLength]), [["/boards/a.toml", 0, 4, 4]]);
-  assert.equal(port.sent.at(-1).t, "start");
+  assert.deepEqual(port.sent.at(-1), { t: "start", argv: ["-display", "page"], env: { PMB887X_BOARD: "/boards/a.toml" } });
+});
+
+test("native engine: a /data file written during the run goes to the run directory at once", () => {
+  const { port, mod } = live();
+  mod.writeFile("/data/card.img", Uint8Array.of(1, 2));
+  mod.writeFile("/boards/late.toml", Uint8Array.of(3));
+  const puts = port.sent.filter((m) => m.t === "put");
+  assert.deepEqual(puts.map((m) => [m.path, [...new Uint8Array(m.bytes)]]), [["/data/card.img", [1, 2]]]);
 });
 
 test("native engine: after a kill, a read waits for the files the run left", async () => {

@@ -66,8 +66,7 @@ test("engine-wasm: a dist without an export has no member for it", () => {
   const e = wasmEngine(fakeModule());
   assert.equal(e.kind, "wasm");
   for (const k of OPTIONAL) assert.equal(e[k], undefined, k);
-  assert.equal(e.netLocal, false);
-  assert.equal(e.pageAudio, false);
+  assert.ok(!e.netLocal && !e.pageAudio);
 });
 
 test("engine-wasm: numbers, not BigInts, and each call finds the export as it is then", () => {

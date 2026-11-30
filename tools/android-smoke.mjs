@@ -227,7 +227,7 @@ async function relaunch() {
 const state = () => page.evaluate(() => window.__ui.state);
 const firstFrame = (ms = SECS * 1000) => page.waitForFunction(
   () => window.__uiCtx.B.s.firstFrameV != null && window.__ui.state === "running", null, { timeout: ms, polling: 250 }).then(() => true, () => false);
-const vclock = () => page.evaluate(() => window.__qemu?._wasm_vclock() ?? null);
+const vclock = () => page.evaluate(() => window.__emu?.vclock() ?? null);
 const lcdLit = () => page.waitForFunction(() => {
   const c = document.getElementById("lcd");
   const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
@@ -377,7 +377,7 @@ const workletStats = () => page.evaluate(() => new Promise((resolve) => {
 }));
 // REC_AUDIO messages to the page counted from now on
 const countAudio = () => page.evaluate(() => {
-  const m = window.__qemu;
+  const m = window.__emu;
   if (!m?.audioSink || m.__counted) return !!m?.__counted;
   const sink = m.audioSink;
   window.__snd = { n: 0, bytes: 0, ends: 0, lastAt: 0 };
@@ -469,12 +469,12 @@ const steps = {
     const v1 = await vclock();
     check("run: the guest clock runs", v1 > v0, `${((v1 - v0) / 1e9).toFixed(2)} guest s in 2 s`);
     const keys = await page.evaluate(async () => {
-      const m = window.__qemu;
-      const v0 = m._wasm_vclock();
-      for (const down of [1, 0, 1, 0]) m._wasm_send_key_after(43, down, 100000);
+      const m = window.__emu;
+      const v0 = m.vclock();
+      for (const down of [1, 0, 1, 0]) m.sendKeyAfter(43, down, 100000);
       const t = performance.now();
-      while (m._wasm_keys_queued() && performance.now() - t < 20000) await new Promise((r) => setTimeout(r, 5));
-      return { queued: m._wasm_keys_queued(), spent: (m._wasm_key_last_at() - v0) / 1e6 };
+      while (m.keysQueued() && performance.now() - t < 20000) await new Promise((r) => setTimeout(r, 5));
+      return { queued: m.keysQueued(), spent: (m.keyLastAt() - v0) / 1e6 };
     });
     check("run: timed keys are taken, spaced in guest time", keys.queued === 0 && keys.spent >= 300, `last edge ${keys.spent.toFixed(0)} guest ms after sending`);
     check("run: the serial log is tapped", await page.evaluate(() => window.__ui.serialTap === true));
@@ -482,7 +482,7 @@ const steps = {
 
   async keypad() {
     await ensureRun();
-    const seq = () => page.evaluate(() => window.__qemu.st.keySeqDone);
+    const seq = () => page.evaluate(() => window.__emu.st.keySeqDone);
     // the keypad may sit behind the controls on a phone layout
     let at = await onScreen('#keypad button[data-key="end"]');
     if (!at) {
@@ -523,9 +523,9 @@ const steps = {
     const acc = await page.evaluate(() => { const x = window.__uiCtx.B.accessory(); return x && { names: x.names, plugged: x.plugged }; });
     if (!acc?.names?.length) return check("accessory: the board has a connector", false, JSON.stringify(acc));
     const to = acc.names.find((n) => n !== acc.plugged);
-    const c0 = await page.evaluate(() => window.__qemu.st.cmdSeqDone);
+    const c0 = await page.evaluate(() => window.__emu.st.cmdSeqDone);
     await page.evaluate((n) => window.__uiCtx.B.plug(n), to);
-    const took = await until(async () => (await page.evaluate(() => window.__qemu.st.cmdSeqDone)) > c0, 10000);
+    const took = await until(async () => (await page.evaluate(() => window.__emu.st.cmdSeqDone)) > c0, 10000);
     check("accessory: plugging reaches qemu", took, `${acc.plugged} -> ${to} (of ${acc.names.join(", ")})`);
     await page.evaluate((n) => window.__uiCtx.B.plug(n), acc.plugged);
   },
@@ -573,10 +573,10 @@ const steps = {
     // a Restart, so the power-on jingle comes again, counted from its start
     await stopRun();
     await page.evaluate(() => window.__uiCtx.B.restart());
-    await until(() => page.evaluate(() => !!window.__qemu?.audioSink), 60000, 200);
+    await until(() => page.evaluate(() => !!window.__emu?.audioSink), 60000, 200);
     await countAudio();
     const again = await firstFrame();
-    await page.waitForFunction(() => window.__qemu._wasm_vclock() >= 9e9, null, { timeout: SECS * 1000 }).catch(() => {});
+    await page.waitForFunction(() => window.__emu.vclock() >= 9e9, null, { timeout: SECS * 1000 }).catch(() => {});
     const s = await sound();
     const st = await workletStats();
     check("sound: qemu's mix reaches the page", again && s.bytes > 0 && s.ends > 0,
@@ -594,7 +594,7 @@ const steps = {
     await sleep(800);
     const on = await workletStats();
     check("sound: the Sound switch is the page's (the worklet's active word)", off?.active === 0 && on?.active === 1
-      && !(await page.evaluate(() => !!window.__qemu.setMuted)), `off: active ${off?.active}, on: active ${on?.active}; qemu's MUTE not used`);
+      && !(await page.evaluate(() => !!window.__emu.setMuted)), `off: active ${off?.active}, on: active ${on?.active}; qemu's MUTE not used`);
   },
 
   async pause() {
@@ -643,7 +643,7 @@ const steps = {
     await page.evaluate(CATCH_WORKLET);
     await stopRun();
     await page.evaluate(() => window.__uiCtx.B.restart());
-    await until(() => page.evaluate(() => !!window.__qemu?.audioSink), 60000, 200);
+    await until(() => page.evaluate(() => !!window.__emu?.audioSink), 60000, 200);
     await countAudio();
     const first = await until(() => page.evaluate(() => window.__snd.n >= 10 ? window.__snd.n : 0), SECS * 1000, 100);
     if (!first) return check("pause: the jingle, paused half way, plays on", false, "no sound came");
@@ -666,7 +666,7 @@ const steps = {
     await page.evaluate(() => window.__uiCtx.B.restart());
     await firstFrame();
     const rec = await page.evaluate(() => { window.__uiCtx.B.record(); return window.__uiCtx.B.s.recording; });
-    await page.waitForFunction(() => window.__qemu._wasm_vclock() >= 8e9, null, { timeout: SECS * 1000 }).catch(() => {});
+    await page.waitForFunction(() => window.__emu.vclock() >= 8e9, null, { timeout: SECS * 1000 }).catch(() => {});
     let t0 = Date.now();
     await page.evaluate(() => window.__uiCtx.B.record());
     const r = await saveDialog(t0);
@@ -718,7 +718,7 @@ const steps = {
     check("mic: denied at Android's prompt, the page says so", denied && err?.name === "NotAllowedError" && !(await page.evaluate(() => window.__uiCtx.B.s.micOn)),
       `tapped ${denied}, the page got ${JSON.stringify(err)}`);
     await page.evaluate(() => {
-      const m = window.__qemu, send = m.send.bind(m);
+      const m = window.__emu, send = m.send.bind(m);
       window.__mic = 0;
       m.send = (buf) => { if (new Uint8Array(buf)[4] === 0x86) window.__mic++; send(buf); };
     });
@@ -985,7 +985,7 @@ const steps = {
     const NAMES = ["in", "out", "going out", "reading", "not seen"];
     const t0 = Date.now();
     const inState = await until(async () => {
-      const c = await page.evaluate(() => ({ q: window.__qemu?.st.cardState, writes: window.__qemu?.st.cardWrites }));
+      const c = await page.evaluate(() => ({ q: window.__emu?.st.cardState, writes: window.__emu?.st.cardWrites }));
       states.add(c.q < 0 ? "none" : NAMES[c.q & 0xf] ?? c.q);
       return (c.q & 0xf) === 0 && c.q >= 0 && c.writes > 0 ? c : null;
     }, SECS * 1000, 1000);
@@ -1036,17 +1036,17 @@ const steps = {
     // [key, hold ms, gap ms after]: the edges spaced in guest time, then the queue waited out
     const press = async (list) => {
       await page.evaluate(([l, C]) => {
-        const m = window.__qemu;
+        const m = window.__emu;
         let gap = 0;
         for (const [k, hold, after] of l) {
-          m._wasm_send_key_after(C[k], 1, 1000 * gap);
-          m._wasm_send_key_after(C[k], 0, 1000 * hold);
+          m.sendKeyAfter(C[k], 1, 1000 * gap);
+          m.sendKeyAfter(C[k], 0, 1000 * hold);
           gap = after;
         }
       }, [list.map((k) => [k].flat()).map(([k, hold = 100, gap = 1800]) => [k, hold, gap]), CODE]);
-      await until(() => page.evaluate(() => window.__qemu._wasm_keys_queued() === 0), 600000, 500);
+      await until(() => page.evaluate(() => window.__emu.keysQueued() === 0), 600000, 500);
       const last = [list.at(-1)].flat();
-      await page.waitForFunction((ms) => window.__qemu._wasm_vclock() - window.__qemu._wasm_key_last_at() >= ms * 1e6, last[2] ?? 1800, { timeout: 120000 }).catch(() => {});
+      await page.waitForFunction((ms) => window.__emu.vclock() - window.__emu.keyLastAt() >= ms * 1e6, last[2] ?? 1800, { timeout: 120000 }).catch(() => {});
     };
     const t0 = Date.now();
     try {

@@ -245,7 +245,7 @@ async function download(page, trigger, ms = 30000) {
 // The recording started at the first frame, stopped once the jingle is over:
 // its audio track's peak, by ffmpeg ([ok, detail])
 async function recordedSound(page) {
-  await page.waitForFunction(() => window.__qemu._wasm_vclock() >= 7e9, null, { timeout: SECS * 1000 }).catch(() => {});
+  await page.waitForFunction(() => window.__emu.vclock() >= 7e9, null, { timeout: SECS * 1000 }).catch(() => {});
   const file = await download(page, () => page.evaluate(() => window.__uiCtx.B.record()));
   if (!file) return [false, "no recording saved"];
   const r = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", file, "-map", "0:a", "-af", "volumedetect", "-f", "null", "-"],
@@ -319,20 +319,20 @@ async function ownFlash(app) {
   }, null, { timeout: SECS * 1000, polling: 500 }).then(() => true, () => false);
   check("the LCD shows a picture", lit);
 
-  const v0 = await page.evaluate(() => window.__qemu._wasm_vclock());
+  const v0 = await page.evaluate(() => window.__emu.vclock());
   await page.waitForTimeout(2000);
-  const v1 = await page.evaluate(() => window.__qemu._wasm_vclock());
+  const v1 = await page.evaluate(() => window.__emu.vclock());
   check("the guest clock runs", v1 > v0, `${((v1 - v0) / 1e9).toFixed(2)} guest s in 2 s`);
 
   const keys = await page.evaluate(async () => {
-    const m = window.__qemu;
-    if (!m._wasm_send_key_after) return { skipped: true };
-    const v0 = m._wasm_vclock();
+    const m = window.__emu;
+    if (!m.sendKeyAfter) return { skipped: true };
+    const v0 = m.vclock();
     // "#" pressed and released twice, 100 ms of guest time apart
-    for (const down of [1, 0, 1, 0]) m._wasm_send_key_after(43, down, 100000);
+    for (const down of [true, false, true, false]) m.sendKeyAfter(43, down, 100000);
     const t = performance.now();
-    while (m._wasm_keys_queued() && performance.now() - t < 10000) await new Promise((r) => setTimeout(r, 5));
-    return { queued: m._wasm_keys_queued(), spent: (m._wasm_key_last_at() - v0) / 1e6 };
+    while (m.keysQueued() && performance.now() - t < 10000) await new Promise((r) => setTimeout(r, 5));
+    return { queued: m.keysQueued(), spent: (m.keyLastAt() - v0) / 1e6 };
   });
   check("timed keys are taken, spaced in guest time", keys.skipped || (keys.queued === 0 && keys.spent >= 300),
     keys.skipped ? "the qemu has no timed keys" : `last edge ${keys.spent.toFixed(0)} guest ms after sending`);
