@@ -709,18 +709,29 @@ const steps = {
     // the revoke can take the app's process: then it starts again
     if (!appPid()) { await relaunch(); await ensureRun(); }
     const ask = page.evaluate(() => window.__uiCtx.B.micStart());
-    const denied = await tapText(/^(deny|don.t allow)$/i, 15000);
+    // Android 11+ stops asking once the app was denied twice (USER_FIXED),
+    // and earlier runs' denials count: then it denies without a prompt, and
+    // pm can grant, but no pm on 11 clears the flag
+    const fixed = () => /RECORD_AUDIO: granted=false, flags=\[[^\]]*USER_FIXED/.test(sh(`dumpsys package ${PKG} | grep -m1 'RECORD_AUDIO: granted'`));
+    const denied = await tapText(/^(deny|don.t allow)$/i, 15000) ?? (fixed() ? "nothing: Android denied it unasked, denied twice before" : null);
     const err = await ask;
     check("mic: denied at Android's prompt, the page says so", denied && err?.name === "NotAllowedError" && !(await page.evaluate(() => window.__uiCtx.B.s.micOn)),
-      `tapped "${denied}", the page got ${JSON.stringify(err)}`);
+      `tapped ${denied}, the page got ${JSON.stringify(err)}`);
     await page.evaluate(() => {
       const m = window.__qemu, send = m.send.bind(m);
       window.__mic = 0;
       m.send = (buf) => { if (new Uint8Array(buf)[4] === 0x86) window.__mic++; send(buf); };
     });
-    const ask2 = page.evaluate(() => window.__uiCtx.B.micStart());
-    const allowed = await tapText(/^(while using the app|allow|only this time)$/i, 15000);
-    const err2 = await ask2;
+    let ask2 = page.evaluate(() => window.__uiCtx.B.micStart());
+    let allowed = await tapText(/^(while using the app|allow|only this time)$/i, 15000);
+    let err2 = await ask2;
+    if (!allowed && fixed()) {
+      sh(`pm grant ${PKG} android.permission.RECORD_AUDIO`);
+      await sleep(500);
+      allowed = "pm grant (no prompt: denied twice before)";
+      ask2 = page.evaluate(() => window.__uiCtx.B.micStart());
+      err2 = await ask2;
+    }
     await sleep(3000);
     const mic = await page.evaluate(() => ({ on: window.__uiCtx.B.s.micOn, sent: window.__mic }));
     check("mic: allowed, samples go to qemu", !err2 && mic.on && mic.sent > 0,
