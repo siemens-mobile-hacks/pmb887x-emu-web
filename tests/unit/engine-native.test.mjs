@@ -301,3 +301,18 @@ test("native engine: a kill before the start went ends the run at once", async (
   await mod.settled();
   await mod.startedP;
 });
+
+test("native engine: a shell's { error } caps answer is the qemu's own words, and the next ask probes again", async () => {
+  let asks = 0;
+  globalThis.pmbNative = {
+    caps: async () => (++asks === 1 ? { error: "qemu-system-arm: no HELLO within 15000 ms" } : { version: 1, caps: 3 }),
+  };
+  try {
+    const { nativeCaps } = await import("../../site/engine-native.js?caps-error");
+    await assert.rejects(nativeCaps(), { message: "qemu-system-arm: no HELLO within 15000 ms" });
+    assert.deepEqual(await nativeCaps(), { version: 1, caps: 3 });
+    assert.equal(asks, 2);
+  } finally {
+    delete globalThis.pmbNative;
+  }
+});

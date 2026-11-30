@@ -3,12 +3,14 @@
 // headers nginx sends, its preload (preload.cjs) hands it a MessagePort per
 // run, and each port is one bridge session (bridge.mjs).
 //
-// Environment: PMB_QEMU the qemu-system-arm to run (default: the packaged
-// one, or build/qemu-native-build's in a checkout); PMB_SITE the page's
-// directory; PMB_AUDIO an -audio value (default: qemu's own choice, or none
-// when the page plays the sound, bridge.mjs probe());
-// PMB_DEV=1 lets a ?qargs=/?env= experiment through and opens DevTools;
-// PMB_DOWNLOAD_DIR saves the page's downloads there without asking (tools).
+// Environment, in a checkout only (a packaged app runs what it was packed
+// with): PMB_QEMU the qemu-system-arm to run (default
+// build/qemu-native-build's); PMB_SITE the page's directory; PMB_AUDIO an
+// -audio value (default: qemu's own choice, or none when the page plays the
+// sound, bridge.mjs probe()); PMB_DEV=1 lets a ?qargs=/?env= experiment
+// through and opens DevTools. Packaged too: PMB_AUDIO=none, and
+// PMB_DOWNLOAD_DIR, which saves the page's downloads there without asking
+// (tools).
 
 import { app, BrowserWindow, ipcMain, MessageChannelMain, protocol, session, shell } from "electron";
 import fsp from "node:fs/promises";
@@ -19,12 +21,15 @@ import { probe, Session, sweepRuns } from "./bridge.mjs";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ORIGIN = "app://localhost";
 const EXE = process.platform === "win32" ? "qemu-system-arm.exe" : "qemu-system-arm";
-const SITE = path.resolve(process.env.PMB_SITE
+// another qemu or page in a packaged app would run with the app's own
+// rights (its microphone grant), and -audio wav,path= writes anywhere
+const devEnv = (name) => (app.isPackaged ? undefined : process.env[name] || undefined);
+const SITE = path.resolve(devEnv("PMB_SITE")
   ?? (app.isPackaged ? path.join(process.resourcesPath, "site") : path.join(HERE, "..", "site")));
-const QEMU = path.resolve(process.env.PMB_QEMU
+const QEMU = path.resolve(devEnv("PMB_QEMU")
   ?? (app.isPackaged ? path.join(process.resourcesPath, "qemu", EXE) : path.join(HERE, "..", "build", "qemu-native-build", EXE)));
-const AUDIO = process.env.PMB_AUDIO || null;
-const DEV = process.env.PMB_DEV === "1";
+const AUDIO = devEnv("PMB_AUDIO") ?? (process.env.PMB_AUDIO === "none" ? "none" : null);
+const DEV = devEnv("PMB_DEV") === "1";
 const DOWNLOAD_DIR = process.env.PMB_DOWNLOAD_DIR || null;
 
 protocol.registerSchemesAsPrivileged([{
@@ -197,16 +202,43 @@ function createWindow() {
 const ALLOWED = new Set(["media", "fileSystem", "clipboard-sanitized-write", "clipboard-read", "fullscreen"]);
 const fromPage = (wc, url) => (url ?? wc?.getURL() ?? "").startsWith(ORIGIN + "/");
 
+// One app per profile: a second start shows the first's window (two would
+// each keep the page's settings and overwrite the other's)
+const first = app.requestSingleInstanceLock();
+if (!first) app.quit();
+app.on("second-instance", () => {
+  const w = BrowserWindow.getAllWindows()[0];
+  if (!w) return;
+  if (w.isMinimized()) w.restore();
+  w.focus();
+});
+
 app.whenReady().then(() => {
+  if (!first) return;
   protocol.handle("app", serveSite);
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb, details) =>
     cb(ALLOWED.has(perm) && fromPage(wc, details?.requestingUrl)));
   session.defaultSession.setPermissionCheckHandler((wc, perm, origin) =>
     ALLOWED.has(perm) && (origin ?? "").startsWith(ORIGIN));
-  if (DOWNLOAD_DIR) {
-    session.defaultSession.on("will-download", (e, item) => item.setSavePath(path.join(DOWNLOAD_DIR, item.getFilename())));
-  }
-  ipcMain.handle("pmb:caps", async () => ({ ...(await caps()), shell: "electron" }));
+  // Electron has no downloads list: how each save ended goes back to the
+  // page, which says so when it failed. A save dialog cancelled is no news
+  session.defaultSession.on("will-download", (e, item, wc) => {
+    if (DOWNLOAD_DIR) item.setSavePath(path.join(DOWNLOAD_DIR, item.getFilename()));
+    item.once("done", (_, state) => {
+      const error = state === "interrupted"
+        ? `it could not be written to ${item.getSavePath() || "the folder"} (is the disk full?)` : null;
+      if (!wc.isDestroyed()) wc.send("pmb:saved", { name: item.getFilename(), error });
+    });
+  });
+  // a qemu that cannot start is an answer, not an error: an invoke's error
+  // reaches the page wrapped in Electron's own words
+  ipcMain.handle("pmb:caps", async () => {
+    try {
+      return { ...(await caps()), shell: "electron" };
+    } catch (e) {
+      return { error: String(e?.message ?? e) };
+    }
+  });
   ipcMain.on("pmb:open", (e, id) => {
     if (!fromPage(e.sender)) return;
     const { port1, port2 } = new MessageChannelMain();

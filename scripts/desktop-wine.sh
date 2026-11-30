@@ -21,7 +21,7 @@
 # installer  pmb887x-desktop-<version>-win-x64.exe /S into a new prefix; the
 #            smoke on the installed app; the installer again over a running
 #            app, which must close it; the uninstaller, which must leave no
-#            app behind
+#            app behind, nor a run directory a terminated app left
 #
 # Default: smoke.  Without a DISPLAY it runs itself under xvfb-run.
 # Env: WINE (default /opt/wine-stable/bin/wine), WINE_PREFIXES (default
@@ -223,13 +223,23 @@ installer() {
   [ -f "$inst/$PRODUCT.exe" ] || die "the reinstall left no $PRODUCT.exe"
   say "the installer closed the running app (exit 0) and installed"
 
+  # a run a terminated app left: the uninstaller removes it, and only it
+  local temp
+  temp="$("$WINE" winepath.exe -u "$("$WINE" cmd.exe /c echo %TEMP% | tr -d '\r')" | tr -d '\r')"
+  mkdir -p "$temp/pmb887x-run-left" "$temp/pmb887x-run-other"
+  echo 999999 > "$temp/pmb887x-run-left/.owner"
+  : > "$temp/pmb887x-run-left/fullflash.bin"
+
   say "uninstalling /S"
   rc=0
   "$WINE" "$inst/Uninstall $PRODUCT.exe" /S || rc=$?
   "$WINESERVER" -w
   [ "$rc" = 0 ] || die "the uninstaller exited $rc"
   [ ! -e "$inst/$PRODUCT.exe" ] || die "the uninstaller left $PRODUCT.exe"
-  say "uninstalled"
+  [ ! -e "$temp/pmb887x-run-left" ] || die "the uninstaller left a run directory in %TEMP%"
+  [ -d "$temp/pmb887x-run-other" ] || die "the uninstaller removed a directory with no .owner"
+  rm -rf "$temp/pmb887x-run-other"
+  say "uninstalled, the left run directory with it"
 }
 
 for s in "${steps[@]}"; do "$s"; done

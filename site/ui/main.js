@@ -115,7 +115,7 @@ export function mount(B) {
   document.fonts?.ready.then(invalidate);
   P.refreshCache();
   // a page error that came before this module did
-  if (B.s.errorMsg) onError({ msg: B.s.errorMsg, block: B.s.startBlocked, final: B.s.errorFinal });
+  if (B.s.errorMsg) onError({ msg: B.s.errorMsg, block: B.s.startBlocked, final: B.s.errorFinal, retry: B.s.errorRetry });
   // a reload over our own history entries: back to the base one first, so
   // Back isn't spent on entries no screen stands for
   const was = history.state?.ui;
@@ -500,6 +500,7 @@ function popupKeys(p) {
     case "start-cancel": return { left: { text: "Start", test: "start-confirm", onClick: () => { closePopup(p); p.onStart?.(); } }, right: { text: "Cancel", test: "cancel", onClick: close }, esc: close, enter: () => { closePopup(p); p.onStart?.(); } };
     case "stop-cancel": return { left: { text: "Stop", test: "stop-confirm", onClick: () => { closePopup(p); p.onStop?.(); } }, right: { text: "Cancel", test: "cancel", onClick: close }, esc: close, enter: close };
     case "force-wait": return { left: { text: "Force stop", test: "force-stop", onClick: () => { closePopup(p); p.onForce?.(); } }, right: { text: "Wait", onClick: () => { closePopup(p); p.onWait?.(); } }, esc: () => { closePopup(p); p.onWait?.(); }, enter: () => { closePopup(p); p.onWait?.(); } };
+    case "retry": return { left: { text: "Retry", test: "retry", onClick: () => { closePopup(p); p.onRetry?.(); } }, esc: null, enter: () => { closePopup(p); p.onRetry?.(); } };
     case "none": return { esc: null, enter: null };
     case "back": return { right: { text: "Back", onClick: close }, esc: close, enter: close };
     default: return { left: { text: "OK", test: "ok", onClick: close }, esc: close, enter: close };
@@ -855,7 +856,7 @@ function screenTitle() {
 }
 U.screenTitle = screenTitle;
 
-function onError({ msg, block, final }) {
+function onError({ msg, block, final, retry }) {
   const S = U.S;
   const run = S.run;
   const wasDownloading = run?.downloading;
@@ -869,6 +870,8 @@ function onError({ msg, block, final }) {
     if (final) {
       popup({ kind: "x", title: "Phone emulator", text: hostWords(U.s).cantRun, small: fontSafe(raw, true),
         blocking: true, buttons: "none" });
+    } else if (retry) {
+      popup({ kind: "x", title: "Phone emulator", text: a, small: b, blocking: true, buttons: "retry", onRetry: () => U.B.retryError() });
     } else {
       popup({ kind: "x", title: "Phone emulator", text: a, small: [b, hostWords(U.s).tryAgain].filter(Boolean).join(" "),
         blocking: true, buttons: "none" });
@@ -885,7 +888,12 @@ function onError({ msg, block, final }) {
   popup({ kind: "x", title, text: a, small: b });
 }
 
-function onNote({ id, kind, text }) {
+function onNote({ id, kind, text, small }) {
+  if (id === "save") {
+    popup({ kind: "x", title: screenTitle(), text: fontSafe(text), small: fontSafe(fullStop(small), true),
+      buttons: "retry-ok", onRetry: () => U.B.retrySave() });
+    return;
+  }
   // a rejected pick stays on the screen it came from; any other note is
   // about a taken file, and sits over Own fullflash, which opens with it (rule 3)
   const title = kind === "err" ? screenTitle() : "Own fullflash";

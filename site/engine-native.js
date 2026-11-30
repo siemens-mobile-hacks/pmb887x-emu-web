@@ -61,7 +61,11 @@ let capsP = null;
 // its own name ("electron", "android"), for the UI's words about the app.
 export function nativeCaps() {
   if (!nativeHost) return Promise.resolve(null);
-  return (capsP ??= Promise.resolve(nativeHost.caps()).catch((e) => {
+  // a shell answers { error } for a qemu that cannot start
+  return (capsP ??= Promise.resolve(nativeHost.caps()).then((info) => {
+    if (info?.error) throw new Error(info.error);
+    return info;
+  }).catch((e) => {
     capsP = null;
     throw e;
   }));

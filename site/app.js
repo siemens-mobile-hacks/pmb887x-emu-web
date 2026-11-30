@@ -489,15 +489,18 @@ function setEmuState(next) {
 
 // block: Start can't run again on this page. final: nor would a reload
 // help (the page's own setup: isolation, a bad ?dist= or ?suite=)
+// retry: what the error's Retry does (the UI calls retryError)
 let errorFinal = false;
-function setError(msg, { block = false, final = false } = {}) {
+let errorRetry = null;
+function setError(msg, { block = false, final = false, retry = null } = {}) {
   errorMsg = msg;
   errorFinal = final;
+  errorRetry = retry;
   if (block || final) startBlocked = true;
   setProgress("failed");
   render();
   say(`Error: ${msg}`);
-  uiEmit("error", { msg, block: block || final, final });
+  uiEmit("error", { msg, block: block || final, final, retry: !!retry });
 }
 
 // a ?dist= whose build is missing or broken (its loader, its wasm): a
@@ -2225,12 +2228,25 @@ function renderAccessory() {
   }
 }
 
+// a save that did not happen, said in a popup whose Retry saves it again
+function saveFailed(name, why, again) {
+  saveRetry = again;
+  say(`${name} could not be saved: ${why}`);
+  const w = String(why);
+  uiEmit("note", { id: "save", kind: "err", text: `${name} wasn't saved.`, small: w.charAt(0).toUpperCase() + w.slice(1) });
+}
+let saveRetry = null;
+
 function downloadBlob(blob, name) {
   // a WebView (the Android shell) cannot save a blob: URL; its host asks where
   if (globalThis.pmbNative?.save) {
-    globalThis.pmbNative.save(blob, name).catch((e) => console.log("[save]", e));
+    globalThis.pmbNative.save(blob, name)
+      .catch((e) => saveFailed(name, e?.message ?? e, () => downloadBlob(blob, name)));
     return;
   }
+  // the desktop app has no downloads list: how a save ended comes back
+  // (main.mjs's will-download), a failed one with a Retry
+  if (globalThis.pmbNative?.onSaved) lastDownload = { blob, name };
   const a = document.createElement("a");
   const url = a.href = URL.createObjectURL(blob);
   a.download = name;
@@ -2247,7 +2263,7 @@ function downloadRunFile(path, name) {
   if (m.readRunFile) {
     m.readRunFile(path).then(
       (bytes) => downloadBlob(new Blob([bytes], { type: "application/octet-stream" }), name),
-      (e) => say(`${name} could not be saved: ${e?.message ?? e}`));
+      (e) => saveFailed(name, e?.message ?? e, () => downloadRunFile(path, name)));
     return true;
   }
   downloadBlob(new Blob([m.readFile(path)], { type: "application/octet-stream" }), name);
@@ -3754,6 +3770,33 @@ async function diagnoseIsolation() {
     { final: true });
 }
 
+// the shell's qemu, probed once; a probe that failed (a qemu that does not
+// start or answer) is tried again from the error's Retry
+let capsFailed = false;
+function probeNative() {
+  import("./engine-native.js").then((m) => m.nativeCaps()).then((info) => {
+    nativeInfo = info;
+    if (capsFailed) {
+      capsFailed = false;
+      errorMsg = null;
+      startBlocked = false;
+      setProgress("");
+    }
+    render();
+  }, (e) => {
+    capsFailed = true;
+    setError("The emulator can't start. Its qemu did not start or did not answer: " + (e?.message ?? e),
+      { block: true, retry: probeNative });
+  });
+}
+
+let lastDownload = null;   // the desktop's save under way, for a Retry
+globalThis.pmbNative?.onSaved?.(({ name, error }) => {
+  const d = lastDownload?.name === name ? lastDownload : null;
+  if (d) lastDownload = null;
+  if (error) saveFailed(name, error, d && (() => downloadBlob(d.blob, d.name)));
+});
+
 setMode("preset");   // Preset, with the last-used entry selected
 if (selectedPreset) syncKeyboardToDevice(inferDevice(selectedPreset.files[0]));
 
@@ -3761,10 +3804,7 @@ if (!crossOriginIsolated && !NATIVE) diagnoseIsolation();
 if (NATIVE) {
   // the desktop window's title bar shows the page's title: no WebAssembly here
   document.title = document.title.replace(" (WASM)", "");
-  import("./engine-native.js").then((m) => m.nativeCaps()).then((info) => {
-    nativeInfo = info;
-    render();
-  }).catch((e) => setError("The emulator can't start: " + (e?.message ?? e), { final: true }));
+  probeNative();
 }
 if (!DIST_OK) {
   setError(`?dist= must name a build directory under the site, such as ${DIST_DEFAULT} — not “${DIST}”`,
@@ -3839,7 +3879,7 @@ const uiBridge = {
       ownBin, ownEfa, device: ownDevice || pendingDevice || null,
       currentDevice: currentDevice(), ready: firmwareReady(),
       dlWhat, dlLoaded, dlTotal, esnPct,
-      errorMsg, errorFinal, startBlocked,
+      errorMsg, errorFinal, startBlocked, errorRetry: !!errorRetry,
       exitReport, slow, stalled, stallSince: stallMark?.t ?? null, fatalMsg,
       detect: detectInfo, bootKeyMode, ranDevice,
       siemensMode: siemensMode(), siemensKeys: siemensKeysApply(), esnCached: cachedEsnCount(),
@@ -4036,6 +4076,16 @@ const uiBridge = {
   cardStates: CARD_STATES,
   cardStateSince: () => cardStateSince,
 
+  retrySave() {
+    const again = saveRetry;
+    saveRetry = null;
+    again?.();
+  },
+  retryError() {
+    const again = errorRetry;
+    errorRetry = null;
+    again?.();
+  },
   saveFlash: () => downloadRunFile(FULLFLASH_PATH, savedFlashName()),
   saveEfa: () => downloadRunFile(FULLFLASH_PATH + ".cfi-efa", savedFlashName() + ".cfi-efa"),
   saveCard() {

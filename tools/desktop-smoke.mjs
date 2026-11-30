@@ -8,7 +8,8 @@
 // --app runs a packaged app instead of desktop/ with the checkout's Electron:
 // its executable (build/desktop-dist/linux-unpacked/pmb887x-desktop) or its
 // AppImage (run with --appimage-extract-and-run, so no FUSE is needed). The
-// app then runs its own qemu and page, unless --qemu says otherwise.
+// app then runs its own qemu and page (a packaged app takes no PMB_QEMU, so
+// --qemu goes with a checkout only).
 // --wine runs a Windows app's exe (build/desktop-dist/win-unpacked) through
 // that wine (scripts/desktop-wine.sh sets one up): the paths the app is
 // handed are Z:\ ones, the run directories are looked for in the prefix's
@@ -31,7 +32,7 @@
 // Stop ends the run with exit code 0; Restart boots again; the page never
 // fetched the wasm engine; and the app, once quit, left no run directory in
 // its temp folder (no copy of a user's flash stays behind). With
-// --app (and no --qemu), the qemu that ran is the app's own, and the app's
+// --app, the qemu that ran is the app's own, and the app's
 // Electron fuses are set (not read inside an AppImage). With --preset
 // (an id of site/fullflashes.js, such as cx70v56lg3, 32 MB; needs the
 // network): Start downloads the preset from its repo under the page's COEP
@@ -54,7 +55,11 @@ const a = parseArgs(process.argv.slice(2), {
   usage: "xvfb-run -a node tools/desktop-smoke.mjs [--app PATH] [--qemu PATH] [--flash FILE] [--preset ID] [--secs 120] [--keep] [--wine WINE]",
 });
 const APP = a.opt("app") ? path.resolve(a.opt("app")) : null;
-const QEMU = a.opt("qemu") || !APP ? path.resolve(a.opt("qemu", path.join(ROOT, "build", "qemu-native-build", "qemu-system-arm"))) : null;
+if (APP && a.opt("qemu")) {
+  console.error("desktop-smoke: --qemu is for a checkout; a packaged app (--app) runs its own qemu");
+  process.exit(2);
+}
+const QEMU = APP ? null : path.resolve(a.opt("qemu", path.join(ROOT, "build", "qemu-native-build", "qemu-system-arm")));
 const FLASH = path.resolve(ROOT, a.opt("flash", (() => {
   try { return JSON.parse(fs.readFileSync(path.join(ROOT, "tools", "testflash.local.json"), "utf8")).fullflash; }
   catch { return "fullflashes/s75_working20060710172101.bin"; }

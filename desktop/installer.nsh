@@ -169,3 +169,22 @@
     ${EndIf}
   ${EndIf}
 !macroend
+
+; customUnInstall: what an app that was terminated (above, or by the user)
+; left in %TEMP%: its run, probe and link directories, a run's with a copy
+; of the user's flash and card.  Only those with bridge.mjs's .owner file,
+; as the app's own sweepRuns; the app's processes are gone by now
+!macro customUnInstall
+  Push $0
+  Push $1
+  FindFirst $0 $1 "$TEMP\pmb887x-*"
+  ${DoWhile} $1 != ""
+    ${If} ${FileExists} "$TEMP\$1\.owner"
+      RMDir /r "$TEMP\$1"
+    ${EndIf}
+    FindNext $0 $1
+  ${Loop}
+  FindClose $0
+  Pop $1
+  Pop $0
+!macroend

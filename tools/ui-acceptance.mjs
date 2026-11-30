@@ -39,10 +39,12 @@ function ok(name, cond, extra = "") {
 const browser = await chromium.launch({ headless: true });
 
 // a fresh page; storage seeds localStorage before the page's own scripts run
-async function open(opts = DESK, { query = "", storage = null, route = null } = {}) {
+// init runs in the page before its own scripts (a fake app shell)
+async function open(opts = DESK, { query = "", storage = null, route = null, init = null } = {}) {
   const ctx = await browser.newContext({ ...opts, permissions: ["clipboard-read", "clipboard-write"] });
   const page = await ctx.newPage();
   if (route) await route(page);
+  if (init) await page.addInitScript(init);
   page.on("pageerror", (e) => { fails++; console.log("PAGEERROR", String(e).slice(0, 300)); });
   if (storage) {
     await page.addInitScript((s) => {
@@ -578,6 +580,47 @@ for (const [query, what, route] of [
   ok(`errors: ${what} is a blocking popup with the code's message as small print, Start blocked`,
     s.popups.length === 1 && pop?.role === "alertdialog" && !pop.x && !pop.sk && msgShown
       && !(await ui(page)).ready && !/[Rr]eload/.test(pop.all), JSON.stringify({ popups: s.popups, pop }));
+  await page.context().close();
+}
+
+/* ---------------- the apps: a qemu that did not answer, a save that failed ---------------- */
+// a fake shell (the desktop's pmbNative): its first caps probe fails, as
+// main.mjs answers one whose qemu gave no HELLO; every save fails
+{
+  const page = await open(PHONE, { init: () => {
+    let probes = 0;
+    window.__shell = { probes: () => probes, saves: 0 };
+    window.pmbNative = {
+      caps: async () => (++probes === 1 ? { error: "/opt/app/qemu-system-arm: no HELLO within 15000 ms" }
+        : { version: 1, caps: 0x7ff, shell: "electron", host: "this computer" }),
+      open() {},
+      save: async () => { window.__shell.saves++; throw new Error("no space left on device"); },
+    };
+  } });
+  await page.waitForSelector("#ui .pops .pop", { timeout: 20000 }).catch(() => {});
+  const pop = () => ev(page, () => {
+    const p = [...document.querySelectorAll(".pops .pop")].at(-1);
+    return p && { role: p.getAttribute("role"), text: p.querySelector(".pt")?.firstChild?.textContent ?? "",
+      small: p.querySelector(".ps")?.textContent ?? "", keys: [...p.querySelectorAll(".sk button")].map((b) => b.textContent) };
+  });
+  const p1 = await pop();
+  ok("apps: a qemu that did not answer is a blocking popup in plain words with Retry, Start blocked",
+    p1?.role === "alertdialog" && /^The emulator can.t start\.$/.test(p1.text) && /no HELLO/.test(p1.small)
+      && !/Error invoking|[Rr]estart the app/.test(p1.small) && JSON.stringify(p1.keys) === '["Retry"]'
+      && !(await ui(page)).ready, JSON.stringify(p1));
+  await page.click(sel("retry"));
+  await page.waitForFunction(() => window.__ui.ready, null, { timeout: 10000 }).catch(() => {});
+  ok("apps: its Retry probes again, and a qemu that answers unblocks Start",
+    (await ev(page, () => window.__shell.probes())) === 2 && (await st(page)).popups.length === 0 && (await ui(page)).ready);
+  await ev(page, () => window.__uiCtx.B.downloadBlob(new Blob(["x"]), "S75 modified.bin"));
+  await page.waitForSelector("#ui .pops .pop", { timeout: 5000 }).catch(() => {});
+  const p2 = await pop();
+  ok("apps: a save that failed says so, why, with Retry and OK",
+    /^S75 modified\.bin wasn.t saved\.$/.test(p2?.text ?? "") && /^No space left on device\.$/.test(p2.small)
+      && JSON.stringify(p2.keys) === '["Retry","OK"]', JSON.stringify(p2));
+  await page.click(sel("retry"));
+  await page.waitForTimeout(300);
+  ok("apps: its Retry saves again", (await ev(page, () => window.__shell.saves)) === 2);
   await page.context().close();
 }
 

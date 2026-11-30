@@ -245,7 +245,8 @@ export async function probe(qemu, { timeoutMs = 15000 } = {}) {
       child.once("error", (e) => { clearTimeout(t); reject(e); });
       child.once("exit", (code) => {
         clearTimeout(t);
-        reject(new Error(`${qemu} exited (${code}) before its HELLO: ${err.trim().split("\n").pop() ?? ""}`));
+        const last = err.trim().split("\n").pop();
+        reject(new Error(`${qemu} exited (${code}) before its HELLO${last ? ": " + last : ""}`));
       });
       link.connected.then((s) => {
         const d = new Deframer((m) => {
