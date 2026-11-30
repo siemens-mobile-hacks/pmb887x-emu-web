@@ -65,7 +65,7 @@ const CHECKS = [
   ["gsm", "--card-preset's phone registers on the built-in cell; the run's resolv.conf has the phone's DNS servers"],
   ["sound", "qemu's mix reaches the worklet and plays; END; the Sound switch; the ring's latency"],
   ["pause", "Home and the recents switcher pause the run (qemu idle, the guest clock with it); back, it runs; the jingle across a pause"],
-  ["capture", "a recording with sound, a screenshot, Export ▸ Flash, the serial log: each through the save dialog"],
+  ["capture", "a recording with sound, a screenshot, Export ▸ Flash, the serial log: each through the save dialog; none left by a page that reloaded under it"],
   ["mic", "the mic: Android's prompt denied, then allowed, and samples going to qemu"],
   ["rotate", "a turn to landscape keeps the page and the run"],
   ["fullscreen", "the page's Fullscreen takes the screen; Back leaves it first"],
@@ -296,7 +296,9 @@ async function onScreen(selector) {
 // Android's save dialog (ACTION_CREATE_DOCUMENT) for the page's save: in
 // Downloads, the name it offers taken, Save tapped. Resolves to the saved
 // file's path and size once its size holds still, or null.
-async function saveDialog(t0) {
+// beforeSave: run just before Save is tapped; what it left then is looked
+// for once the app has had time to delete it, not waited for
+async function saveDialog(t0, beforeSave = null) {
   let name = null;
   for (const end = Date.now() + 40000; Date.now() < end && !name;) {
     const n = ui();
@@ -317,9 +319,11 @@ async function saveDialog(t0) {
     }
     name = n.find((x) => x.cls === "android.widget.EditText")?.text;
     if (!name) { await sleep(700); continue; }
+    if (beforeSave) await beforeSave();
     tap(save);
   }
   if (!name) return null;
+  if (beforeSave) await sleep(6000);
   // what was saved under the offered name, or one the provider made of it
   // (" (1)" before the extension, a type's extension after it): stat by the
   // name's own prefix only, so nothing but the tool's files is looked at
@@ -333,7 +337,7 @@ async function saveDialog(t0) {
       const [mtime, size, ...rest] = line.split(" ");
       if (Number(mtime) * 1000 >= t0 - 2000) found = { path: rest.join(" "), size: Number(size) };
     }
-    if (found && found.size === last) break;
+    if ((found && found.size === last) || beforeSave) break;
     last = found?.size ?? -1;
     await sleep(1500);
   }
@@ -394,6 +398,41 @@ const countAudio = () => page.evaluate(() => {
   return true;
 });
 const sound = () => page.evaluate(() => ({ ...window.__snd }));
+
+// For a FAIL line: "" while the run is on, else the page's state and, on
+// Phone stopped, its reason and the EXIT report's rows
+const runGone = async () => {
+  const why = await runGoneWhy();
+  if (why) await dumpStopped(curStep);
+  return why;
+};
+const runGoneWhy = () => page.evaluate(() => {
+  const U = window.__uiCtx, ui = window.__ui, st = !U.S.run && U.S.stopped;
+  if (ui.state === "running" || ui.state === "booting") return "";
+  const rep = U.B.s.exitReport ?? (st && st.exit);
+  return [`; the run is ${ui.state}`, ui.exitCode != null && `exit code ${ui.exitCode}`, ui.error && `error "${ui.error}"`,
+    st && `Phone stopped: ${st.reason.text ?? "Firmware EXIT"}${st.reason.small ? ` (${st.reason.small})` : ""}`,
+    rep && rep.rows.map(([k, v]) => `${k} ${v}`).join(", ")].filter(Boolean).join(", ");
+}).catch((e) => `; no page (${String(e?.message ?? e).split("\n")[0]})`);
+
+// On Phone stopped by a Firmware EXIT or an end nobody asked for: the
+// report's rows and the serial port's last lines, which name the module
+let dumpedStop = null, curStep = "";
+async function dumpStopped(step) {
+  const d = await page?.evaluate(() => {
+    const U = window.__uiCtx, st = !U.S.run && U.S.stopped, rep = U.B.s.exitReport ?? (st && st.exit);
+    if (!rep && !(st && st.reason.kind === "x")) return null;
+    return { reason: st ? `${st.reason.text ?? "Firmware EXIT"}${st.reason.small ? ` (${st.reason.small})` : ""}` : "Firmware EXIT",
+      rows: rep?.rows ?? [], serial: U.B.serialView().slice(-4000) };
+  }).catch(() => null);
+  const key = d && JSON.stringify(d);
+  if (!d || key === dumpedStop) return;
+  dumpedStop = key;
+  note(`${step}: Phone stopped: ${d.reason}`);
+  for (const [k, v] of d.rows) note(`  ${k}: ${v}`);
+  note("  serial, the last lines:");
+  for (const l of d.serial.split(/\r?\n/).filter(Boolean).slice(-30)) note(`  | ${l.replace(/[^\x20-\x7e\xa0-\xff]/g, "·")}`);
+}
 
 // ---- the checks -------------------------------------------------------------
 
@@ -638,13 +677,15 @@ const steps = {
       return { held, away, back, moved: (v1 - v0) / 1e9, ran, total: (Date.now() - t0) / 1000 };
     };
     const h = await leave("KEYCODE_HOME");
+    const hGone = await runGone();
     check("pause: Home pauses qemu", h.held != null && h.held <= 2500 && h.away <= 20,
       `idle ${h.held ?? "never"} ms after the Home key; ${h.away} ticks (1/100 s) of qemu CPU in 4 s away`);
-    check("pause: back, it runs on with no jump in the guest clock", h.back != null && h.moved > 0 && h.moved <= h.ran + 0.5,
-      `running again ${h.back} ms after am start; the guest moved ${h.moved.toFixed(2)} s over ${h.total.toFixed(1)} s, qemu ran ${h.ran.toFixed(1)} s of it`);
+    check("pause: back, it runs on with no jump in the guest clock", !hGone && h.back != null && h.moved > 0 && h.moved <= h.ran + 0.5,
+      `running again ${h.back} ms after am start; the guest moved ${h.moved.toFixed(2)} s over ${h.total.toFixed(1)} s, qemu ran ${h.ran.toFixed(1)} s of it${hGone}`);
     const r = await leave("KEYCODE_APP_SWITCH");
-    check("pause: the recents switcher pauses it too, and it comes back", r.held != null && r.away <= 20 && r.back != null && inFront(),
-      `idle ${r.held ?? "never"} ms after; ${r.away} ticks in 4 s; back in ${r.back} ms; guest ${r.moved.toFixed(2)} s over ${r.total.toFixed(1)} s`);
+    const rGone = await runGone();
+    check("pause: the recents switcher pauses it too, and it comes back", !rGone && r.held != null && r.away <= 20 && r.back != null && inFront(),
+      `idle ${r.held ?? "never"} ms after; ${r.away} ticks in 4 s; back in ${r.back} ms; guest ${r.moved.toFixed(2)} s over ${r.total.toFixed(1)} s${rGone}`);
 
     // the power-on jingle, paused half way: the rest plays after, with no
     // backlog (the ring no fuller than its cushion) and an END
@@ -654,17 +695,18 @@ const steps = {
     await until(() => page.evaluate(() => !!window.__emu?.audioSink), 60000, 200);
     await countAudio();
     const first = await until(() => page.evaluate(() => window.__snd.n >= 10 ? window.__snd.n : 0), SECS * 1000, 100);
-    if (!first) return check("pause: the jingle, paused half way, plays on", false, "no sound came");
+    if (!first) return check("pause: the jingle, paused half way, plays on", false, `no sound came${await runGone()}`);
     sh("input keyevent KEYCODE_HOME");
     await sleep(4000);
     const mid = await sound();
     sh(`am start -n ${PKG}/.MainActivity`);
     await until(() => page.evaluate(() => window.__snd.ends > 0), 30000, 250);
     await sleep(500);
-    const end = await sound(), st = await workletStats();
+    const end = await sound(), gone = await runGone(), st = gone ? null : await workletStats();
     const fill = st ? (((st.write - st.read) | 0) / (st.freq || 44100)) * 1000 : null;
     check("pause: the jingle, paused half way, plays on", end.n > mid.n && end.ends > 0 && st && fill <= st.primeMs + 50,
-      `${mid.n} REC_AUDIO messages before the pause, ${end.n - mid.n} after, ${end.ends} END; worklet ${st?.ctx}, ring ${fill?.toFixed(0)} ms after, ${st?.under} underruns, ${st?.gap} frames of gap`);
+      `${mid.n} REC_AUDIO messages before the pause, ${end.n - mid.n} after, ${end.ends} END; ` +
+      (st ? `worklet ${st.ctx}, ring ${fill.toFixed(0)} ms after, ${st.under} underruns, ${st.gap} frames of gap` : `no worklet${gone}`));
   },
 
   async capture() {
@@ -672,18 +714,25 @@ const steps = {
     // a recording over a boot (the jingle), saved through the dialog
     await stopRun();
     await page.evaluate(() => window.__uiCtx.B.restart());
-    await firstFrame();
-    const rec = await page.evaluate(() => { window.__uiCtx.B.record(); return window.__uiCtx.B.s.recording; });
-    await page.waitForFunction(() => window.__emu.vclock() >= 8e9, null, { timeout: SECS * 1000 }).catch(() => {});
-    let t0 = Date.now();
-    await page.evaluate(() => window.__uiCtx.B.record());
-    const r = await saveDialog(t0);
-    if (rec && r?.path) {
-      const local = pull(r.path);
-      const p = local ? audioPeak(local) : {};
-      check("capture: a recording with the guest's sound", p.skipped || (p.peak && p.peak !== "-inf" && Number(p.peak) > -70),
-        `${path.basename(r.path)}: ${r.size} bytes, ${p.dur ?? "?"}, audio peak ${p.peak ?? "none"} dB`);
-    } else check("capture: a recording with the guest's sound", false, rec ? `save dialog: ${JSON.stringify(r)}` : "no recording started");
+    let t0, r = null;
+    if (!(await firstFrame())) {
+      check("capture: a recording with the guest's sound", false, `no first frame after Restart${await runGone()}`);
+    } else {
+      const rec = await page.evaluate(() => { window.__uiCtx.B.record(); return window.__uiCtx.B.s.recording; });
+      // the jingle is over by guest 8 s, unless the run ended first
+      const reached = await page.waitForFunction(() => !window.__emu || window.__emu.vclock() >= 8e9, null, { timeout: SECS * 1000 })
+        .then(() => page.evaluate(() => !!window.__emu), () => false);
+      const why = reached ? "" : (await runGone()) || "; guest 8 s not reached in time";
+      t0 = Date.now();
+      await page.evaluate(() => window.__uiCtx.B.record());
+      r = await saveDialog(t0);
+      if (rec && r?.path) {
+        const local = pull(r.path);
+        const p = local ? audioPeak(local) : {};
+        check("capture: a recording with the guest's sound", reached && (p.skipped || (p.peak && p.peak !== "-inf" && Number(p.peak) > -70)),
+          `${path.basename(r.path)}: ${r.size} bytes, ${p.dur ?? "?"}, audio peak ${p.peak ?? "none"} dB${why}`);
+      } else check("capture: a recording with the guest's sound", false, (rec ? `save dialog: ${JSON.stringify(r)}` : "no recording started") + why);
+    }
 
     t0 = Date.now();
     const dims = await page.evaluate(() => [window.__uiCtx.B.canvas.width, window.__uiCtx.B.canvas.height]);
@@ -708,6 +757,18 @@ const steps = {
     const renamed = [r, shot, fl, sl].filter((x) => x?.path && !x.asOffered);
     check("capture: each saved under the name the page offered", renamed.length === 0,
       renamed.map((x) => `"${x.offered}" became "${path.basename(x.path)}"`).join("; "));
+
+    // the page reloaded while the picker was up: the document the picker
+    // makes is deleted, not left empty (the run ends with the page)
+    t0 = Date.now();
+    await page.evaluate(() => window.__uiCtx.B.serialDownload());
+    const left = await saveDialog(t0, async () => {
+      await page.evaluate(() => location.reload()).catch(() => {});
+      await sleep(1500);
+    });
+    await page.waitForFunction(() => window.__ui && window.__uiCtx?.S, null, { timeout: 30000 }).catch(() => {});
+    check("capture: a save whose page reloaded under the picker leaves no file", left && !left.path,
+      !left ? "no save dialog" : left.path ? `${path.basename(left.path)}: ${left.size} bytes left` : `none named "${left.offered}"`);
   },
 
   async mic() {
@@ -1294,8 +1355,10 @@ try {
       continue;
     }
     const ts = Date.now();
+    curStep = n;
     try {
       await steps[n]();
+      await dumpStopped(n);
     } catch (e) {
       // where the page was: its state, and what covers its middle (a click
       // that timed out)
@@ -1305,6 +1368,7 @@ try {
         return `state ${window.__ui?.state}, mode ${window.__ui?.mode}, on top ${top?.tagName}#${top?.id}.${top?.className}; "${text}"`;
       }).catch(() => "no page");
       check(`${n}: no unexpected error`, false, `${String(e?.message ?? e).split("\n")[0]} (${at})`);
+      await dumpStopped(n);
       // a check that broke leaves the next one a fresh app
       await disconnect();
       sh(`am force-stop ${PKG}`);

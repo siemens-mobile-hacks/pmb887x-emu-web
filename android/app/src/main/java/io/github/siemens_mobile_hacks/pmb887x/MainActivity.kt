@@ -310,8 +310,20 @@ class MainActivity : Activity(), LinkListener {
     }
 
     private fun saveChosen(uri: Uri?) {
-        val (id, reply) = saveAsk ?: return
+        val ask = saveAsk
         saveAsk = null
+        if (ask == null) {
+            // the page that asked has gone (a reload, a renderer that died):
+            // the picker made its empty document all the same
+            if (uri != null) {
+                try {
+                    io.execute { deleteSave(uri) }
+                } catch (_: RejectedExecutionException) {
+                }
+            }
+            return
+        }
+        val (id, reply) = ask
         if (uri == null) return answer(reply, id)
         io.execute {
             try {
