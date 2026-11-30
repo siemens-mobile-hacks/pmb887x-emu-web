@@ -16,7 +16,8 @@ const KEYS = [
 ];
 const DIGITS = "Digits are 0–9. The numpad keeps the phone's layout: its 7 8 9 press 1 2 3.";
 const TYPING_KEYS = "While typing, - = / and ` type their characters; volume, # and * move to the numpad.";
-const WORKS = "GPRS, Java, sound, mic, memory card, typing on your keyboard. Calls and SMS.";
+const WORKS = "GPRS, Java, sound, mic, memory card, typing on your keyboard.";
+const works = () => WORKS + (U.s.relayAvail ? " Calls and SMS." : "");
 const NOT_YET = "Camera, vibration, key clicks, SRT, IrDA, Bluetooth, FM radio on the EL71, MP3 on the S75.";
 
 const keyRows = (list) => h("div", { class: "ktab" }, list.map(([k, v]) => row({ label: k, value: v })));
@@ -55,7 +56,7 @@ export const HELP_PAGES = {
       txt("Capital letters and special characters might not work in every text input."),
     ] },
   "help-works": { pic: "1373", title: "What works",
-    body: () => [lab("Works:"), txt(WORKS), lab("Not yet:"), txt(NOT_YET)] },
+    body: () => [lab("Works:"), txt(works()), lab("Not yet:"), txt(NOT_YET)] },
   "help-calls": { pic: "1300", title: "Calls and SMS",
     body: () => [
       txt("A phone started with the virtual SIM and with \"Calls, SMS, USSD\" checked gets a number on this site. While the phone runs, \"Online now\" lists the other phones that show their number. Your number stays with this browser. Anyone who knows it can call it, listed or not."),
@@ -93,7 +94,7 @@ export function helpDesk() {
     h("div", null,
       lab("Typing:"),
       txt("With Type letters on, type into any text box. Shift+Enter starts a new line, Backspace erases. T9 must be off and phone language should match your keyboard. Does not work well in every text input."),
-      lab("What works:"), txt(WORKS),
+      lab("What works:"), txt(works()),
       lab("Not yet:"), txt(NOT_YET),
       lab("Report a problem:"), copyDiagBtn()));
 }

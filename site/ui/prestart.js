@@ -203,8 +203,8 @@ function setupRows() {
   ];
 }
 
-const EXPECT = [
-  "GPRS, Java, sound, mic, memory card, typing on your keyboard. Calls and SMS.",
+const EXPECT = (relay) => [
+  `GPRS, Java, sound, mic, memory card, typing on your keyboard.${relay ? " Calls and SMS." : ""}`,
   "First start downloads 32–128 MiB, then boots for about 30 s.",
   "Not emulated yet: camera, vibration, key clicks, SRT, IrDA, Bluetooth, FM radio on the EL71, MP3 on the S75.",
   "To keep your changes outside the memory card, export the flash file.",
@@ -391,12 +391,13 @@ export function ownBody({ desk = false } = {}) {
 }
 
 function expect({ desk = false } = {}) {
+  const e = EXPECT(U.s.relayAvail);
   return [
     lab("What to expect:"),
     desk ? h("div", { class: "cols flow" },
-      h("div", null, txt(EXPECT[0]), txt(EXPECT[1])),
-      h("div", null, txt(EXPECT[2]), txt(EXPECT[3])))
-      : EXPECT.map((t) => txt(t)),
+      h("div", null, txt(e[0]), txt(e[1])),
+      h("div", null, txt(e[2]), txt(e[3])))
+      : e.map((t) => txt(t)),
   ];
 }
 
