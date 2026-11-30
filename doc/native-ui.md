@@ -1,6 +1,7 @@
 # The page as the native emulator's UI
 
-Status: working on Linux, packaged as a .deb and an AppImage (2026-11-29).
+Status: working on Linux, packaged as a .deb and an AppImage; Windows and
+macOS packages built from Linux, not yet run on either (2026-11-29).
 In this repo: the page's native engine (`site/engine-native.js`), the
 desktop shell (`desktop/`), its packaging (`scripts/build-desktop.sh`,
 section 10) and the protocol both sides speak
@@ -8,7 +9,8 @@ section 10) and the protocol both sides speak
 and the output mute (section 4). The same ported onto upstream master (qemu
 branch `page-upstream`) runs the app without the fork's features.
 Recordings keep the sound qemu plays (section 6). The relay on the desktop,
-Windows and macOS packages, CI and upstreaming are still ahead (section 12). Android, with the
+runs on real Windows and Macs, signing, CI and upstreaming are still ahead
+(section 12). Android, with the
 same page and qemu: [android.md](android.md) (built, working on two phones, its speed still to
 measure).
 
@@ -61,7 +63,7 @@ and leaves one UI to maintain for the web and the desktop.
 ```
  Electron renderer                Electron main                 qemu-system-arm (native JIT)
 ┌─────────────────────┐ Message  ┌────────────────────┐ socket  ┌───────────────────────────┐
-│ site/ui/* (the UI)  │  Port    │ bridge.mjs         │ or pipe │ -display page             │
+│ site/ui/* (the UI)  │  Port    │ bridge.mjs         │ or TCP  │ -display page             │
 │ site/app.js         │◀────────▶│  argv/env, checked │◀───────▶│   ui/page.c, page-ipc.c   │
 │ engine-native.js    │          │  run directory     │         │ -audiodev pa|dsound|      │
 └─────────────────────┘          │  spawn, exit code  │         │   coreaudio ──▶ speakers  │
@@ -207,7 +209,8 @@ serial log and the relay, and `REC_AUDIO` while recording. The host sends
 in XRGB8888), so even 60 frames a second is under 20 MB/s on a local socket.
 No shared memory is needed.
 
-**Transport:** section 9 (a Unix socket, or a named pipe on Windows).
+**Transport:** section 9 (a Unix socket, or loopback TCP with a token on
+Windows).
 `tools/page-proto-check.mjs` checks a qemu's side of the protocol without
 the page: `HELLO`, the first frames and credits, `STATUS`, timed keys, the
 accessory, the relay channel, mute, recording, and the exit.
@@ -385,11 +388,34 @@ drive it too.
   card image). It is removed when the run ends, after its `data/` has gone
   back to the page.
 - **The link.** Linux and macOS: a Unix socket in the run directory, which
-  the bridge listens on and qemu connects to. Windows: a named pipe qemu
-  serves (`-chardev pipe`), which the bridge connects to. Not used: qemu's
-  socket chardev can serve a WebSocket (`websocket=on`), which would let the
-  page talk to qemu directly, but any web page can reach a loopback
-  WebSocket and qemu checks no Origin.
+  the bridge listens on and qemu connects to. A run directory too deep for
+  `sun_path` (108 bytes with its NUL on Linux, 104 on macOS) gets its socket
+  in a directory of its own under `/tmp`.
+  - **Windows: loopback TCP with a token.** The bridge listens on
+    `127.0.0.1:0` and qemu connects (`nodelay=on`). Any local process can
+    reach that port, so the run makes a 32-character token, hands it to qemu
+    as a secret object (`-display page,…,token-secret=`), and takes the one
+    connection whose `HELLO` ends with it (`desktop/bridge.mjs` `tcpLink()`,
+    [page-protocol.md](page-protocol.md)).
+  - **Why not a named pipe.** Node can listen on one, but qemu's pipe
+    chardev polls its reads and never sees the host go. Measured under wine
+    with a booted S75: a `KEY`'s `STATUS` came back in a median 11.70 ms
+    over the pipe (p90 19.68) against 0.55 and 0.74 ms over TCP (two runs),
+    and a closed pipe left qemu running after 15 s, where a closed socket
+    ends it in 2 ms.
+  - **Not used: a WebSocket.** qemu's socket chardev can serve one
+    (`websocket=on`), which would let the page talk to qemu directly, but any
+    web page can reach a loopback WebSocket and qemu checks no Origin.
+- **Paths on Windows.** qemu runs in the run directory and gets paths
+  relative to it (`data\fullflash.bin`): its block layer and the board
+  loader open files through the ANSI API, which mangles a profile path with
+  letters outside the code page (a Cyrillic user name). `runPath()` refuses
+  `\` and `:` in a name. The shared vectors (`tests/fixtures/native-args.json`,
+  which the Android app's tests run too) are POSIX paths and skip on Windows.
+- **Sound the page plays.** The probe also reads `-audio help`. A qemu with
+  `REC_AUDIO` and no driver that reaches the speakers (macOS's, built without
+  CoreAudio, section 10) runs with `-audio none`, and the page plays the
+  `REC_AUDIO` mix (`pageAudio`), as the Android app does.
 - **Reports** each stderr line (the page's `printErr`, so the Phone stopped
   reasons work as on the web) and the exit code.
 
@@ -446,7 +472,11 @@ drive it too.
     binary.
   - **Isolation.** Each run gets a profile and a temp folder of its own.
 - `tools/page-proto-check.mjs` checks qemu's side of the protocol alone
-  (section 5).
+  (section 5). `tools/desktop-bridge-check.mjs` checks `desktop/bridge.mjs`
+  with a qemu and no Electron: the probe, an S75 run of the page's recipe
+  under a Cyrillic folder name, keys, the card ejected and inserted by its
+  path, `QUIT`, the files back and the run directory gone. Both run under
+  any Node, Windows' too (section 10).
 - `serve.mjs` is not involved; it is being retired in favour of nginx. A
   browser-against-native path for the tools would be a small standalone
   bridge service behind a dev-only nginx location, never in the public
@@ -456,14 +486,18 @@ drive it too.
 
 **electron-builder, for x64 and arm64 each** (`desktop/package.json`):
 Linux .deb and AppImage, Windows NSIS installer and zip, macOS .dmg and zip.
-The app takes its qemu from `resources/qemu` and the page from
-`resources/site` (`desktop/main.mjs:21-24`).
+The app takes its qemu from `resources/qemu` (`Contents/Resources/qemu` on
+macOS) and the page from `resources/site` (`desktop/main.mjs:21-25`). All of
+it builds on one Linux host: `scripts/build-desktop.sh --target T`, T one of
+`linux` (the host's architecture), `win-x64`, `win-arm64`, `mac-arm64`,
+`mac-x64`; the cross toolchains and libraries are downloads pinned by URL and
+SHA-256 (`scripts/desktop-cross.sh`).
 
 | | Linux | Windows | macOS |
 |---|---|---|---|
-| qemu | built and staged by `scripts/build-desktop.sh` | not built | not built |
-| packages | .deb, AppImage, x64; built here | configured | configured |
-| checked | `tools/desktop-smoke.mjs --app` on all three forms | nothing could run here | nothing could run here |
+| qemu | built natively | cross-built, llvm-mingw | cross-built, zig cc, no Apple SDK |
+| packages | .deb, AppImage, x64 | NSIS installer and zip, x64 and arm64 | .app in a zip and a dmg, arm64 and x64, ad hoc signed |
+| checked | `tools/desktop-smoke.mjs --app` on all three forms | x64 under wine: qemu and the bridge pass; the app's window does not start (Electron fails under wine) | by inspection: Mach-O, imports, signatures, entitlements |
 | CI | none | none | none |
 
 **Linux: `scripts/build-desktop.sh [qemu|site|pack|all]`.**
@@ -491,24 +525,24 @@ The app takes its qemu from `resources/qemu` and the page from
     `pmb887x-desktop` (`desktopName`).
   - The icon is still electron-builder's default.
 
-**Sizes (x64, 2026-11-29):**
+**Sizes (2026-11-29; the page is 1.5 MB in each):**
 
-| Piece | Size |
-|---|---|
-| qemu-system-arm, stripped | 32 MB (4.5 MB compressed) |
-| the page | 1.5 MB |
-| unpacked app | 306 MB |
-| .deb | 102 MB |
-| AppImage | 127 MB |
+| Piece | Linux x64 | Windows x64 | Windows arm64 | macOS arm64 | macOS x64 |
+|---|---|---|---|---|---|
+| qemu-system-arm, stripped (xz) | 32 MB (4.6) | 28 MB (3.8) | 27 MB (3.3) | 29 MB (3.8) | 28 MB (4.2) |
+| qemu with its libraries | 32 MB | 33 MB | 32 MB | 29 MB | 28 MB |
+| unpacked app | 307 MB | 392 MB | 390 MB | 289 MB | 294 MB |
+| packages | .deb 103 MB, AppImage 127 MB | installer 111 MB, zip 155 MB | installer 106 MB, zip 152 MB | dmg 115 MB, zip 122 MB | dmg 120 MB, zip 127 MB |
 
 **Checked with `tools/desktop-smoke.mjs --app`, on the fork's qemu
-(`fdf6fe0f6a`, caps `0x37f`):**
+(`9be6615d90`, caps `0x77f`, 2026-11-29; the preset run on `fdf6fe0f6a`):**
 
 | Form | Checks |
 |---|---|
+| `linux-unpacked/` | 14/14 |
 | `linux-unpacked/` with `--preset cx70v56lg3` | 16/16 |
-| the AppImage, `--appimage-extract-and-run` | 13/13 |
-| the .deb installed with apt on Ubuntu 26.04, run from `/opt/pmb887x emulator/` | 13/13 |
+| the AppImage, `--appimage-extract-and-run` | 14/14 |
+| the .deb installed with apt on Ubuntu 26.04, run from `/opt/pmb887x emulator/` | 14/14 |
 
 **The glibc floor.** Built on Ubuntu 26.04, the qemu needs `GLIBC_2.43`,
 so these packages run on 26.04 and newer only. A release builds the qemu
@@ -516,47 +550,95 @@ on the oldest distribution it supports, as upstream's Docker setup does
 (Ubuntu 22.04: glibc 2.35, glib 2.72 ≥ qemu's 2.66). No Docker daemon
 runs in this container, so that is untried.
 
-**Windows: what is left.**
-- **qemu.** Cross-built with llvm-mingw in upstream's Docker image
-  (`pmb887x-emu/CMakeLists.txt:67-98`), configured
-  `--without-default-features --enable-tcg --enable-pixman --enable-slirp
-  --enable-dsound`, with no GTK or SDL. Its DLLs (glib, pixman, slirp, intl,
-  iconv, pcre2, ffi, zlib, winpthread) go beside `qemu-system-arm.exe` in
-  `build/desktop-qemu`: Windows looks in the exe's directory first, so no
-  rpath is needed.
-- **Never run: the link.** qemu serves a named pipe
-  (`-chardev pipe,path=pmb887x-<hex>`) and the bridge connects to it,
-  retrying for 30 s (`desktop/bridge.mjs:65-85`). Things to see on Windows:
-  - HELLO arrives once the pipe connects;
-  - frames are paced: the win32 pipe chardev has no write watch and waits
-    for each `WriteFile` to complete (qemu's `chardev/char-win.c:161`), so
-    `page-ipc.c`'s writes block the main loop while the host is not
-    reading;
-  - closing the pipe ends qemu;
-  - the run directory goes even if a dying qemu still holds a file
-    (`dispose()` retries, then leaves it to the temp folder).
-- **Packaging.** `electron-builder --win nsis zip` needs Wine on Linux
-  (rcedit) or a Windows runner. Unsigned, it meets SmartScreen.
+**Windows (`--target win-x64`, `win-arm64`).**
+- **qemu.** Cross-built with llvm-mingw 20261020, the toolchain of
+  upstream's Docker image (`pmb887x-emu/CMakeLists.txt:67-98`), against
+  MSYS2's CLANG64 and CLANGARM64 packages (glib, pixman, libslirp, zlib,
+  pcre2, gettext, iconv). Configured as Linux's but `--enable-dsound` for
+  sound. The DLLs it imports, followed recursively, go beside
+  `qemu-system-arm.exe` in `build/desktop-qemu-win-<arch>` (8 of them,
+  5.0 MB): Windows looks in the exe's directory first, so no rpath is
+  needed.
+- **qemu's changes for it**, on `wasm-browser-port`: the SMS timestamp
+  from GDateTime (Windows' `struct tm` has no `tm_gmtoff`), the lazy BQL's
+  raw lock as the SRWLOCK a Windows QemuMutex is, no `__try1` handler under
+  LTO (its stray `.text` directive put an int3 where closing the link
+  ended up, so qemu crashed instead of exiting), and `token-secret=`. The
+  first two touch fork code (the relay, the lazy BQL). The `__try1` code
+  is upstream's too, and `token-secret=` belongs to `-display page`
+  itself, so it goes to `page-upstream` with it (not ported yet).
+- **Packaging.** `electron-builder --win nsis zip` runs rcedit under wine
+  10.0 here. The installer is NSIS's one-click per-user one, with no
+  blockmap (no updater reads it). Unsigned, it meets SmartScreen.
+- **Checked under wine 10.0, x64** (the arm64 build is only inspected: its
+  exe and qemu are `coff-arm64`):
+  - `tools/page-proto-check.mjs`, run by Windows' Node (22.22.1,
+    nodejs.org's win-x64 zip) against the staged qemu: 23/23 with `--mute` (HELLO 40 bytes with its token; the probe and
+    a booted qemu both exit 0 when the link closes);
+  - `tools/desktop-bridge-check.mjs`, the same way: 8/8 (caps `0x77f`,
+    20 s of guest time in 20.2 s, keys, the card ejected and inserted, QUIT
+    0, the run directory gone, all under a Cyrillic folder name);
+  - the packaged app's own exe as Node (`ELECTRON_RUN_AS_NODE=1`) with the
+    packaged qemu: the bridge checks pass too;
+  - the unit tests under Windows' Node: 16 pass, the 21 shared POSIX
+    vectors skip;
+  - the installer's payload is the same files as `win-unpacked/`.
+- **Does not work under wine: the app itself.** Electron 45's browser
+  process stops on a Chromium CHECK at startup (exit 3, no window), stock
+  Electron 45.5.0 as much as this app; `--in-process-gpu`, `--disable-gpu`,
+  `--single-process` and SwiftShader change nothing, and only `--version`
+  runs. The installer stops too (exit 2): its check for a running copy of
+  the app needs PowerShell, which wine lacks. So the app on Windows is
+  unproven until it runs on a real Windows.
 
-**macOS: what is left.**
-- **qemu.** Built on macOS with Homebrew's glib, pixman and libslirp and
-  `--enable-coreaudio`. Its dylibs are bundled with `@loader_path`
-  install names, or linked statically. One build per architecture, or
-  joined with `lipo`.
-- **Signing.** Notarization needs the hardened runtime. Under it, qemu's
-  TCG needs `com.apple.security.cs.allow-jit` on `qemu-system-arm` (its
-  code buffer is `MAP_JIT`), besides Electron's own entitlements. An
-  unsigned app runs only after the user overrides Gatekeeper.
-- **The link.** A Unix socket in the run directory. `sun_path` is limited
-  to 104 bytes on macOS; `os.tmpdir()` (`/var/folders/…/T/`, about 50
-  characters) plus `pmb887x-run-XXXXXX/pg.sock` comes to about 76, which
-  fits.
+**macOS (`--target mac-arm64`, `mac-x64`), without Apple's SDK.**
+- **The route.** zig 0.17.1's `zig cc` carries macOS's libc headers and a
+  `libSystem.tbd`, so no Xcode or Command Line Tools is downloaded and no
+  Apple licence accepted. What zig lacks, `scripts/desktop-cross.sh` writes
+  as text stubs: `CoreFoundation.tbd` with the one symbol qemu calls
+  (`CFRunLoopRun`, its darwin main thread), `libiconv.tbd` (4 symbols),
+  `util.h` (`openpty`, `forkpty`, `login_tty`). zlib, libffi, glib (without
+  gio), pixman and libslirp are built from source and linked statically.
+- **What that leaves out.** No CoreAudio, Cocoa, HVF or vmnet (their
+  headers are the SDK's): qemu has no sound driver, so the page plays the
+  sound (section 9). No IOKit, so no host block devices, which the app does
+  not use; slirp reads `/etc/resolv.conf` instead of linking libresolv. No
+  LTO. zig defines `NDEBUG` when optimizing, which qemu refuses, so the
+  build undefines it.
+- **The floor: macOS 13**, Electron 45's own (`minos` and
+  `LSMinimumSystemVersion` 13.0). zig's `libSystem.tbd` also lists newer
+  functions, so the wrappers make `-Wunguarded-availability-new` an error:
+  configure checks then miss what 13 lacks (`strchrnul`, 15.4; glib's
+  `pipe2`, 27).
+- **qemu's change for it:** `block/file-posix.c` took `<sys/mount.h>` only
+  with IOKit, though every macOS build calls `fstatfs()`. Upstream's tree
+  has the same bug.
+- **Signing: ad hoc, with rcodesign 0.29.0.** qemu, the app, its four
+  helpers and qemu again inside the bundle carry
+  `desktop/entitlements.mac.plist`: `com.apple.security.cs.allow-jit` (TCG's
+  code buffer is `MAP_JIT`) and `device.audio-input` (the mic). rcodesign's
+  `verify` rejects every ad hoc signature, so `scripts/mac-sign-check.py`
+  checks them offline: each page hash, the special slots, each bundle's
+  sealed resources and nested code's cdhash, and the entitlement.
+- **The dmg.** hfsprogs' `mkfs.hfsplus` and libdmg-hfsplus (a pinned
+  revision) make an HFS+ image with the app and an `/Applications` link,
+  zlib-compressed.
+- **Checked by inspection only** (no Mac here): each qemu's architecture,
+  `minos` 13.0, imports from libSystem, libiconv and CoreFoundation only,
+  none weak; the signatures and entitlements of the .app and of its copies
+  extracted from the zip and the dmg; `Info.plist`'s floor and microphone
+  text.
+- **Left for the owner.** Distribution outside the quarantine prompt needs
+  a Developer ID certificate, the hardened runtime and notarization
+  (Apple's accounts and terms); until then a downloaded copy opens only
+  after the user overrides Gatekeeper.
 
-**CI** is not written: none of it can run here.
+**CI** is not written. One Linux runner could build all five targets with
+the script; running them needs Windows and macOS runners.
 
 **Costs:**
 - Electron adds roughly 100 MB to each package (97 of the Linux .deb's
-  102 MB).
+  103 MB).
 - Homebrew would move from a source formula to a cask.
 - AUR can depend on Arch's system `electron` package.
 - An unsigned Electron app meets Gatekeeper and SmartScreen warnings, as the
@@ -605,21 +687,26 @@ Each step ends on a gate; nothing moves on while a gate is red.
 4. **The relay** on the desktop. Recording sound, the page's half of
    `REC_AUDIO`, is built and checked by the smoke.
 5. **Packaging:** Linux, then Windows, then macOS, and CI that builds each.
-   Linux built: .deb and AppImage, x64, checked by the smoke (section 10).
-   Windows and macOS are configured, not built; section 10 lists what is
-   left. CI is not written.
+   All built from Linux alone (section 10). Linux: .deb and AppImage, x64,
+   checked by the smoke. Windows: installer and zip, x64 and arm64; qemu and
+   the bridge pass under wine, the app's window does not start there.
+   macOS: .app in a zip and a dmg, arm64 and x64, ad hoc signed, checked by
+   inspection. Left: runs on real Windows and Macs, Developer ID signing
+   and notarization, Windows code signing, CI.
 6. **Upstreaming:** `ui/page.c`, `page-ipc.c` and the output mute go to
    qemu-pmb887x, as the three commits of `page-upstream`. The app and its packages are built and released from this
    repo. The fork features stay in this fork.
 
 ## 13. Open questions for upstream
 
-1. **Size.** Is ~100 MB of Electron per package acceptable? Measured on
-   Linux: the .deb is 102 MB, of which qemu is 4.5 MB; the AppImage is
-   127 MB (section 10).
-2. **Distribution.** A Homebrew cask instead of the formula, a macOS `.app`,
-   and signing or notarization. The oldest Linux the packages support sets
-   the build image (the glibc floor, section 10).
+1. **Size.** Is ~100 MB of Electron per package acceptable? Measured: the
+   .deb is 103 MB, of which qemu is 4.6 MB; the AppImage 127 MB, the
+   Windows installer 111 MB, the macOS dmg 115–120 MB (section 10).
+2. **Distribution.** A Homebrew cask instead of the formula; signing with
+   upstream's own certificates (Developer ID and notarization, Windows code
+   signing), since the packages built here are unsigned or ad hoc signed.
+   The oldest Linux the packages support sets the build image (the glibc
+   floor, section 10).
 3. **Which qemu the app ships.** `scripts/build-desktop.sh` builds the qemu
    submodule, this fork's qemu with every feature. Released from upstream's
    tree, the app would carry `page-upstream`'s qemu and leave the fork's

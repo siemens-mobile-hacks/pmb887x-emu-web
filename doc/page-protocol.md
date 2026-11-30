@@ -26,11 +26,18 @@ qemu-system-arm … -display page,chardev=pg -chardev socket,id=pg,path=<sock>
 **The link.**
 - **Linux and macOS:** the bridge listens on a Unix socket in the run
   directory, and qemu connects to it (a client socket: no `server=on`).
-- **Windows:** qemu serves a named pipe (`-chardev pipe,id=pg,path=<name>`,
-  i.e. `\\.\pipe\<name>`), and the bridge connects to it.
+- **Windows:** the bridge listens on a loopback TCP port, and qemu connects
+  to it (`-chardev socket,id=pg,host=127.0.0.1,port=<port>,nodelay=on`).
+  Node has no Unix sockets there, and qemu's pipe chardev polls its reads
+  and never sees the host go ([native-ui.md](native-ui.md), section 9).
+  Any local process can connect to a loopback port, so qemu proves itself:
+  `-display page,chardev=pg,token-secret=<id>` with `-object
+  secret,id=<id>,data=<token>` puts the token's bytes at the end of `HELLO`,
+  and the bridge drops a connection whose `HELLO` does not end with this
+  run's token.
 
-Either way only the bridge's own child can be on the other end; there is no
-listening TCP port.
+On Linux and macOS only the bridge's own child can be on the other end;
+qemu itself listens on nothing.
 
 **qemu's half of the lifecycle.**
 - It sends `HELLO` as soon as the stream is open (at display init when it
@@ -74,14 +81,14 @@ u8  type
 **A host that stops reading.** When more than 8 MiB of qemu's output is
 unsent, `STATUS`, serial `CHAN 0` and `REC_AUDIO` are dropped until the
 backlog drains; the relay's bytes wait in its ring, and `FB` is paced by
-credits anyway. On a chardev without write watches (Windows' pipe) qemu's
-write waits for the host instead.
+credits anyway. On a chardev without write watches (Windows' pipe chardev,
+which the bridge does not use) qemu's write would wait for the host instead.
 
 ## qemu → host
 
 | Type | Name | Payload |
 |---|---|---|
-| 0x01 | `HELLO` | `u16 version` (1), `u16 0`, `u32 caps` |
+| 0x01 | `HELLO` | `u16 version` (1), `u16 0`, `u32 caps`, then the bytes of the `token-secret` object if the display names one (at most 256; none otherwise). A reader takes the first 8 bytes and ignores the rest |
 | 0x02 | `FB` | `u16 width`, `u16 height` (the console's size), `u16 x`, `u16 y`, `u16 w`, `u16 h` (the rectangle that follows), then `w*h` pixels XRGB8888 (`u32` `0x00RRGGBB`, little-endian), rows packed with no padding |
 | 0x03 | `STATUS` | the 64-byte record below |
 | 0x04 | `CHAN` | `u8 channel` (0 serial, 1 relay), then the bytes |
