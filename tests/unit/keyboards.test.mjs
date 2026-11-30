@@ -70,3 +70,23 @@ test("screenKeys: Siemens keyboards tap their soft-key bar, LG ones have none", 
   }
   for (const id of ["ke800", "ke970"]) assert.equal(KBD_KEYBOARDS[id].screenKeys, undefined);
 });
+
+test("trimBoard: the generic keypad without the keys the phone's board lacks; a phone's own keypad as it is", async () => {
+  const { KBD_BOARDS, BOARD_KEY, trimBoard } = await import("../../site/keyboards.js");
+  // a CX70's board (bsp e0a5937): no volume, camera, play, music or PTT
+  const cx70 = new Set(["NAV_UP", "NAV_DOWN", "NAV_LEFT", "NAV_RIGHT", "NAV_CENTER", "SOFT_LEFT", "SOFT_RIGHT",
+    "SEND", "END_CALL", "NUM0", "NUM1", "NUM2", "NUM3", "NUM4", "NUM5", "NUM6", "NUM7", "NUM8", "NUM9", "STAR", "BROWSER"]);
+  const has = (k) => cx70.has(BOARD_KEY[k]);
+  const g = trimBoard(KBD_BOARDS.generic, has);
+  assert.deepEqual(g.auxLeft.map((d) => d.key), ["browser"]);
+  const cells = g.rows.flatMap((r) => r.keys);
+  assert.equal(cells.length, KBD_BOARDS.generic.rows.flatMap((r) => r.keys).length);
+  assert.deepEqual(cells.filter((c) => c.gap).length, 1);   // # has no key here
+  assert.ok(cells.some((c) => c.key === "center"));
+  assert.equal(trimBoard(KBD_BOARDS.s75, has), KBD_BOARDS.s75);
+  assert.equal(trimBoard(KBD_BOARDS.generic, null), KBD_BOARDS.generic);
+  for (const b of Object.values(KBD_BOARDS)) {
+    const keys = [...(b.auxLeft ?? []), ...(b.auxRight ?? []), ...b.rows.flatMap((r) => r.keys.flatMap((d) => d.keys ?? [d]))];
+    for (const d of keys) assert.ok(BOARD_KEY[d.key], `${d.key} has a board name`);
+  }
+});

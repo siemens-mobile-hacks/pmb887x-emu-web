@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   untar, boardText, boardChain, readPanel, readBoardName, readAccessories, boardCpu, gsmBoardHasRadio, boardHasDisplay, boardHasSimSlot,
+  boardKeys,
 } from "../../site/boards.js";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 // a minimal ustar archive: one 512-byte header per file, data padded to 512
 function tar(files) {
@@ -171,4 +173,48 @@ type = "foo"
   assert.deepEqual(readAccessories("child.toml"), want);
   assert.deepEqual(readAccessories("plain.toml"), { names: [], default: null, unplugged: null });
   assert.equal(readAccessories("missing.toml"), null);
+});
+
+test("boardKeys: a key-matrix's keys.NAME and a key-switch's key, over the chain", () => {
+  load({
+    "include/inc.toml": [
+      "[peripheral.KEYPAD_MATRIX]", 'type = "key-matrix"', "keys.NAV_UP = [4, 3]", "keys.NUM1 = [3, 0]",
+      "[peripheral.END_KEY] # the power key", 'type = "key-switch"', 'key = "END_CALL"',
+      "[peripheral.LCD0]", 'type = "lcd"', "keys.NOT_A_KEY = 1",
+      "[startup.ONLINE]", 'keys = ["END_CALL"]',
+    ].join("\n"),
+    // a board adding keys to its include's matrix names no type of its own
+    "b.toml": ['extends = "include/inc.toml"', "[peripheral.KEYPAD_MATRIX]", "  keys.QWERTY_MINUS = [5, 4]"].join("\n"),
+    "chip.toml": "[board]\nmodel = \"PMB8876\"\n",
+  });
+  assert.deepEqual([...boardKeys("b")].sort(), ["END_CALL", "NAV_UP", "NUM1", "QWERTY_MINUS"]);
+  assert.equal(boardKeys("chip"), null);
+  assert.equal(boardKeys("missing"), null);
+});
+
+// The bsp's own boards: the keys upstream's keypad rework (bsp e0a5937)
+// left off the phones that lack them, and the boards that keep theirs.
+const BSP_BOARDS = new URL("../../bsp/lib/data/board/", import.meta.url);
+test("boardKeys on the bsp's boards", { skip: !existsSync(BSP_BOARDS) && "no bsp checkout" }, () => {
+  const files = {};
+  const walk = (dir) => {
+    for (const e of readdirSync(new URL(dir, BSP_BOARDS), { withFileTypes: true })) {
+      if (e.isDirectory()) walk(dir + e.name + "/");
+      else if (e.name.endsWith(".toml")) files[dir + e.name] = readFileSync(new URL(dir + e.name, BSP_BOARDS), "utf8");
+    }
+  };
+  walk("");
+  load(files);
+  const has = (dev, ...k) => k.forEach((n) => assert.ok(boardKeys(dev).has(n), `${dev} has ${n}`));
+  const lacks = (dev, ...k) => k.forEach((n) => assert.ok(!boardKeys(dev).has(n), `${dev} lacks ${n}`));
+  const base = ["NAV_UP", "NAV_DOWN", "NAV_LEFT", "NAV_RIGHT", "NAV_CENTER", "SOFT_LEFT", "SOFT_RIGHT", "SEND", "END_CALL",
+    "NUM0", "NUM1", "NUM9", "STAR", "HASH"];
+  for (const dev of ["siemens-s75", "siemens-el71", "siemens-cx70", "siemens-c81", "siemens-sl65", "lg-ke970", "siemens-sk65ru"]) has(dev, ...base);
+  lacks("siemens-cx70", "VOLUME_UP", "VOLUME_DOWN", "CAMERA", "PLAY_PAUSE");
+  lacks("siemens-c81", "CAMERA", "PLAY_PAUSE");
+  has("siemens-c81", "VOLUME_UP", "VOLUME_DOWN");
+  has("siemens-s75", "CAMERA", "PLAY_PAUSE", "VOLUME_UP", "VOLUME_DOWN");
+  lacks("siemens-m72", "MUSIC", "PLAY_PAUSE", "CAMERA", "PTT");
+  has("siemens-sk65ru", "QWERTY_MINUS", "QWERTY_Q");
+  assert.equal(boardKeys("siemens-pmb8876"), null);
 });

@@ -174,6 +174,12 @@ pushed), one commit per mechanism:
 | `93aaaedb02` | a paused qemu sends no `STATUS` and polls the console every 3 s; the relay goes on after a backlog (`b781d4a2ce`) | `0x703` |
 | `4811045603` | the key ring's comments: drained under the BQL (`354c7fbd99`) | `0x703` |
 
+The same commits rebased onto smh/master `96ef1208ad` are the branch
+`page-upstream-96ef` (`d58f11952e`). It boots only with bsp `e0a5937`,
+the board data of upstream's keypad rework (`key-matrix`/`key-switch`
+devices in place of the `[keyboard]` tables); the fork merges the same
+pair (doc/version-pins.md).
+
 - **The code is the fork's.** `ui/page.c`, `page.h` and `page-ipc.c` are
   the fork's (`41f1722973`) byte for byte: the fork took upstream's
   comments, which name the browser build from outside. The mute differs by

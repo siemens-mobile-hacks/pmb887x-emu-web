@@ -9,7 +9,7 @@
 //     MCP `press_key` tool uses (converted to linux keycodes, which is what
 //     this qemu fork's input layer consumes).
 
-import { KBD_KEYBOARDS, DEFAULT_KEYBOARD, pickVariant, applyKbdLayout, typingTable, forDevice, caseStep } from "./keyboards.js";
+import { KBD_KEYBOARDS, DEFAULT_KEYBOARD, BOARD_KEY, pickVariant, applyKbdLayout, typingTable, forDevice, caseStep } from "./keyboards.js";
 import {
   PRESET_FULLFLASHES, SIDE_CAR_RE, inferDevice, detectDevice,
   cacheAvailable, cacheChecked, entryCacheState, downloadEntry, deleteEntry, readCachedEntry,
@@ -31,6 +31,7 @@ import { serialMessages, parseExit, EXIT_MARK, EXIT_HEAD } from "./exit-report.j
 import {
   untar, boardText, readPanel, readBoardName, readAccessories,
   boardCpu, gsmBoardHasRadio, boardHasDisplay, boardHasSimSlot, boardHasSdSlot, boardStartups,
+  boardKeys,
 } from "./boards.js";
 
 /* ------------------------------------------------------------------ */
@@ -93,6 +94,12 @@ for (const [code, key] of Object.entries(CODE_TO_KEY)) {
 /* ------------------------------------------------------------------ */
 
 const $ = (id) => document.getElementById(id);
+// The phone the keypad is for, and the keys its board has (boardKeys; null
+// while unknown): a key the board lacks is not drawn on the generic keypad
+// and no PC key presses it.
+let keypadDevice = null;
+let keypadKeys = null;
+const boardHasKey = (key) => !keypadKeys || !BOARD_KEY[key] || keypadKeys.has(BOARD_KEY[key]);
 // the page's query; it never changes while the page lives
 const QS = new URLSearchParams(location.search);
 // The UI (site/ui/) hears about changes on uiBus and acts through
@@ -592,6 +599,7 @@ async function loadBoards() {
     applyDevice(dev);
   }
   acc = null; // drawn before the configs were here
+  if (keypadDevice) selectKeyboard();   // its key set is known now
   render();
 }
 
@@ -601,13 +609,15 @@ async function loadBoards() {
 const FULLFLASH_PATH = "/data/fullflash.bin";
 
 // follow the device: picking one in the dropdown (or having it inferred from
-// a fullflash) switches the on-screen keypad to that phone's
+// a fullflash) switches the on-screen keypad to that phone's, with the keys
+// its board has
 function syncKeyboardToDevice(dev) {
   const kbd = boardKeyboard(dev);
-  if (kbd && kbd in KBD_KEYBOARDS && kbd !== kbdId) {
-    kbdId = kbd;
-    selectKeyboard();
-  }
+  const moved = (dev ?? null) !== keypadDevice;
+  keypadDevice = dev ?? null;
+  if (kbd && kbd in KBD_KEYBOARDS && kbd !== kbdId) kbdId = kbd;
+  else if (!moved) return;
+  selectKeyboard();
 }
 
 // The keyboard is remembered per board, and a board never set up
@@ -3489,7 +3499,8 @@ function selectKeyboard(wanted = wantedVariant) {
   wantedVariant = wanted;
   variantId = pickVariant(kbdId, wanted);
   releaseLcdSoft();   // the rebuild takes a held zone away before its release
-  applyKbdLayout(kbdId, variantId, renderKeypad);
+  keypadKeys = keypadDevice ? boardKeys(keypadDevice) : null;
+  applyKbdLayout(kbdId, variantId, renderKeypad, keypadKeys && boardHasKey);
   // Russian as well as English, whatever the keys show
   typing = typingTable(kbdId);
   refreshTyping();
@@ -3720,7 +3731,7 @@ window.addEventListener("keydown", (e) => {
   }
   if (typingOwns(e)) { e.preventDefault(); return; }
   const key = CODE_TO_KEY[e.code];
-  if (!key) return;
+  if (!key || !boardHasKey(key)) return;
   // prevent on repeats too: otherwise holding an arrow key scrolls the page
   e.preventDefault();
   if (heldKeys.has(e.code)) return;

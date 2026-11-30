@@ -95,10 +95,25 @@ const DIGIT_ROW = { cls: "krow krow-digits", cols: "repeat(3, 1fr)", keys: [
   { key: "hash", label: "#", title: "#", cls: "key-inline" },
 ]};
 
+// page key -> the name a board's data gives it (keys.NAME of a key-matrix,
+// key = "NAME" of a key-switch), as qemu maps the page's keycodes onto them
+// (hw/arm/pmb887x/board/keyboard.c); site/boards.js boardKeys() reads which
+// of them a board has
+export const BOARD_KEY = {
+  up: "NAV_UP", down: "NAV_DOWN", left: "NAV_LEFT", right: "NAV_RIGHT", center: "NAV_CENTER",
+  left_soft: "SOFT_LEFT", right_soft: "SOFT_RIGHT", send: "SEND", end: "END_CALL", clear: "CLEAR",
+  music: "MUSIC", play: "PLAY_PAUSE", ptt: "PTT", camera: "CAMERA", browser: "BROWSER",
+  vol_up: "VOLUME_UP", vol_down: "VOLUME_DOWN",
+  "0": "NUM0", "1": "NUM1", "2": "NUM2", "3": "NUM3", "4": "NUM4",
+  "5": "NUM5", "6": "NUM6", "7": "NUM7", "8": "NUM8", "9": "NUM9",
+  star: "STAR", hash: "HASH",
+};
+
 export const KBD_BOARDS = {
-  // every Siemens key the emulator knows, whether or not one phone has them
-  // all: joystick block, both soft keys and the full side column
+  // every Siemens key the emulator knows; a run shows only those its board
+  // has (boardOnly): joystick block, both soft keys and the side column
   generic: {
+    boardOnly: true,
     auxLeft: [
       { key: "music", label: "♪", short: "♪", title: "Media key (note)" },
       { key: "play", label: "▶", short: "▶", title: "Play / pause" },
@@ -637,6 +652,7 @@ function keyButton(def, sub) {
 // grid styled by its cls (the S75 joystick pad and the key columns flanking
 // it), so one row entry can hold a block that is more than one key tall
 function keyNode(def, subs) {
+  if (def.gap) return document.createElement("span");
   if (!def.keys) return keyButton(def, subs?.[def.key]);
   const group = document.createElement("div");
   if (def.cls) group.className = def.cls;
@@ -645,13 +661,28 @@ function keyNode(def, subs) {
   return group;
 }
 
+// A board drawn for many phones (boardOnly) without the keys this phone's
+// board lacks: a side key is left out, a key in a row leaves its cell empty
+// so the rows keep their shape. `has(key)` is null when the set is unknown.
+export function trimBoard(board, has) {
+  if (!board.boardOnly || !has) return board;
+  const cell = (def) => def.keys ? { ...def, keys: def.keys.map(cell) } : has(def.key) ? def : { gap: true };
+  return {
+    ...board,
+    rows: board.rows.map((row) => ({ ...row, keys: row.keys.map(cell) })),
+    auxLeft: board.auxLeft?.filter((def) => has(def.key)),
+    auxRight: board.auxRight?.filter((def) => has(def.key)),
+  };
+}
+
 // rebuild the on-screen keyboard from a keyboard + letter variant; onRender
-// runs once the DOM is in place (app.js re-binds input handling there)
-export function applyKbdLayout(keyboardId, variantId, onRender) {
+// runs once the DOM is in place (app.js re-binds input handling there).
+// has(key): whether the phone's board has the key (app.js boardHasKey)
+export function applyKbdLayout(keyboardId, variantId, onRender, has = null) {
   const id = keyboardId in KBD_KEYBOARDS ? keyboardId : DEFAULT_KEYBOARD;
   const kbd = KBD_KEYBOARDS[id];
   const variant = kbd.variants[pickVariant(id, variantId)];
-  const board = KBD_BOARDS[kbd.board] ?? KBD_BOARDS.generic;
+  const board = trimBoard(KBD_BOARDS[kbd.board] ?? KBD_BOARDS.generic, has);
   const keypad = document.getElementById("keypad");
   keypad.replaceChildren();
   for (const row of board.rows) {

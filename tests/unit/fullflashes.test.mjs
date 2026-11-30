@@ -13,6 +13,9 @@ test("inferDevice: substring rules, longer tokens first", () => {
   assert.equal(inferDevice("E71_v45.bin"), "siemens-e71");
   assert.equal(inferDevice("cl61a.bin"), "siemens-cl61a");
   assert.equal(inferDevice("CL61.bin"), "siemens-cl61");
+  assert.equal(inferDevice("SK65RU_v53.bin"), "siemens-sk65ru");
+  assert.equal(inferDevice("sk65 ru.bin"), "siemens-sk65ru");
+  assert.equal(inferDevice("SK65_v50.bin"), "siemens-sk65");
   assert.equal(inferDevice("ME75.bin"), "siemens-me75");
   assert.equal(inferDevice("s75_working20060710172101.bin"), "siemens-s75");
   assert.equal(inferDevice("CX70_FW56_clean.bin"), "siemens-cx70");

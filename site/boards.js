@@ -191,3 +191,30 @@ export const SIM_SLOT_RE = /^[ \t]*type[ \t]*=[ \t]*"iso7816-slot"/m;
 export function boardHasSimSlot(device) {
   return boardChain(device + ".toml").some(([, txt]) => SIM_SLOT_RE.test(txt));
 }
+
+// The keys the board has, by the names qemu gives them
+// (hw/arm/pmb887x/board/keyboard.c): every `keys.NAME` of a key-matrix and
+// the `key = "NAME"` of every key-switch, over the extends chain. A section
+// is one across the chain, as qemu merges it: a board that adds keys to its
+// include's matrix (the SK65 RU) names no type of its own. null when the
+// board declares no keys (the bare chip boards).
+export function boardKeys(device) {
+  const sections = new Map();   // "peripheral.KEYPAD_MATRIX" -> { type, keys }
+  for (const [, txt] of boardChain(device + ".toml")) {
+    const parts = txt.split(/^[ \t]*\[([^\]\n]+)\][ \t]*(?:#.*)?$/m);
+    for (let i = 1; i < parts.length; i += 2) {
+      const sec = sections.get(parts[i]) ?? { type: null, keys: [] };
+      sections.set(parts[i], sec);
+      const body = parts[i + 1];
+      sec.type ??= body.match(/^[ \t]*type[ \t]*=[ \t]*"([^"]+)"/m)?.[1] ?? null;
+      for (const m of body.matchAll(/^[ \t]*keys\.([A-Z0-9_]+)[ \t]*=/gm)) sec.keys.push(m[1]);
+      const sw = body.match(/^[ \t]*key[ \t]*=[ \t]*"([A-Z0-9_]+)"/m);
+      if (sw) sec.keys.push(sw[1]);
+    }
+  }
+  const keys = new Set();
+  for (const { type, keys: names } of sections.values()) {
+    if (type === "key-matrix" || type === "key-switch") for (const k of names) keys.add(k);
+  }
+  return keys.size ? keys : null;
+}

@@ -34,7 +34,10 @@ export const SIDE_CAR_RE = /\.cfi-[a-z0-9]+$/i;
 const DEVICE_RULES = [
   ["KE800", "lg-ke800"], ["KE970", "lg-ke970"],
   ["EL71", "siemens-el71"], ["E71", "siemens-e71"], ["C81", "siemens-c81"],
-  ["S75", "siemens-s75"], ["S65", "siemens-s65"], ["SK65", "siemens-sk65"],
+  ["S75", "siemens-s75"], ["S65", "siemens-s65"],
+  // the SK65 with Russian keycaps (bsp e0a5937), a board of its own
+  ["SK65 RU", "siemens-sk65ru"], ["SK65RU", "siemens-sk65ru"], ["SK65_RU", "siemens-sk65ru"], ["SK65-RU", "siemens-sk65ru"],
+  ["SK65", "siemens-sk65"],
   ["CF75", "siemens-cf75"],
   ["CX75", "siemens-cx75"],
   ["CX70", "siemens-cx70"], ["CX65", "siemens-cx65"], ["SL75", "siemens-sl75"],
