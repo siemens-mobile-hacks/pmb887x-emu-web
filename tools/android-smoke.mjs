@@ -1297,7 +1297,14 @@ try {
     try {
       await steps[n]();
     } catch (e) {
-      check(`${n}: no unexpected error`, false, String(e?.message ?? e).split("\n")[0]);
+      // where the page was: its state, and what covers its middle (a click
+      // that timed out)
+      const at = await page?.evaluate(() => {
+        const top = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+        const text = document.body.innerText.replace(/\s+/g, " ").slice(0, 300);
+        return `state ${window.__ui?.state}, mode ${window.__ui?.mode}, on top ${top?.tagName}#${top?.id}.${top?.className}; "${text}"`;
+      }).catch(() => "no page");
+      check(`${n}: no unexpected error`, false, `${String(e?.message ?? e).split("\n")[0]} (${at})`);
       // a check that broke leaves the next one a fresh app
       await disconnect();
       sh(`am force-stop ${PKG}`);
