@@ -339,7 +339,7 @@ knows what draws the UI.
 | `loadFactory`, `startEngine`, `ensureEngine` | `engine-native.js`'s factory; no wasm fetched or prefetched |
 | `boot()` | the native engine's options (`nativeOptions`); no `?lockstep=` variables, which are the wasm64 backend's |
 | the isolation check | skipped: only the wasm engine needs cross-origin isolation |
-| `forceStop` | `m.kill()` ends the process |
+| `forceStop` | `m.kill()` ends the process: the kill goes ahead of any pieces still queued (a card image's), and a run whose start never went ends at once |
 | `cardPull`, `cardInsertNow`, `downloadRunFile` | read the run directory with `readRunFile()` |
 | `cardStop` | a qemu without card assist counts no writes, so its folder card is pulled at the end of every run |
 | `startRun`, `attachAudio`, `setSound` | where qemu plays the sound, no AudioContext but a recording's, and the Sound switch sends `MUTE`; with `pageAudio` the `REC_AUDIO` stream plays through the worklet |

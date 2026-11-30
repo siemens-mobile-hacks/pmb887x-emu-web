@@ -170,7 +170,7 @@ by `tools/page-proto-check.mjs`:
 
 | Message | Payload | Cap | What it does |
 |---|---|---|---|
-| `PAUSE` (0x8b, host → qemu) | `u8 on` | `PAUSE` 0x400 | `vm_stop(RUN_STATE_PAUSED)` / `vm_start()`, as QMP `stop`/`cont`. The vCPUs and the guest clock stop together, so the phone sees no jump in time on return. A `SIGSTOP`ped qemu would come back to a clock that ran on. |
+| `PAUSE` (0x8b, host → qemu) | `u8 on` | `PAUSE` 0x400 | `vm_stop(RUN_STATE_PAUSED)` / `vm_start()`, as QMP `stop`/`cont`. The vCPUs and the guest clock stop together, so the phone sees no jump in time on return. A `SIGSTOP`ped qemu would come back to a clock that ran on. With vcpu-timers this needs the stopped vCPU to keep the clock where it stopped (qemu 47afbc2b85): before, a guest behind real time went on from the next timer, up to 3.2 ms a pause that the DSP and the TPU saw and the ARM never ran (review round 2, R2-01). page-proto-check stalls qemu first so the guest is behind, and reads the clock late in the pause. |
 | `REC_AUDIO` flags (0x05) | the reserved `u16` after `channels` becomes flags. Bit 0, `END`: the output voice stopped. It is sent as a message with no frames. | `REC_AUDIO` | The payload had 0 there, so the change is compatible. `END` comes from the capture's `AUD_CNOTIFY_DISABLE` (`ipc_rec_notify`), which qemu sends where it disables the output voice, next to the backend's `enable_out(hw, false)` (`audio/audio-mixeng-be.c:993-1005`). That is what drops the wasm ring's `streaming` word (`qemu/audio/wasmaudio.c:209-222`). So the worklet can tell the end of a sound from a late producer. On the S75, `END` follows the power-on jingle's last frame. |
 
 A qemu without `PAUSE` keeps running when the app is hidden. Every Android
@@ -295,9 +295,15 @@ All of it is `android/app/src/main/java/.../MainActivity.kt`.
   page's messages in order on a worker thread.
 - **Kill** is `destroyForcibly()` (`SIGKILL`), which closes qemu's output
   under its reader: the readers take that as their end, since an exception
-  that ends a thread ends an Android app. Run directories left over by
+  that ends a thread ends an Android app. A kill never waits: the page
+  posts it ahead of the pieces still to go, `Link.kt` applies it on the
+  main thread as well as in order (its worker may be blocked writing to a
+  hung qemu), and the socket write holds a lock of its own, not the one
+  `kill()` takes. Run directories left over by
   an app the system killed are removed at the next start. A page reload ends
-  its runs, as a closed port does on desktop.
+  its runs, as a closed port does on desktop. A save picker answered after
+  its page went (a reload, a renderer that died) deletes the empty document
+  it made.
 
 **Executing qemu.** Apps targeting API 29 or later may not `execve` files in
 their data directory, but their native library directory is executable. So
@@ -451,7 +457,7 @@ APK unless noted, 2026-11-29, battery 11–23 %, in short batches.
 | | The Sound switch | smoke `sound` | pass: the worklet's active word; qemu's `MUTE` unused |
 | | Latency | smoke `sound` (the context's latencies, the ring's cushion) | the page's share: 160 ms of cushion, 42.7 ms base and 104 ms output latency, about 0.3 s from `REC_AUDIO` to the speaker; by ear or a loopback: not run |
 | | No glitch after pause and resume | smoke `pause` (the jingle, paused half way) | pass: 27 messages before, 132 after, `END`, the ring empty after (no backlog), 2 underruns; by ear: not run |
-| Captures | A recording with sound, a screenshot, Export ▸ Flash, the serial log, each through Android's save dialog | smoke `capture` (the file found by its name, pulled, ffmpeg) | pass after a fix (below): MP4 with audio at -35 dB, a 132x176 PNG, the whole 64 MiB flash, the log under its own name |
+| Captures | A recording with sound, a screenshot, Export ▸ Flash, the serial log, each through Android's save dialog | smoke `capture` (the file found by its name, pulled, ffmpeg) | pass after a fix (below): MP4 with audio at -35 dB, a 132x176 PNG, the whole 64 MiB flash, the log under its own name; a save whose page reloaded under the picker leaves no file (review round 2) |
 | Mic | Android's prompt denied, then allowed | smoke `mic` (`pm revoke`, then the prompt's buttons) | pass: `NotAllowedError` on deny; 71 `MIC` messages in 3 s once allowed. While the mic is on, WebView's WebRTC puts the phone in communication mode with the speaker forced; the mode is normal again when the app stops |
 | Card | A card image on the EL71 | smoke `card` (a 16 MiB FAT16 image) | pass: in, 18 writes by the phone 3 s after its first frame |
 | | A 512 MiB card image | smoke `card --card-mib 512` (made in the app's files, deleted after) | pass after a fix (the pieces paced both ways, `took`): in, 42 writes 3 s after the first frame, all 536870912 bytes back in the page, the app the same process. Before it the main thread ran out of its 192 MiB heap and the page was gone |
