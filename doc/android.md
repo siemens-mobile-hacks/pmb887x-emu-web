@@ -12,7 +12,7 @@ on Linux) to Android, with the same UI, the same native engine
 | qemu for Android (section 3) | `scripts/build-android-qemu.sh` builds arm64-v8a and x86_64. On Android 9's own bionic in this container (`scripts/android-bionic.sh`), both pass all 21 checks of `tools/page-proto-check.mjs`, `PAUSE` and `END` included (arm64 under qemu-user). |
 | The page (section 6) | `site/native-link.js`, the worklet's feed mode, `pageAudio`, the `open()` and `save()` seams; unit tests. No-ops on the web and on desktop. |
 | The app (section 5) | `android/` (Gradle, Kotlin) and `scripts/build-android.sh` build the debug and release APKs of both ABIs; the JVM tests pass, `Bridge.kt` on the test vectors `desktop/bridge.mjs` is tested against. |
-| On a phone (section 7) | The app works on a Motorola One 5G Ace (Android 11): every check of the desktop smoke, and pause off screen, the page's sound, Android's save and open dialogs, the mic, rotation, Back, a reload and a force-stop. The Pixel 8 Pro runs it with sound. Speed is open: on the Motorola qemu's vCPU stays on the little cores (x0.24–0.41). |
+| On a phone (section 7) | On a Motorola One 5G Ace (Android 11, 2026-11-29) `tools/android-smoke.mjs` passes all 26 checks, the R8 release build's included, and `page-proto-check --adb` its 21; GPRS works end to end. The Pixel 8 Pro runs it with sound. Speed is open: on the Motorola qemu's vCPU stayed on the little cores (x0.24–0.41). |
 
 ## 1. Why
 
@@ -251,7 +251,9 @@ All of it is `android/app/src/main/java/.../MainActivity.kt`.
   makes it the port `engine-native.js` expects.
 - `save(blob, name)` → the host asks where to save (`ACTION_CREATE_DOCUMENT`)
   first, so a cancel costs nothing, then takes the bytes in 4 MiB pieces. A
-  save that fails half way deletes its file.
+  save that fails half way deletes its file. It asks for the type the
+  name's extension maps to, else `application/octet-stream`: the provider
+  appends its type's extension to a name that does not match it.
 
 **The host,** a port of `desktop/bridge.mjs` and `main.mjs`:
 - **`Bridge.kt`:** the framing (`frame`, `Deframer`), `runPath()` and
@@ -316,7 +318,7 @@ Each change is a no-op on the web and on desktop.
 | `site/audio-worklet.js` | The feed mode (section 4). |
 | `downloadBlob` (`site/app.js:2234`) | `pmbNative.save(blob, name)` when the host has it. A WebView's `DownloadListener` gets a `blob:` URL it cannot fetch. Export, the serial log, screenshots and recordings all go through this one function. |
 | `site/ui/running.js:236` | The GPRS row names the host as the shell does (`B.s.hostName`): "this device" on Android, "this computer" on desktop. |
-| the folder card | Nothing: `showDirectoryPicker` does not exist in a WebView, and `folderApi` (`site/app.js:4016`) already drops folder sync. A host version on Android's tree picker is later work. |
+| the folder card | Nothing on the page. WebView 157 has `showDirectoryPicker` with no picker behind it (every call rejects at once with an `AbortError`), so `pmb-native.js` removes it at document start, and `folderApi` (`site/app.js:4017`) drops folder sync. A host version on Android's tree picker is later work. |
 
 **Big files stay as on the web.** The page holds the user's files in memory,
 as it does in Chrome on Android today. A 2 GiB card image will hit a WebView
@@ -335,7 +337,8 @@ the picked file's `content://` URI and copy it itself (Android's
   - `tests/unit/native-args-vectors.test.mjs`: the shared vectors through
     `bridge.mjs`.
 - **Unit (JVM, Gradle), in place:** `scripts/build-android.sh test`: the
-  same vectors, `runPath`, the framing and the deframer through `Bridge.kt`.
+  same vectors, `runPath`, the framing and the deframer through `Bridge.kt`,
+  and the type a save asks for (`saveType`).
 - **qemu on Android's bionic, in this container, in place:**
   `scripts/android-bionic.sh` takes Android 9's linker and libraries from
   its system images (API 28, the minimum) and writes a wrapper per ABI:
@@ -345,79 +348,120 @@ the picked file's `content://` URI and copy it itself (Android's
   libc, linker, setjmp and the coroutines. It is not a phone: no app
   SELinux domain, no seccomp filter, no pointer tagging, and the kernel is
   the host's.
-- **qemu on the phone:** `tools/page-proto-check.mjs --adb` (to write).
-  - It pushes the Android build to `/data/local/tmp` (the shell user may run
-    binaries there) and starts it over `adb shell` with a TCP chardev.
-  - It listens on the host behind `adb reverse`.
-  - The checks are today's: `HELLO`, frames and credits, `STATUS`, timed
-    keys, the accessory, mute, `REC_AUDIO`, and the exit. `PAUSE` and `END`
-    are new.
-- **Speed:** the "On a phone" method of performance.md on the Pixel 8 Pro.
-  towerblox, stopwatch and bobby, native against the page in Chrome, on the
-  same phone and in alternating runs.
-- **The app:** `tools/android-smoke.mjs` (to write).
-  - It installs the debug APK and forwards the WebView's DevTools socket
-    (`localabstract:webview_devtools_remote_<pid>`). It attaches with
-    `connectOverCDP` as `tools/desktop-smoke.mjs` does, and runs the same
-    checks, moved into a module both launchers share.
-  - New checks: sound frames reach the worklet, and `PAUSE` freezes the
-    guest clock and resumes it.
-  - To verify: whether `DOM.setFileInputFiles` can hand the WebView a file
-    the app pushed into its own files directory (`run-as`). If not, a
-    debug-only host hook loads the flash.
+- **qemu on the phone:** `tools/page-proto-check.mjs --adb [--device S]`
+  pushes the build for the phone's ABI and the board files to
+  `/data/local/tmp/pmb-proto` (the shell user may run binaries there),
+  starts qemu over `adb shell` with TCP chardevs (`server=on`) that the
+  tool reaches through the adb server, runs every check but `--mute`, and
+  removes the directory. In the shell's domain, not the app's: the app is
+  `tools/android-smoke.mjs`'s.
+- **The app:** `tools/android-smoke.mjs [--device S] [--apk FILE] [--only
+  a,b]` (`--list` names the checks; [diagnostics.md](diagnostics.md) has
+  the summary). It drives the page in the app's WebView over its DevTools
+  socket, tunnelled through the adb server (`tools/lib/adb.mjs`, so neither
+  a forward nor the 9229 relay is needed), and taps Android's own dialogs
+  from uiautomator dumps. A file reaches the page's file input from the
+  app's files directory (`DOM.setFileInputFiles`, pushed there with
+  `run-as`): Playwright sends no file over 50 MB to a remote browser.
+  Checks that need a debuggable build are skipped on a release build,
+  which gets `release`, by taps alone.
 - **The device:** a real phone over adb. The container's Android emulator
   is about 80 times too slow for this
   ([android-emulator.md](android-emulator.md)). The container reaches the
   phone through the host's adb server: on the host, `socat
   TCP-LISTEN:5037,bind=172.17.0.1,reuseaddr,fork TCP:127.0.0.1:5037` (the
-  docker0 address only, not the LAN), and the same for 9229, where an `adb
-  forward tcp:9229 localabstract:webview_devtools_remote_<pid>` made from
-  the container listens on the host. In the container,
-  `ADB_SERVER_SOCKET=tcp:172.17.0.1:5037`, and DevTools at
-  `http://172.17.0.1:9229`.
+  docker0 address only, not the LAN), and in the container
+  `ADB_SERVER_SOCKET=tcp:172.17.0.1:5037`. Tools that tunnel through it
+  need nothing else; for a hand-made `adb forward tcp:9229 …` the host
+  relays 9229 the same way, one phone at a time.
+- **Phone etiquette:** the tools change only the app (install, `pm clear`,
+  its permission) and what they put in `/sdcard/Download`, and leave the
+  app force-stopped: a run left going drains a phone that charges at about
+  1 % in 6 minutes over USB with the screen on.
 
-**On the phones (2026-11-29),** by hand over that link, with the debug APK.
-On the Motorola One 5G Ace (Snapdragon 750G, Android 11, WebView 157):
-- qemu runs from `nativeLibraryDir` in the `untrusted_app` domain, JIT
-  included. Its one SELinux denial is a read of `/proc/sys/vm/max_map_count`,
-  which it does without.
-- A preset downloads with its progress drawn (32 MiB in 14 s) and the CX70
-  draws its first frame 0.8 s later. The LCD, the guest clock, the serial
-  log and timed keys (last edge 302 guest ms after sending) work; the Sound
-  switch is the page's gain, qemu's mute unused.
-- Home pauses the run: qemu took 2/100 s of CPU in 4 s away, and the guest
-  clock moved 0.73 s over the 10 s round trip. Back on the running screen
-  leaves the app the same way, the run kept.
-- Stop exits 0 and the run directory goes; Restart boots again, with 91
-  `REC_AUDIO` messages (1.9 s of sound) and an `END` by guest second 8.
-- Export ▸ Flash goes through `ACTION_CREATE_DOCUMENT` and saves the 32 MiB
-  whole; a recording over the boot saves with its sound (AAC and H.264, peak
-  -25.8 dB).
-- Own fullflash… opens Android's picker, the S75 is detected and boots;
-  the run's `resolv.conf` has the phone's DNS servers. The mic asks for
-  Android's permission, then sends samples (71 `MIC` messages in 3 s).
-- A turn to landscape keeps the run and the page (no recreate); a reload
-  ends the run, its qemu and its directory; after a force-stop mid-run no
-  qemu is left, and the next start removes the run directory.
-- **Speed is not there yet:** the CX70 runs at x0.24–0.41. qemu's vCPU
-  thread is 91 % busy and stays on the Cortex-A55 cores (0–5, 1.8 GHz,
-  capacity 452) while the A77s (6–7, 2.2 GHz, capacity 1024) idle at their
-  lowest clock; top-app's schedtune boost is 0 there. The phone was at 4 %
-  and charging; it is measured again charged, and on the Pixel, before
-  anything changes. If it holds, the likely fix is qemu putting its vCPU
-  threads on the highest-capacity cores (`run-as` cannot: SELinux keeps it
-  from the app's processes).
+### The tests
 
-On the Pixel 8 Pro the first build closed at once: the caps probe's stdout
-reader died on the stream `destroyForcibly()` closed, and an exception that
-ends a thread ends an Android app. Both readers now take a closed stream as
-their end; the second build runs, with sound.
+By area; *smoke* names an `android-smoke.mjs` check. Results on the
+Motorola One 5G Ace (Snapdragon 750G, Android 11, WebView 157), debug
+APK unless noted, 2026-11-29, battery 11–23 %, in short batches.
 
-Not checked yet: GPRS traffic end to end (only the DNS servers above), the
-release (R8) APK, an Android 9 or 10 phone, and x86_64.
-- **The web and desktop gates are unchanged:** `gate.sh keep` and `close`,
-  `tools/ui-acceptance.mjs`, `tools/desktop-smoke.mjs`, and a web A/B for
-  every page change that touches the audio path.
+| Area | Test | How | Result |
+|---|---|---|---|
+| Install | `adb install -r` over the app keeps its data | smoke `install` (a marker file through `run-as`) | pass |
+| | The release (R8) APK, signed with the debug key (`apksigner`, `~/.android/debug.keystore`), over the debug one, then the core checks | smoke `install,release` with `--apk` | pass: starts in 412–638 ms, Start runs qemu, the page plays (an AAudio player of the app's uid, `dumpsys audio`), Home pauses it (1 tick in 4 s), a force-stop leaves no qemu |
+| Launch | The page at its origin, the caps probe, no run or probe directory left | smoke `launch` | pass: cold start 594–899 ms, caps 0x77f, `pageAudio` |
+| | A WebView without the features the app checks gets the update message | needs an un-updated Android 9 WebView | not run |
+| Presets | Cancel mid-download | smoke `preset` | pass: at 1.7 of 32 MiB, nothing cached, no qemu |
+| | A download with its progress, then the cache | smoke `preset` (the box's text sampled every 250 ms) | pass: CX70, 25 steps of "Downloading CX70v56 x of 32 MiB" over 7 s, then 0.3 s of "reading fullflash" |
+| | A second Start from the cache, in a new app process | smoke `preset` | pass: first frame 0.7 s after Start, no repo request |
+| | The first Start after `pm clear` (the Pixel's EL71 report) | a probe sampling `__ui.state`, `emuState`, the progress step, `dlLoaded` and the Please wait text every 250 ms, with the repo requests from DevTools' network events | Motorola: "Downloading EL71v41 x of 64 MiB" for all 24 s of the download, then "Booting" for 1.6 s (0.8 s reading the cache back, 0.3 s to qemu's first frame); from the cache "Booting" lasts 0.55 s. No download runs under "Booting". Pixel: not connected in this session |
+| Own fullflash | Own fullflash… through Android's picker | smoke `picker` | pass: detected `siemens-s75`, first frame 1.2 s after Start |
+| | An LG fullflash with its `.cfi-efa`, both in one pick | smoke `lg` (a long press, then the second file) | pass: KE800, `lg-ke800` with its EFA, boots |
+| | A Firmware EXIT report (`BROKEN)S66_no_recalc.bin`, as `tools/exitcheck.mjs`: the S65 board, keys as they are) | smoke `exit` | pass: EXIT 0002:0EF6 on the screen 5 s after Start |
+| Boards | Presets to a lit LCD | smoke `boards` (`--boards`) | pass: EL71, SL65, S75v40, KE970 and CX70 (x0.70–1.11 in the 3 s after the first frame), and the own S75 and KE800 above |
+| LCD and keys | The LCD, the guest clock, timed keys, the serial tap, the UI by the caps | smoke `run` | pass: last edge 301–319 guest ms after sending |
+| | Taps on the page's keypad (`input tap` at the key's place on the screen) | smoke `keypad` | pass: 2 edges per tap, the LCD changes |
+| | Typing (`input text abc`) | smoke `keypad` | pass: 12 key edges in 4.2 s (1, 2 and 3 taps of 2, each after the multi-tap pause) |
+| Sound | qemu's mix reaches the worklet and plays; `END` | smoke `sound` | pass: 87 `REC_AUDIO` messages (1.84 s), 1 `END`, a 48 kHz context running |
+| | The Sound switch | smoke `sound` | pass: the worklet's active word; qemu's `MUTE` unused |
+| | Latency | smoke `sound` (the context's latencies, the ring's cushion) | the page's share: 160 ms of cushion, 42.7 ms base and 104 ms output latency, about 0.3 s from `REC_AUDIO` to the speaker; by ear or a loopback: not run |
+| | No glitch after pause and resume | smoke `pause` (the jingle, paused half way) | pass: 27 messages before, 132 after, `END`, the ring empty after (no backlog), 2 underruns; by ear: not run |
+| Captures | A recording with sound, a screenshot, Export ▸ Flash, the serial log, each through Android's save dialog | smoke `capture` (the file found by its name, pulled, ffmpeg) | pass after a fix (below): MP4 with audio at -35 dB, a 132x176 PNG, the whole 64 MiB flash, the log under its own name |
+| Mic | Android's prompt denied, then allowed | smoke `mic` (`pm revoke`, then the prompt's buttons) | pass: `NotAllowedError` on deny; 71 `MIC` messages in 3 s once allowed. While the mic is on, WebView's WebRTC puts the phone in communication mode with the speaker forced; the mode is normal again when the app stops |
+| Card | A card image on the EL71 | smoke `card` (a 16 MiB FAT16 image) | pass: in, 18 writes by the phone 3 s after its first frame |
+| | The folder card | a probe calling `showDirectoryPicker()` on a real click | fixed (below): no longer offered |
+| Accessory | Plugging one | smoke `accessory` | pass: data cable to USB cable and back |
+| Network | The cell, and the run's DNS servers | smoke `gsm` | pass: the EL71 registers by guest 9 s; `resolv.conf` has the phone's servers |
+| | GPRS end to end | smoke `gprs`: `tools/gprscheck.mjs`'s S75 walk; the page served here, reached through `adb reverse` from slirp's 10.0.2.2 | pass: registered 17 s after Start, `GET /` from `SIE-S75/40 UP.Browser/7.1.0.e.20` at 136 s |
+| | A public URL | | not run: a native run shows the page no traffic, and the WAP browser opens no HTTPS site of today |
+| Lifecycle | Home | smoke `pause` (qemu's CPU every 250 ms) | pass: idle 1.4 s after the key, 0 ticks in 4 s; running 0.36 s after `am start`; the guest moved 2.58 s while qemu ran 2.9 s |
+| | Recents | smoke `pause` | pass: idle 0.8 s after, back in 0.37 s |
+| | Back | smoke `back` | pass: the page's history, then the app leaves with the run kept |
+| | Screen off and lock | seen while the phone sat locked: the activity stops, as on Home | unlocking needs the owner: not run |
+| | Rotation | smoke `rotate` (`user_rotation`, put back) | pass: 917x384, the same qemu, the page kept |
+| | Fullscreen | smoke `fullscreen` | pass: 891 to 915 px high, Back leaves it |
+| | Reload | smoke `reload` | pass: no qemu, no run directory |
+| | Force-stop | smoke `forcestop` | pass: no qemu; the next start removes the run directory |
+| | `am send-trim-memory` (`RUNNING_CRITICAL` in front, `COMPLETE` behind) | smoke `trim` | pass: the run goes on |
+| | Killed by the system in the background (`am kill`) | smoke `killed` | pass: no qemu; the next start removes the run directory |
+| | The renderer gone | smoke `crash` (DevTools `Page.crash`) | pass: the same app process, a new page, the run ended |
+| qemu | The protocol on the phone | `page-proto-check --adb` | pass: 21 of 21 in 31 s (battery 11 %) |
+| Speed | The "On a phone" method of performance.md, the app against Chrome | | pending: needs 60 % battery |
+| Not possible here | An x86_64 phone, an Android 9 or 10 phone, a store install | | not run |
+
+**Fixed on the way** (`eace485`):
+- **The folder card.** WebView 157 has `showDirectoryPicker`, so the UI
+  offered the folder card, but every call rejects at once with an
+  `AbortError` and no picker shows. `pmb-native.js` now removes it at
+  document start, so the UI offers no folder card.
+- **Save names.** The serial log, a `text/plain` blob named
+  `…-serial.log`, was saved as `…-serial.log.txt`: Android 11 has no type
+  for `.log`, and the provider appends the requested type's extension. The
+  host now asks for the type the name's extension maps to, else
+  `application/octet-stream`, and the name is kept.
+
+Earlier, on the Pixel 8 Pro, the first build closed at once: the caps
+probe's stdout reader died on the stream `destroyForcibly()` closed, and an
+exception that ends a thread ends an Android app. Both readers now take a
+closed stream as their end; the second build runs, with sound.
+
+### Speed
+
+The method is the "On a phone" one of performance.md: towerblox, stopwatch
+and bobby, the app against the page in Chrome on the same phone, in
+alternating runs, at 60 % battery or more. Where the vCPU thread runs is
+read from `/proc/<qemu>/task/<tid>/stat` (field 39; the thread is named
+`CPU 0/TCG`, with a space, so the fields are counted after the `)`).
+
+By hand, before section 5's fast cores: the CX70 ran at x0.24–0.41 on the
+Motorola, its vCPU thread 91 % busy on the Cortex-A55 cores (0–5, 1.8 GHz,
+capacity 452) while the A77s (6–7, 2.2 GHz, capacity 1024) idled at their
+lowest clock; top-app's schedtune boost is 0 there, and the big cores are
+neither parked (`core_ctl` off) nor capped.
+
+The web and desktop gates are unchanged: `gate.sh keep` and `close`,
+`tools/ui-acceptance.mjs`, `tools/desktop-smoke.mjs`, and a web A/B for
+every page change that touches the audio path.
 
 ## 8. Packaging
 
@@ -457,16 +501,17 @@ over adb.
    - *Done (Motorola, section 7):* the debug APK runs qemu from
      `nativeLibraryDir` with the JIT on, in the app's SELinux domain; the
      run's `resolv.conf` has the phone's DNS servers.
-   - *Left:* the speed against Chrome on a charged phone and on the Pixel 8
-     Pro, and the sound latency; slirp's DNS in use (GPRS end to end);
+   - *Done since (section 7):* GPRS end to end through slirp, and
      `page-proto-check --adb`.
+   - *Left:* the speed against Chrome on a charged phone and on the Pixel 8
+     Pro; the sound's latency by ear or a loopback.
    - Go if stopwatch and towerblox run in real time where Chrome reaches
      x0.46–0.88.
 1. **qemu:** the bionic fixes, `PAUSE`, the `REC_AUDIO` `END` flag, libslirp's
    DNS. *Built.*
    - Gate: the wasm export list is unchanged (195 exports), `gate.sh keep`
-     is green, `page-proto-check` passes on the host and on Android 9's
-     bionic. *Left:* `--adb`.
+     is green, `page-proto-check` passes on the host, on Android 9's
+     bionic, and on the Motorola with `--adb` (21 of 21, 2026-11-29).
 2. **Page:** `native-link.js`, the `open()` seam, the worklet's feed mode
    with `pageAudio`, and `save()`; the desktop's recording sound through the
    same mode (native-ui.md § 12, item 4). *Built.*
@@ -475,12 +520,13 @@ over adb.
      `tools/audioprobe.mjs` on the web's audio path.
 3. **The app:** `android/`, `Bridge.kt` on the shared vectors, the WebView
    shell, pause on leaving. *Built.*
-   - Gate: the JVM tests (they pass); the device checks of section 7, run
-     by hand on the Motorola (they pass). *Left:* the same as
-     `tools/android-smoke.mjs`, to run on every build.
+   - Gate: the JVM tests (they pass); `tools/android-smoke.mjs` on a phone
+     (all 26 checks pass on the Motorola, 2026-11-29), on every build.
 4. **Release:** `scripts/build-android.sh release` makes the per-ABI APKs
    with R8, unsigned until the release key exists. The device gates run on
-   the release APK too, since R8 has rewritten its code.
+   the release APK too, since R8 has rewritten its code: signed with the
+   debug key and installed over the debug build, it passes smoke's
+   `release` checks on the Motorola (2026-11-29).
 
 ## 11. Decisions and open questions
 
