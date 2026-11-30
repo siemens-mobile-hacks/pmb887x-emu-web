@@ -6,6 +6,7 @@ import { h } from "./vdom.js";
 import { U, RX, BAD, saveSettings, nickFilter, fontSafe } from "./ctx.js";
 import { row, lab, txt, infoBox, greenBtn, smallBtn, iconBtn, field, fw } from "./widgets.js";
 import { fmtSize } from "./format.js";
+import { hostWords } from "./words.js";
 import { KBD_KEYBOARDS } from "../keyboards.js";
 
 export const SUGGESTED = ["s75v40lg1", "cx70v56lg3", "el71v41lg91"];
@@ -27,8 +28,8 @@ function topPresets() {
 
 function cacheLine(p) {
   const st = U.S.cache[p.id];
-  if (st?.complete) return "Cached in this browser";
-  if (!U.B.cacheAvailable()) return `Browser cache unavailable · fetches ${fmtSize(p.size)} on every Start`;
+  if (st?.complete) return hostWords(U.s).cached;
+  if (!U.B.cacheAvailable()) return `${hostWords(U.s).noCache} · fetches ${fmtSize(p.size)} on every Start`;
   if (st?.count) return "Partly downloaded · fetches the rest on Start";
   return `${presetFamily(p)} · download`;
 }
@@ -61,7 +62,7 @@ function presetRow(p, { desk, onClick } = {}) {
   const clearBtn = on && desk && S.cache[p.id]?.complete;
   const r = row({
     kind: "radio", on, key: "p-" + p.id, test: "preset:" + p.id, label: p.short ?? p.label, value: fmtSize(p.size),
-    line2: on ? (clearBtn ? "Cached in this browser" : cacheLine(p)) : null,
+    line2: on ? (clearBtn ? hostWords(s).cached : cacheLine(p)) : null,
     onClick: onClick ?? (() => { B.selectPreset(p.id); U.invalidate(); }),
   });
   if (!clearBtn) return r;
@@ -219,7 +220,7 @@ export function emulatorBody() {
   if (sel && !top.includes(sel)) top = [...top.slice(0, 2), sel];
   const rows = top.map((p) => presetRow(p));
   return [
-    txt("Run real Siemens and compatible firmware in your browser."),
+    txt(hostWords(s).tagline),
     lab("Pick a phone:"),
     ownRow(),
     rows,
@@ -237,7 +238,7 @@ export function emulatorBody() {
 // desktop 005: the list inline, Own fullflash and Setup on the right
 export function emulatorBodyDesk() {
   return [
-    txt("Run real Siemens and compatible firmware in your browser."),
+    txt(hostWords(U.s).tagline),
     h("div", { class: "cols" },
       h("div", null,
         lab("Pick a phone:"),
@@ -525,7 +526,7 @@ export function cardSections() {
   const radios = [
     row({ kind: "radio", on: mode === "none", label: "None", onClick: () => { B.cardNone(); U.invalidate(); } }),
     row({ kind: "radio", on: mode === "folder", label: "Folder on your disk",
-      line2: !folderApi ? (coarse ? "Chrome, Edge (PC only)" : "Chrome, Edge") : (!desk && s.cardDir ? fname(s.cardDir) : null),
+      line2: !folderApi ? hostWords(s).noFolderApi(coarse) : (!desk && s.cardDir ? fname(s.cardDir) : null),
       disabled: !folderApi, onClick: () => { if (mode !== "folder") pickFolder(); } }),
     row({ kind: "radio", on: mode === "image", label: "Image file",
       // desktop: the info box under the radios has the name (105, 696)
@@ -541,7 +542,7 @@ export function cardSections() {
   ] : [];
   const how = mode === "folder"
     ? "Phone writes reach the folder a few seconds after the phone stops writing. For new files in the folder to reach the phone, use the \"Refresh contents\" button."
-    : mode === "image" ? "Your file is never changed. The phone writes to a copy that lasts until you close this page. Export to update your copy."
+    : mode === "image" ? `Your file is never changed. The phone writes to a copy that lasts ${hostWords(s).copyLasts}. Export to update your copy.`
     : null;
   return { radios, folder, how, mode };
 }
@@ -553,7 +554,7 @@ async function pickFolder() {
   } catch (e) {
     const name = e.folder ?? "the folder";
     U.popup({ kind: "x", title: "Memory card", text: "Can't use the folder",
-      small: `No permission to write to ${fontSafe(name, true)}. Allow it when the browser asks, or in this site's settings.`,
+      small: `No permission to write to ${fontSafe(name, true)}. ${hostWords(U.s).folderDenied}`,
       buttons: "retry-ok", onRetry: pickFolder });
   }
   U.invalidate();

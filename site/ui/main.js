@@ -12,6 +12,7 @@ import * as R from "./running.js";
 import { stoppedView } from "./stopped.js";
 import { fmtProgress, fmtSize, fmtRun } from "./format.js";
 import { syncScrollbars } from "./scrollbars.js";
+import { hostWords } from "./words.js";
 
 let root = null;
 
@@ -866,10 +867,10 @@ function onError({ msg, block, final }) {
     // the page's own setup is wrong (README 11): the code's message is the
     // small print, and a reload wouldn't help
     if (final) {
-      popup({ kind: "x", title: "Phone emulator", text: "The emulator can't run on this page.", small: fontSafe(raw, true),
+      popup({ kind: "x", title: "Phone emulator", text: hostWords(U.s).cantRun, small: fontSafe(raw, true),
         blocking: true, buttons: "none" });
     } else {
-      popup({ kind: "x", title: "Phone emulator", text: a, small: [b, "Reload the page."].filter(Boolean).join(" "),
+      popup({ kind: "x", title: "Phone emulator", text: a, small: [b, hostWords(U.s).tryAgain].filter(Boolean).join(" "),
         blocking: true, buttons: "none" });
     }
     return;
@@ -988,7 +989,7 @@ function micRefused(err) {
   saveSettings(S.set);
   const small = err?.name === "NotFoundError" ? "No microphone found."
     : err?.name === "NotAllowedError" || err?.name === "SecurityError" || !err
-      ? "No permission for the microphone. Allow it when the browser asks, or in this site's settings."
+      ? hostWords(U.s).micDenied
       : fontSafe(err.message || err.name, true);
   popup({ kind: "x", title: screenTitle(), text: "Can't use the mic", keep: true, small,
     buttons: "retry-ok", onRetry: async () => {
@@ -1064,9 +1065,8 @@ function pleaseWait() {
     bar = true;
     pct = s.dlTotal ? Math.min(100, (s.dlLoaded / s.dlTotal) * 100) : null;
     num = s.dlTotal ? fmtProgress(s.dlLoaded, s.dlTotal) : "";
-    note = B.cacheAvailable()
-      ? "Downloaded firmware is cached in this browser. The phone boots for about 30 s."
-      : "This browser can't cache it, so it downloads on every Start. The phone boots for about 30 s.";
+    const w = hostWords(s);
+    note = `${B.cacheAvailable() ? w.dlCached : w.dlNoCache} The phone boots for about 30 s.`;
   } else if (st === "recovering") {
     task = "Recovering ESN";
     bar = true;

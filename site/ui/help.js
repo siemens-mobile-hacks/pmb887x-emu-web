@@ -4,6 +4,7 @@
 import { h } from "./vdom.js";
 import { U } from "./ctx.js";
 import { row, lab, txt, infoBox, greenBtn } from "./widgets.js";
+import { hostWords } from "./words.js";
 
 const SOURCE_URL = "https://github.com/siemens-mobile-hacks/pmb887x-emu-web";
 
@@ -22,7 +23,7 @@ const keyRows = (list) => h("div", { class: "ktab" }, list.map(([k, v]) => row({
 const testNumbers = () => infoBox([["7777", "Answers SMS"], ["300", "Echo call"], ["*100#", "USSD balance"]]);
 
 function aboutText() {
-  return "qemu-pmb887x, compiled to WebAssembly, runs the firmware in your browser. Files you pick never leave your computer."
+  return hostWords(U.s).about
     + (U.s.relayAvail ? ` Calls, SMS and GPRS go through ${location.host}.` : "");
 }
 
@@ -75,7 +76,8 @@ export function helpList() {
     row({ label: "Keys", chev: true, onClick: () => U.open("help-keys") }),
     row({ label: "Typing", chev: true, onClick: () => U.open("help-typing") }),
     row({ label: "What works", chev: true, onClick: () => U.open("help-works") }),
-    row({ label: "Calls and SMS", chev: true, onClick: () => U.open("help-calls") }),
+    // the relay's: where there is none, neither are calls and SMS
+    U.s.relayAvail ? row({ label: "Calls and SMS", chev: true, onClick: () => U.open("help-calls") }) : null,
     row({ label: "About", chev: true, onClick: () => U.open("help-about") }),
   ];
 }
@@ -85,7 +87,7 @@ export function helpDesk() {
   return h("div", { class: "cols cols3" },
     h("div", null, lab("Keys on your keyboard:"), keyRows(KEYS.slice(0, 11)), txt(DIGITS), txt(TYPING_KEYS)),
     h("div", null, lab("More keys:"), keyRows(KEYS.slice(11)),
-      lab("Calls and SMS:"), testNumbers(),
+      U.s.relayAvail ? [lab("Calls and SMS:"), testNumbers()] : null,
       lab("About:"), txt(aboutText()),
       greenBtn({ text: "Source on GitHub", onClick: openSource })),
     h("div", null,

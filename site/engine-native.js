@@ -53,7 +53,8 @@ let capsP = null;
 // probes the binary), null when there is no shell. The Android shell adds
 // link: "webmessage" (its port carries strings and ArrayBuffers only),
 // pageAudio (the page plays qemu's mix, which qemu streams as REC_AUDIO) and
-// host (what the UI calls the machine qemu runs on).
+// host (what the UI calls the machine qemu runs on). Each shell adds shell,
+// its own name ("electron", "android"), for the UI's words about the app.
 export function nativeCaps() {
   if (!nativeHost) return Promise.resolve(null);
   return (capsP ??= Promise.resolve(nativeHost.caps()).catch((e) => {

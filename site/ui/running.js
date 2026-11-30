@@ -10,6 +10,7 @@ import * as P from "./prestart.js";
 import { copyDiagBtn } from "./help.js";
 import { KBD_KEYBOARDS } from "../keyboards.js";
 import { gprsView } from "../gsm-badge.js";
+import { hostWords } from "./words.js";
 
 const STALL_POPUP_AFTER = 15000;
 const STOPPING_AFTER = 5000;
@@ -878,7 +879,7 @@ export function screenDef(layer) {
     case "export": {
       const s = U.s;
       return { pic: "1215", title: "Export", kind: "full", right: back1, body: [
-        lab("Save to your computer:"),
+        lab(hostWords(s).saveTo),
         exportButtons(),
         s.cardDir && s.cardRun ? [lab("Memory card folder:"), refreshBtn(), cardStatusLine()] : null,
       ] };

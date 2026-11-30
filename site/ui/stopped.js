@@ -8,6 +8,7 @@ import { lab, txt, greenBtn, row, titleBar, popupIcon, crop } from "./widgets.js
 import { fmtRun } from "./format.js";
 import { copyDiagBtn } from "./help.js";
 import { linesText, exportButtons, bodyGeom } from "./running.js";
+import { hostWords } from "./words.js";
 
 function reasonView(r) {
   return h("div", { class: "reason", role: "status" },
@@ -63,7 +64,7 @@ function lastScreen(st) {
 function downloads(st) {
   const { B } = U;
   return [
-    txt("Changes are lost when you leave this page or launch another phone. Download the flash to keep them.", "warn"),
+    txt(`${hostWords(U.s).changesLost} Download the flash to keep them.`, "warn"),
     lab("Download:"),
     exportButtons({ device: st.device }),
     st.lastScreen ? greenBtn({ text: "Last screen  PNG", test: "save-screen", onClick: () => {

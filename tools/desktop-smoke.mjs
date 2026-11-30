@@ -300,15 +300,16 @@ async function ownFlash(app) {
     const s = window.__uiCtx.B.s;
     const drawn = (t) => !!document.querySelector(`[data-test="${t}"]`);
     return { mic: s.micSupported, micRow: drawn("mic"), sound: s.soundSupported, soundRow: drawn("sound"),
-      cardLive: s.cardLive, relay: !!s.relayAvail, netUnknown: s.netUnknown, gsm: !!window.__uiCtx.S.set.gsm };
+      cardLive: s.cardLive, relay: !!s.relayAvail, netUnknown: s.netUnknown, gsm: !!window.__uiCtx.S.set.gsm,
+      shell: s.shell };
   });
   const want = { mic: !!(caps & 0x8), micRow: !!(caps & 0x8), sound: !!(caps & 0x100), soundRow: !!(caps & 0x100),
-    cardLive: !!(caps & 0x4), relay: false, netUnknown: ui.gsm && !(caps & 0x20), gsm: ui.gsm };
+    cardLive: !!(caps & 0x4), relay: false, netUnknown: ui.gsm && !(caps & 0x20), gsm: ui.gsm, shell: "electron" };
   const off = Object.keys(want).filter((k) => ui[k] !== want[k]);
   check("the UI has what the qemu has, and nothing it lacks", off.length === 0,
     off.length ? off.map((k) => `${k}=${ui[k]} (want ${want[k]})`).join(", ")
       : ["mic", "sound", "cardLive", "relay"].map((k) => `${k} ${ui[k] ? "on" : "off"}`).join(", ") +
-        `, network state ${ui.netUnknown ? "off" : ui.gsm ? "on" : "(no cell)"}`);
+        `, network state ${ui.netUnknown ? "off" : ui.gsm ? "on" : "(no cell)"}, shell "${ui.shell}"`);
 
   // the splash, then the phone's own screen: wait until the LCD is not all one colour
   const lit = await page.waitForFunction(() => {

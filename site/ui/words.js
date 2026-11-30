@@ -1,0 +1,44 @@
+// The UI's words where the page in a browser and the page in an app differ.
+// s is the page's state (U.s): native is true in the desktop and Android
+// apps, hostName is what the app calls the machine it runs on, and shell
+// names the app ("electron", "android"; null on the web) for the words about
+// its own settings.
+export function hostWords(s) {
+  if (!s.native) {
+    return {
+      about: "qemu-pmb887x, compiled to WebAssembly, runs the firmware in your browser. Files you pick never leave your computer.",
+      tagline: "Run real Siemens and compatible firmware in your browser.",
+      cached: "Cached in this browser",
+      noCache: "Browser cache unavailable",
+      dlCached: "Downloaded firmware is cached in this browser.",
+      dlNoCache: "This browser can't cache it, so it downloads on every Start.",
+      copyLasts: "until you close this page",
+      changesLost: "Changes are lost when you leave this page or launch another phone.",
+      saveTo: "Save to your computer:",
+      micDenied: "No permission for the microphone. Allow it when the browser asks, or in this site's settings.",
+      folderDenied: "Allow it when the browser asks, or in this site's settings.",
+      noFolderApi: (coarse) => (coarse ? "Chrome, Edge (PC only)" : "Chrome, Edge"),
+      cantRun: "The emulator can't run on this page.",
+      tryAgain: "Reload the page.",
+    };
+  }
+  const micWhere = s.shell === "electron" ? " Allow this app in your system's privacy settings."
+    : s.shell === "android" ? " Allow it when Android asks, or in the app's settings."
+    : "";
+  return {
+    about: `qemu-pmb887x runs the firmware on ${s.hostName}. Files you pick never leave it.`,
+    tagline: `Run real Siemens and compatible firmware on ${s.hostName}.`,
+    cached: "Cached in this app",
+    noCache: "Cache unavailable",
+    dlCached: "Downloaded firmware is cached in this app.",
+    dlNoCache: "This app can't cache it, so it downloads on every Start.",
+    copyLasts: "until you close the app",
+    changesLost: "Changes are lost when you close the app or launch another phone.",
+    saveTo: s.shell === "android" ? "Save to this device:" : "Save to your computer:",
+    micDenied: "No permission for the microphone." + micWhere,
+    folderDenied: "Pick a folder you can write to.",
+    noFolderApi: () => "Not in this app yet",
+    cantRun: "The emulator can't run in this app.",
+    tryAgain: "Restart the app.",
+  };
+}

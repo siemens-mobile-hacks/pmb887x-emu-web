@@ -185,7 +185,7 @@ app.whenReady().then(() => {
   if (DOWNLOAD_DIR) {
     session.defaultSession.on("will-download", (e, item) => item.setSavePath(path.join(DOWNLOAD_DIR, item.getFilename())));
   }
-  ipcMain.handle("pmb:caps", () => caps());
+  ipcMain.handle("pmb:caps", async () => ({ ...(await caps()), shell: "electron" }));
   ipcMain.on("pmb:open", (e, id) => {
     if (!fromPage(e.sender)) return;
     const { port1, port2 } = new MessageChannelMain();

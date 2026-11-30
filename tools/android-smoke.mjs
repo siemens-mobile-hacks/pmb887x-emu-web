@@ -455,14 +455,14 @@ const steps = {
       const s = window.__uiCtx.B.s;
       return { mic: s.micSupported, sound: s.soundSupported,
         cardLive: s.cardLive, relay: !!s.relayAvail, netUnknown: s.netUnknown, gsm: !!window.__uiCtx.S.set.gsm,
-        host: s.hostName, folder: window.__uiCtx.B.folderApi() };
+        host: s.hostName, shell: s.shell, folder: window.__uiCtx.B.folderApi() };
     });
     const want = { mic: !!(caps & 0x8), sound: true, cardLive: !!(caps & 0x4), relay: false,
-      netUnknown: ui.gsm && !(caps & 0x20), gsm: ui.gsm, host: "this device", folder: false };
+      netUnknown: ui.gsm && !(caps & 0x20), gsm: ui.gsm, host: "this device", shell: "android", folder: false };
     const off = Object.keys(want).filter((k) => ui[k] !== want[k]);
     check("run: the UI has what the qemu has, and nothing it lacks", off.length === 0,
       off.length ? off.map((k) => `${k}=${ui[k]} (want ${want[k]})`).join(", ")
-        : `mic, sound, card refresh; no relay, no folder card; "${ui.host}"`);
+        : `mic, sound, card refresh; no relay, no folder card; "${ui.host}", shell "${ui.shell}"`);
     check("run: the LCD shows a picture", await lcdLit());
     const v0 = await vclock();
     await sleep(2000);

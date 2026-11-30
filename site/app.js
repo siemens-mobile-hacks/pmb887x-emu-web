@@ -1252,7 +1252,7 @@ async function boot({ restart = false } = {}) {
         checkCancel();
       }
       if (fetched) {
-        say(`${preset.files[0]} is not cached: the browser would not store it`);
+        say(`${preset.files[0]} is not cached: the ${NATIVE ? "app" : "browser"} would not store it`);
         console.warn("[preset] not cached, booting from memory:", preset.id);
       }
       setProgress("reading fullflash");
@@ -3862,6 +3862,8 @@ const uiBridge = {
       native: NATIVE,
       // what the UI calls the machine a native qemu runs on
       hostName: nativeInfo?.host ?? "this computer",
+      // the app the page is in, as its caps name it: "electron", "android"
+      shell: nativeInfo?.shell ?? null,
     };
   },
   // what the next Start boots with (settings.js): the UI writes it

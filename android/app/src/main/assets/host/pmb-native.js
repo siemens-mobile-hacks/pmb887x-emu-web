@@ -2,7 +2,7 @@
 // and site/app.js get from the host, as desktop/preload.cjs gives it on the
 // desktop. Runs at document start, for the app's origin only, over pmbHost:
 // the object MainActivity injects with addWebMessageListener.
-//   caps()            { version, caps, link, pageAudio, host }
+//   caps()            { version, caps, link, pageAudio, host, shell }
 //   open()            a WebMessagePort to a new run (site/native-link.js)
 //   save(blob, name)  the host asks where, then takes the bytes in pieces;
 //                     false when the user cancelled
@@ -54,7 +54,7 @@
   }, true);
 
   globalThis.pmbNative = Object.freeze({
-    caps: () => call("caps", {}),
+    caps: () => call("caps", {}).then((c) => ({ ...c, shell: "android" })),
     open: () => new Promise((resolve, reject) => {
       const port = String(++seq);
       ports.set(port, resolve);
