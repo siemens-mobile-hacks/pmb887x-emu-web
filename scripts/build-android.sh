@@ -14,7 +14,11 @@
 #
 # Gradle is pinned by URL and SHA-256 and kept in $WEB_BUILD/android-gradle,
 # with its caches; it fetches the Android Gradle plugin and the app's
-# libraries from Google's Maven and Maven Central. It needs JDK 17 or newer.
+# libraries from Google's Maven and Maven Central, and checks each against
+# its SHA-256 in android/gradle/verification-metadata.xml. After a change of
+# a plugin or library, that file is made again by Gradle with
+# --write-verification-metadata sha256 over assembleDebug, assembleRelease,
+# testDebugUnitTest and lintVitalAnalyzeRelease. It needs JDK 17 or newer.
 # The SDK pieces come from scripts/android-sdk.sh.
 set -euo pipefail
 
@@ -63,14 +67,21 @@ build_site() {
   note "site: $SITE_STAGE/site ($(du -sh "$SITE_STAGE/site" | cut -f1))"
 }
 
+# Gradle's APKs of one type: emptied before each build, so that what
+# collect finds is this build's (a signed and an unsigned APK have different
+# names, and Gradle leaves the other one)
+apk_dir() { echo "$WEB_DIR/android/app/build/outputs/apk/$1"; }
+
 # the APKs Gradle made, named for the release page
 collect() {  # collect <debug|release>
   local type=$1 abi src
   mkdir -p "$APK_OUT"
+  rm -f "$APK_OUT"/pmb887x-"$VERSION"-*-"$type".apk "$APK_OUT"/pmb887x-"$VERSION"-*-"$type"-unsigned.apk
   for abi in arm64-v8a x86_64; do
-    src=$(ls "$WEB_DIR/android/app/build/outputs/apk/$type/"app-"$abi"-"$type"*.apk 2>/dev/null | head -1)
-    [ -n "$src" ] || die "no $type APK for $abi"
-    cp "$src" "$APK_OUT/pmb887x-$VERSION-$abi-$type$( [[ $src == *unsigned* ]] && echo -unsigned || true).apk"
+    src=("$(apk_dir "$type")"/app-"$abi"-"$type"*.apk)
+    [ -f "${src[0]}" ] || die "no $type APK for $abi"
+    [ ${#src[@]} = 1 ] || die "more than one $type APK for $abi: ${src[*]}"
+    cp "${src[0]}" "$APK_OUT/pmb887x-$VERSION-$abi-$type$( [[ ${src[0]} == *unsigned* ]] && echo -unsigned || true).apk"
   done
   note "APKs: $(ls "$APK_OUT"/pmb887x-"$VERSION"-*-"$type"*.apk | tr '\n' ' ')"
 }
@@ -89,8 +100,8 @@ for step in "${STEPS[@]}"; do
   case "$step" in
     qemu) "$ROOT/scripts/build-android-qemu.sh" ;;
     site) build_site ;;
-    apk) need_inputs; gradle assembleDebug; collect debug ;;
-    release) need_inputs; gradle assembleRelease; collect release ;;
+    apk) need_inputs; rm -rf "$(apk_dir debug)"; gradle assembleDebug; collect debug ;;
+    release) need_inputs; rm -rf "$(apk_dir release)"; gradle assembleRelease; collect release ;;
     test) gradle testDebugUnitTest ;;
     *) die "usage: $0 [qemu|site|apk|release|test]..." ;;
   esac

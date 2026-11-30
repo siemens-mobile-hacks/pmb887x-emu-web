@@ -80,6 +80,11 @@ unpack_src "$DL/pixman-$PIXMAN_VER.tar.xz" "pixman-$PIXMAN_VER"
 unpack_src "$DL/libslirp-v$SLIRP_VER.tar.gz" "libslirp-v$SLIRP_VER" "$ROOT/scripts/android/libslirp-resolv-conf.patch"
 
 LDFLAGS_ANDROID="-Wl,-z,max-page-size=16384"   # devices with 16 KB pages
+# what every build here is made with besides its sources: the NDK (its pins
+# are in android-sdk.sh) and scripts/android/, whose setjmp archive the link
+# reaches only through a flag ninja does not track
+TOOLCHAIN="NDK $NDK_VER $(cat "$ROOT/scripts/android-sdk.sh" "$ROOT"/scripts/android/*.patch \
+  "$ROOT"/scripts/android/setjmp-aarch64/* | sha256sum | cut -c1-16)"
 PGO=${PGO:-1}
 PGO_DIR="$DEPS/pgo"
 # the page's presets (site/fullflashes.js): board, then each file and its SHA-256
@@ -143,7 +148,7 @@ EOF
   meson_dep() {
     local name=$1 src=$2
     shift 2
-    local b="$dir/build-$name" stamp="$(cat "$src/.from") API $API $*"
+    local b="$dir/build-$name" stamp="$(cat "$src/.from") API $API $TOOLCHAIN $*"
     if [ "$(cat "$b/.done" 2>/dev/null)" != "$stamp" ]; then
       rm -rf "$b"
       meson setup "$b" "$src" --cross-file "$cross" --prefix "$prefix" --libdir lib \
@@ -181,7 +186,7 @@ qemu_abi() {
   shift 3
   mkdir -p "$qb"
   # one configure per tree, ABI and option set, as build-native.sh keeps its dir
-  conf="$(realpath "$SRC") $(sha256sum "$0" | cut -c1-16) API $API $*"
+  conf="$(realpath "$SRC") $(sha256sum "$0" | cut -c1-16) API $API $TOOLCHAIN $*"
   shift
   if [ ! -f "$qb/build.ninja" ] || [ "$(cat "$qb/.src" 2>/dev/null)" != "$conf" ]; then
     rm -rf "$qb"
@@ -202,7 +207,7 @@ qemu_abi() {
 pgo_profile() {
   local key
   key="$(git -C "$SRC" rev-parse HEAD 2>/dev/null || echo "$SRC") $(git -C "$SRC" diff HEAD 2>/dev/null | sha256sum | cut -c1-12)"
-  key+=" $(cat "$0" "$ROOT/tools/android-pgo-train.mjs" | sha256sum | cut -c1-16)"
+  key+=" $(cat "$0" "$ROOT/tools/android-pgo-train.mjs" | sha256sum | cut -c1-16) $TOOLCHAIN"
   [ "$(cat "$PGO_DIR/qemu.profdata.key" 2>/dev/null)" = "$key" ] && return 0
   local train=() t
   for t in "${PGO_TRAIN[@]}"; do

@@ -136,15 +136,8 @@ build_qemu() {
   mkdir -p "$BUILD"
   exec 8>"$QBUILD.lock"
   flock 8
-  # meson cannot move a build directory to another source tree
-  local info="$QBUILD/meson-info/meson-info.json" from
-  if [ -f "$info" ]; then
-    from="$(sed -nE 's/.*"source": *"([^"]*)".*/\1/p' "$info")"
-    [ "$(realpath -m -- "$from")" = "$(realpath -- "$SRC")" ] || rm -rf "$QBUILD"
-  fi
-  mkdir -p "$QBUILD"
 
-  local args=() want=(CONFIG_PAGE_DISPLAY CONFIG_SLIRP) target=qemu-system-arm env=() triple
+  local args=() want=(CONFIG_PAGE_DISPLAY CONFIG_SLIRP) target=qemu-system-arm env=() triple deps=""
   case "$OS" in
     linux)
       args=(--enable-lto --enable-pa)
@@ -160,6 +153,7 @@ build_qemu() {
       args=(--cross-prefix="$triple-" --enable-lto --enable-dsound)
       want+=(CONFIG_AUDIO_DSOUND)
       target=qemu-system-arm.exe
+      deps="llvm-mingw $LLVM_MINGW_VER $(cat "$MSYS2_SYSROOT/.pkgs")"
       ;;
     mac)
       cross_macos "$ARCH"
@@ -170,18 +164,27 @@ build_qemu() {
       # meson's entitlement step wants Apple's codesign: the unsigned binary
       # is built, and signed below
       target=qemu-system-arm-unsigned
+      deps="$(cat "$MAC/.built")"
       ;;
   esac
+  args=(--target-list=arm-softmmu --without-default-features -Dbuildtype=release
+    --disable-werror --disable-docs --disable-install-blobs --disable-tests
+    --disable-user --disable-qom-cast-debug --enable-trace-backends=nop
+    --enable-tcg --enable-pixman --enable-slirp "${args[@]}")
+  # A build directory is configured once, for one source tree, these options
+  # and these cross libraries (meson cannot move one to another tree): one
+  # configured otherwise is made afresh
+  local stamp
+  stamp="$(printf '%s\n' "$(realpath -- "$SRC")" "${args[@]}" "${env[@]}" "$deps")"
+  [ "$(cat "$QBUILD/.configured" 2>/dev/null)" = "$stamp" ] || rm -rf "$QBUILD"
+  mkdir -p "$QBUILD"
   (
     cd "$QBUILD"
     [ ${#env[@]} -eq 0 ] || export "${env[@]}"
-    [ -f Makefile ] || "$SRC/configure" \
-      --target-list=arm-softmmu \
-      --without-default-features \
-      -Dbuildtype=release \
-      --disable-werror --disable-docs --disable-install-blobs --disable-tests \
-      --disable-user --disable-qom-cast-debug --enable-trace-backends=nop \
-      --enable-tcg --enable-pixman --enable-slirp "${args[@]}"
+    if [ ! -f .configured ]; then
+      "$SRC/configure" "${args[@]}"
+      echo "$stamp" > .configured
+    fi
     for m in "${want[@]}"; do
       grep -q "^#define $m" config-host.h || die "$QBUILD is configured without $m"
     done
@@ -248,7 +251,9 @@ mac_check() {
   libs="$(llvm-objdump --macho --dylibs-used "$bin" | tail -n +2 | sed -E 's/^\s+//; s/ \(compat.*//')"
   grep -vxE '/usr/lib/libSystem\.B\.dylib|/usr/lib/libiconv\.2\.dylib|/System/Library/Frameworks/CoreFoundation\.framework/Versions/A/CoreFoundation' \
     <<<"$libs" && die "$bin loads more than libSystem, libiconv and CoreFoundation"
-  ! llvm-nm -m -u "$bin" | grep -w weak || die "$bin has weak imports: functions macOS $MAC_MIN may lack"
+  local syms
+  syms="$(llvm-nm -m -u "$bin")" || die "llvm-nm could not read $bin"
+  ! grep -w weak <<<"$syms" || die "$bin has weak imports: functions macOS $MAC_MIN may lack"
   python3 -I "$WEB_DIR/scripts/mac-sign-check.py" "$bin" --entitlement com.apple.security.cs.allow-jit ||
     die "$bin: its signature does not check out"
 }
@@ -317,7 +322,14 @@ pack() {
   [ -x "$QSTAGE/$EXE" ] || die "no staged qemu: run $0 --target $TARGET qemu first"
   [ -f "$SSTAGE/index.html" ] || die "no staged site: run $0 site first"
   cd "$WEB_DIR/desktop"
-  [ -x node_modules/.bin/electron-builder ] || npm ci
+  # node_modules as package-lock.json has it, after any change to it (an
+  # Electron bump): electron-builder packs node_modules/electron's
+  local lock
+  lock="$(sha256sum package-lock.json | cut -d' ' -f1)"
+  if [ "$(cat node_modules/.pmb-lock 2>/dev/null)" != "$lock" ]; then
+    npm ci
+    echo "$lock" > node_modules/.pmb-lock
+  fi
   local out="$BUILD/desktop-dist" eb=node_modules/.bin/electron-builder version dir app
   version="$(node -p 'require("./package.json").version')"
   PRODUCT="$(node -p 'require("./package.json").build.productName')"
