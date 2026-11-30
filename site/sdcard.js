@@ -323,6 +323,9 @@ export function readImage(img) {
   const fatSz = dv.getUint16(bs + 22, true);
   const tot = dv.getUint16(bs + 19, true) || dv.getUint32(bs + 32, true);
   if (!fatSz) throw new Error("FAT32 is not supported");
+  // a copy whose end is missing (a write cut short) would read as files of
+  // zeros and empty folders, and a pull would write those over the folder
+  if (bs + tot * SECTOR > img.length) throw new Error("the card image is cut short");
   const fatOff = bs + rsvd * SECTOR;
   const rootOff = fatOff + nfats * fatSz * SECTOR;
   const dataOff = rootOff + Math.ceil(rootEnts * 32 / SECTOR) * SECTOR;

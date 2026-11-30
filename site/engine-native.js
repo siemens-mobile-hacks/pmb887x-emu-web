@@ -129,6 +129,7 @@ export class NativeEngine {
     // card image before an insert). They come back when the run ends, so
     // Restart and the downloads read them as they do on wasm.
     this.files = new Map();
+    this.putSize = new Map();  // a /data file written during the run -> its size
     this.env = {};
     this.serialPath = SERIAL_LOG;   // CHAN 0, the guest's serial port
     this.onSerialBytes = null;
@@ -234,7 +235,10 @@ export class NativeEngine {
     // carry that whole buffer across the port
     if (bytes.byteLength !== bytes.buffer.byteLength) bytes = bytes.slice();
     this.files.set(path, file(bytes));
-    if (this.running && path.startsWith("/data/")) this.put(path, bytes, bytes.length);
+    if (this.running && path.startsWith("/data/")) {
+      this.putSize.set(path, bytes.length);
+      this.put(path, bytes, bytes.length);
+    }
   }
 
   // the page's copy, from byte `from` on: what the run left, once it has
@@ -394,7 +398,11 @@ export class NativeEngine {
     if (m.at + m.bytes.byteLength < m.size) return;
     this.incoming.delete(key);
     if (m.id === 0) {
-      this.files.set(m.path, file(buf));
+      // Shorter than the page wrote it: the run ended before its last pieces
+      // landed (a card image of Refresh contents, behind a Stop or a kill).
+      // The run never had that file whole; the page's copy is the file
+      if (buf.length >= (this.putSize.get(m.path) ?? 0)) this.files.set(m.path, file(buf));
+      else this.opts.printErr?.(`${m.path}: the run ended before it was written; the page's copy is kept`);
     } else {
       const r = this.reads.get(m.id);
       this.reads.delete(m.id);

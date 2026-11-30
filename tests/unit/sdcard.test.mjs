@@ -173,6 +173,22 @@ test("a broken cluster chain is an error, not a file cut short", async () => {
   assert.equal(text(dir.kids.get("big.bin").data), "on the disk");
 });
 
+test("an image cut short is an error, and the folder is untouched", async () => {
+  // R3-01: a run's card.img after one 8 MiB piece of Refresh contents' image
+  const root = new MemDir();
+  for (let i = 0; i < 12; i++) await put(root, `photo${String(i).padStart(2, "0")}.jpg`, String(i).repeat(1 << 20));
+  const music = await root.getDirectoryHandle("Music", { create: true });
+  for (let i = 0; i < 3; i++) await put(music, `song${i}.mp3`, String(i).repeat(512 << 10));
+  const sync = new CardSync({ dir: root });
+  const img = await sync.rebuild();
+  assert.ok(img.length > 8 << 20);
+  assert.throws(() => readImage(img.slice(0, 8 << 20)), /cut short/);
+  await assert.rejects(sync.pull(img.slice(0, 8 << 20)), /cut short/);
+  assert.equal(text(root.kids.get("photo11.jpg").data), "11".repeat(1 << 20));
+  assert.equal(text(music.kids.get("song2.mp3").data), "2".repeat(512 << 10));
+  assert.equal(await sync.pull(img), 0);
+});
+
 test("a conflict copy is written once, and never over a file on the disk", async () => {
   const root = new MemDir();
   await put(root, "n.txt", "base");

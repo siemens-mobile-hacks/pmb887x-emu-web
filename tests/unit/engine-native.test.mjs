@@ -261,6 +261,32 @@ test("native engine: a kill goes ahead of the pieces still to go, and none follo
   assert.equal(mod.running, true);   // until the host's exit
 });
 
+test("native engine: a card image the run's end cut short does not replace the page's copy", async () => {
+  const errs = [];
+  const { port, mod } = live(ALL, { printErr: (s) => errs.push(s) });
+  const img = new Uint8Array(40 << 20).fill(7);   // Refresh contents' new image: 5 pieces
+  mod.writeFile("/data/card.img", img);
+  mod.cardInsert("/data/card.img");
+  mod.kill();
+  // the run directory's copy after one piece, read back at the exit
+  port.onmessage({ data: piece(0, "/data/card.img", img.subarray(0, 8 << 20), 0, 8 << 20) });
+  port.onmessage({ data: piece(0, "/data/flash.bin", Uint8Array.of(1, 2), 0, 2) });
+  port.onmessage({ data: { t: "exit", code: -1 } });
+  assert.equal(mod.size("/data/card.img"), 40 << 20);
+  assert.equal(mod.readFile("/data/card.img")[(40 << 20) - 1], 7);
+  assert.deepEqual([...mod.readFile("/data/flash.bin")], [1, 2]);
+  assert.match(errs.join("\n"), /card\.img: the run ended before it was written/);
+});
+
+test("native engine: a card image written whole comes back as the run left it", () => {
+  const { port, mod } = live();
+  mod.writeFile("/data/card.img", new Uint8Array(4));
+  const after = Uint8Array.of(1, 2, 3, 4);   // the phone wrote to it
+  port.onmessage({ data: piece(0, "/data/card.img", after, 0, 4) });
+  port.onmessage({ data: { t: "exit", code: 0 } });
+  assert.deepEqual([...mod.readFile("/data/card.img")], [1, 2, 3, 4]);
+});
+
 test("native engine: a kill before the start went ends the run at once", async () => {
   const port = fakePort();
   let code = null;
