@@ -19,6 +19,15 @@
 //   --secs     the deadline for each wait on the guest
 //   --mute     also boot twice with -audio wav and check MUTE: the power-on
 //              jingle silent when muted, as many frames, and sound otherwise
+//   --adb      on a phone over adb (doc/android.md § 7): --qemu (default the
+//              Android build of the phone's ABI, build/android-qemu/<abi>/),
+//              the board configs and both images are pushed to
+//              /data/local/tmp/pmb-proto, where the shell user may run them,
+//              and removed at the end. qemu serves its chardev and QMP on the
+//              phone's loopback, reached through the adb server
+//              (ADB_SERVER_SOCKET, tools/lib/adb.mjs). Not the app's SELinux
+//              domain: tools/android-smoke.mjs checks the app.
+//   --device   the phone's serial, when adb lists more than one
 //
 // The checks: HELLO comes first with the caps; a `-machine none` probe gets
 // the same HELLO and ends when the socket closes; FB frames arrive, the
@@ -39,11 +48,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { adbFor } from "./lib/adb.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const { values: opt } = parseArgs({
   options: {
-    qemu: { type: "string", default: path.join(ROOT, "build/qemu-native-build/qemu-system-arm") },
+    qemu: { type: "string" },
     flash: { type: "string", default: path.join(ROOT, "fullflashes/s75_working20060710172101.bin") },
     board: { type: "string", default: "siemens-s75" },
     "exit-flash": { type: "string", default: path.join(ROOT, "fullflashes/BROKEN)S66_no_recalc.bin") },
@@ -52,8 +62,16 @@ const { values: opt } = parseArgs({
     secs: { type: "string", default: "90" },
     mute: { type: "boolean", default: false },
     verbose: { type: "boolean", default: false },
+    adb: { type: "boolean", default: false },
+    device: { type: "string" },
   },
 });
+if (opt.adb && opt.mute) throw new Error("--mute needs -audio wav, which the Android build does not have");
+const phone = opt.adb ? adbFor(opt.device ?? process.env.ANDROID_SERIAL) : null;
+const PHONE_DIR = "/data/local/tmp/pmb-proto";
+opt.qemu ??= phone
+  ? path.join(ROOT, "build/android-qemu", phone.sh("getprop ro.product.cpu.abi") || "arm64-v8a", "libqemu-system-arm.so")
+  : path.join(ROOT, "build/qemu-native-build/qemu-system-arm");
 const DEADLINE_MS = Number(opt.secs) * 1000;
 const WANT_CAPS = Number(opt.caps);
 const BOARDS = process.env.PMB887X_BSP_DIR
@@ -92,6 +110,8 @@ class Link {
     sock.on("data", (d) => this.onData(d));
     sock.on("close", () => { this.closed = true; this.wake(); });
     sock.on("error", () => {});
+    // an adb stream comes paused, so nothing is read before the handlers
+    sock.resume();
   }
   onData(d) {
     this.chunks.push(d);
@@ -164,7 +184,72 @@ const children = new Set();
 process.on("exit", () => {
   for (const c of children) try { c.kill("SIGKILL"); } catch {}
   fs.rmSync(TMP, { recursive: true, force: true });
+  // a qemu the adb shell left running, and what was pushed
+  // (the bracket keeps pkill's pattern from matching this shell's own line)
+  phone?.run(["shell", `rm -rf ${PHONE_DIR}; pkill -9 -f '${PHONE_DIR.slice(0, -1)}[${PHONE_DIR.at(-1)}]/qemu'`]);
 });
+
+// --adb: the binary, the board configs and both images on the phone
+function pushToPhone() {
+  phone.sh(`rm -rf ${PHONE_DIR}; mkdir -p ${PHONE_DIR}`);
+  const push = (from, to) => {
+    const r = phone.run(["push", from, to]);
+    if (r.status !== 0) throw new Error(`adb push ${from}: ${(r.stderr || r.stdout).trim()}`);
+  };
+  push(opt.qemu, `${PHONE_DIR}/qemu`);
+  phone.sh(`chmod 755 ${PHONE_DIR}/qemu`);
+  push(BOARDS, `${PHONE_DIR}/board`);
+  push(opt.flash, `${PHONE_DIR}/flash.bin`);
+  push(opt["exit-flash"], `${PHONE_DIR}/exit.bin`);
+}
+const onPhone = (file) => (!phone ? file : file === opt.flash ? `${PHONE_DIR}/flash.bin`
+  : file === opt["exit-flash"] ? `${PHONE_DIR}/exit.bin` : file);
+
+// qemu with the args and env, here or in the phone's adb shell
+function spawnQemu(args, env, stdio) {
+  if (!phone) return spawn(opt.qemu, args, { env: { ...process.env, ...env }, stdio });
+  const q = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
+  const vars = Object.entries(env).map(([k, v]) => `${k}=${q(v)}`).join(" ");
+  return phone.spawn(["shell", `cd ${PHONE_DIR} && exec env ${vars} ${PHONE_DIR}/qemu ${args.map(q).join(" ")}`], { stdio });
+}
+
+// qemu's end of a link: here a Unix socket the tool listens on; on a phone a
+// port of its loopback that qemu serves (it says when it waits there) and the
+// adb server connects to
+let sockN = 0;
+async function launch(args, env = {}, ms = 20000) {
+  let server = null, accepted = null, chardev, port = 0;
+  if (!phone) {
+    const sockPath = path.join(TMP, `pg${sockN++}.sock`);
+    server = net.createServer();
+    await new Promise((r) => server.listen(sockPath, r));
+    accepted = new Promise((r) => server.once("connection", r));
+    chardev = `socket,id=pg,path=${sockPath}`;
+  } else {
+    port = 20000 + ((process.pid + 7919 * sockN++) % 20000);
+    chardev = `socket,id=pg,host=127.0.0.1,port=${port},server=on,wait=on`;
+  }
+  const child = spawnQemu(["-display", "page,chardev=pg", "-chardev", chardev, ...args], env, ["ignore", "pipe", "pipe"]);
+  children.add(child);
+  let stderr = "";
+  child.stdout.on("data", (d) => { stderr += d; });
+  child.stderr.on("data", (d) => { stderr += d; log(String(d).trimEnd()); });
+  const exited = new Promise((r) => child.on("exit", (code, sig) => {
+    children.delete(child);
+    r({ code, sig });
+  }));
+  let gone = false;
+  exited.then(() => { gone = true; });
+  const connected = phone ? (async () => {
+    for (const end = Date.now() + ms; !gone && Date.now() < end; await sleep(100)) {
+      if (stderr.includes("waiting for connection")) return phone.open(`tcp:${port}`).catch(() => null);
+    }
+    return null;
+  })() : accepted;
+  const sock = await Promise.race([connected, exited.then(() => null), sleep(ms).then(() => null)]);
+  server?.close();
+  return { sock, child, exited, stderr: () => stderr };
+}
 
 // OTP words from IMEI/ESN, as scripts/run-native.sh derives them
 function otpEnv() {
@@ -181,35 +266,15 @@ function otpEnv() {
   return { PMB887X_FLASH0_OTP0: otp0, PMB887X_FLASH0_OTP1: otp1 };
 }
 
-let sockN = 0;
-// Listens on a fresh Unix socket, starts qemu with `-display page` on it and
-// resolves with the accepted link and the child.
+// Starts qemu with `-display page` on a fresh link and resolves with the
+// connected link and the child.
 async function startQemu(args, env = {}) {
-  const sockPath = path.join(TMP, `pg${sockN++}.sock`);
-  const server = net.createServer();
-  await new Promise((r) => server.listen(sockPath, r));
-  const accepted = new Promise((r) => server.once("connection", r));
-  const child = spawn(opt.qemu, [
-    "-display", "page,chardev=pg",
-    "-chardev", `socket,id=pg,path=${sockPath}`,
-    ...args,
-  ], { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
-  children.add(child);
-  let stderr = "";
-  child.stdout.on("data", (d) => { stderr += d; });
-  child.stderr.on("data", (d) => { stderr += d; log(String(d).trimEnd()); });
-  const exited = new Promise((r) => child.on("exit", (code, sig) => {
-    children.delete(child);
-    r({ code, sig });
-  }));
-  const sock = await Promise.race([accepted, exited.then(() => null),
-    sleep(20000).then(() => null)]);
-  server.close();
+  const { sock, child, exited, stderr } = await launch(args, env);
   if (!sock) {
     child.kill("SIGKILL");
-    throw new Error(`qemu did not connect: ${stderr.slice(-2000)}`);
+    throw new Error(`qemu did not connect: ${stderr().slice(-2000)}`);
   }
-  return { link: new Link(sock), child, exited, stderr: () => stderr };
+  return { link: new Link(sock), child, exited, stderr };
 }
 
 async function waitExit(q, ms) {
@@ -223,12 +288,12 @@ function bootArgs(extra = [], board = opt.board, flash = opt.flash) {
   if (!fs.existsSync(config)) throw new Error(`no board config ${config}`);
   if (!fs.existsSync(flash)) throw new Error(`no fullflash ${flash}`);
   return {
-    env: { PMB887X_BOARD: config, PMB887X_STARTUP: "ONLINE", ...otpEnv() },
+    env: { PMB887X_BOARD: phone ? `${PHONE_DIR}/board/${board}.toml` : config, PMB887X_STARTUP: "ONLINE", ...otpEnv() },
     args: [
       "-machine", "pmb887x,gsm-network=gsm0",
       "-accel", "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
       // never writable: the firmware would rewrite the shared image's FFS
-      "-drive", `if=pflash,format=raw,file=${flash},readonly=on`,
+      "-drive", `if=pflash,format=raw,file=${onPhone(flash)},readonly=on`,
       "-chardev", "page-serial,id=ser", "-serial", "chardev:ser",
       "-chardev", "page-relay,id=gsmrelay", "-object", "gsm-bts,id=gsm0,relay=gsmrelay",
       "-device", "gsm-sim,operator=00101",
@@ -240,9 +305,16 @@ function bootArgs(extra = [], board = opt.board, flash = opt.flash) {
 
 // ---- QMP, for the accessory's QOM property ---------------------------------
 
-async function qmpOpen(sockPath) {
-  for (let i = 0; i < 50 && !fs.existsSync(sockPath); i++) await sleep(100);
-  const sock = net.connect(sockPath);
+// where: a Unix socket's path, or on a phone the loopback port qemu serves
+async function qmpOpen(where) {
+  let sock;
+  if (phone) {
+    sock = await phone.open(`tcp:${where}`);
+  } else {
+    for (let i = 0; i < 50 && !fs.existsSync(where); i++) await sleep(100);
+    sock = net.connect(where);
+    await new Promise((r, j) => { sock.once("connect", r); sock.once("error", j); });
+  }
   let buf = "";
   const pending = [];
   sock.on("data", (d) => {
@@ -256,7 +328,7 @@ async function qmpOpen(sockPath) {
       if ("return" in msg || "error" in msg) pending.shift()?.(msg);
     }
   });
-  await new Promise((r, j) => { sock.once("connect", r); sock.once("error", j); });
+  sock.resume();
   const cmd = (execute, args) => new Promise((r) => {
     pending.push(r);
     sock.write(JSON.stringify(args ? { execute, arguments: args } : { execute }) + "\n");
@@ -286,22 +358,16 @@ async function qomFind(qmp, type, root = "/machine", depth = 4) {
 // ---- the checks ---------------------------------------------------------------
 
 async function main() {
+  if (phone) {
+    pushToPhone();
+    log(`pushed to ${PHONE_DIR} on ${phone.serial ?? "the phone"}`);
+  }
   // 1. -machine none: HELLO, then the socket closes and qemu ends
   {
-    const sockPath = path.join(TMP, "probe.sock");
-    const server = net.createServer();
-    await new Promise((r) => server.listen(sockPath, r));
-    const accepted = new Promise((r) => server.once("connection", r));
     const t0 = Date.now();
-    const child = spawn(opt.qemu, ["-machine", "none", "-monitor", "none",
-      "-display", "page,chardev=pg", "-chardev", `socket,id=pg,path=${sockPath}`],
-      { stdio: ["ignore", "ignore", "pipe"] });
-    children.add(child);
-    let err = "";
-    child.stderr.on("data", (d) => { err += d; });
-    const exited = new Promise((r) => child.on("exit", (code) => { children.delete(child); r(code); }));
-    const sock = await Promise.race([accepted, sleep(10000).then(() => null)]);
-    server.close();
+    const probe = await launch(["-machine", "none", "-monitor", "none"], {}, 10000);
+    const { sock } = probe;
+    const exited = probe.exited.then((e) => e.code);
     let hello = null;
     if (sock) {
       const link = new Link(sock);
@@ -314,15 +380,16 @@ async function main() {
         `caps=0x${caps.toString(16)} ${capsText(caps)}`);
       sock.destroy();
     } else {
-      check("probe: HELLO first (-machine none)", false, `no connection: ${err.slice(-300)}`);
+      check("probe: HELLO first (-machine none)", false, `no connection: ${probe.stderr().slice(-300)}`);
     }
     const code = await Promise.race([exited, sleep(10000).then(() => "timeout")]);
     check("probe: closing the socket ends qemu, exit 0", code === 0, `exit=${code} after ${Date.now() - t0} ms`);
   }
 
   // 2. the S75
-  const qmpPath = path.join(TMP, "qmp.sock");
-  const { env, args } = bootArgs(["-audio", "none", "-qmp", `unix:${qmpPath},server=on,wait=off`]);
+  const qmpPath = phone ? 40000 + (process.pid % 20000) : path.join(TMP, "qmp.sock");
+  const qmpArg = phone ? `tcp:127.0.0.1:${qmpPath},server=on,wait=off` : `unix:${qmpPath},server=on,wait=off`;
+  const { env, args } = bootArgs(["-audio", "none", "-qmp", qmpArg]);
   const t0 = Date.now();
   const q = await startQemu(args, env);
   const L = q.link;
@@ -572,7 +639,7 @@ try {
   check("run", false, e.stack.split("\n").slice(0, 3).join(" / "));
 }
 const w = Math.max(...results.map((r) => r.name.length));
-console.log(`page protocol, ${path.relative(ROOT, opt.qemu)}`);
+console.log(`page protocol, ${path.relative(ROOT, opt.qemu)}${phone ? ` on ${phone.sh("getprop ro.product.model")} (adb)` : ""}`);
 for (const r of results) {
   console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.name.padEnd(w)}  ${r.detail}`);
   if (!r.ok) failed = true;
