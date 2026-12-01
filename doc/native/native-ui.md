@@ -867,6 +867,10 @@ the noise.
   - The uninstaller, run with `/S`, removes the app, and the run
     directories a terminated app left in `%TEMP%` (those with the bridge's
     `.owner` file; `customUnInstall`). Other `pmb887x-*` entries stay.
+    It also removes the copy of the installer electron-builder keeps for
+    its updater (`%LOCALAPPDATA%\pmb887x-desktop-updater`, 111 MB; the app
+    has no updater), except in an update. The profile (`%APPDATA%\pmb887x
+    emulator`) stays.
 - **Why the installer needs its own running-app check.** The check is
   `platforms/desktop/installer.nsh`, wired in through `nsis.include`.
   - electron-builder's own check asks PowerShell (`Get-CimInstance

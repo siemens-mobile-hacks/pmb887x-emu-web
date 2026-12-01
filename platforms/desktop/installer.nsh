@@ -173,7 +173,12 @@
 ; customUnInstall: what an app that was terminated (above, or by the user)
 ; left in %TEMP%: its run, probe and link directories, a run's with a copy
 ; of the user's flash and card.  Only those with bridge.mjs's .owner file,
-; as the app's own sweepRuns; the app's processes are gone by now
+; as the app's own sweepRuns; the app's processes are gone by now.
+;
+; Then the copy of the installer electron-builder keeps for its updater
+; (%LOCALAPPDATA%\pmb887x-desktop-updater, 111 MB), which nothing uses: the
+; app has no updater.  Not in an update, whose new installer may have just
+; put it there.  The profile (%APPDATA%) stays, as electron-builder leaves it
 !macro customUnInstall
   Push $0
   Push $1
@@ -185,6 +190,22 @@
     FindNext $0 $1
   ${Loop}
   FindClose $0
+  !ifdef APP_INSTALLER_STORE_FILE
+    ${IfNot} ${isUpdated}
+      ; the copy is per user whatever the install's mode, as the installer wrote it
+      ${If} $installMode == "all"
+        SetShellVarContext current
+      ${EndIf}
+      ${GetParent} "$LOCALAPPDATA\${APP_INSTALLER_STORE_FILE}" $0
+      ${If} $0 != ""
+      ${AndIf} $0 != "$LOCALAPPDATA"
+        RMDir /r "$0"
+      ${EndIf}
+      ${If} $installMode == "all"
+        SetShellVarContext all
+      ${EndIf}
+    ${EndIf}
+  !endif
   Pop $1
   Pop $0
 !macroend
