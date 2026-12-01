@@ -27,21 +27,33 @@ for (const f of [...files, ...submodules])
 
 const under = (p, dir) => p === dir || p.startsWith(dir + "/");
 
-// The text GitHub shows for a heading: its inline markup gone
+const ENTITY = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+
+// The text GitHub shows for a heading: its inline markup gone.  Code spans
+// keep theirs.  * and ~ need no unwrapping, the slug drops them, but _ is
+// kept, so only an _ that can open or close emphasis goes, not snake_case's.
 function headingText(s) {
-  return s
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/<[^>]+>/g, "")
-    .replace(/(`+)(.*?)\1/g, "$2")
-    .replace(/(\*\*|__|\*|_|~~)(?=\S)(.+?)(?<=\S)\1/g, "$2");
+  return s.split(/(`+)(.*?)\1/).map((part, i) => {
+    if (i % 3 === 2) return part;
+    if (i % 3 === 1) return "";
+    return part
+      .replace(/\\_/g, "")
+      .replace(/!?\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])/g, "$1")
+      .replace(/<\/?[A-Za-z][^>]*>/g, "")
+      .replace(/(?<![\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\1(?![\p{L}\p{N}_])/gu, "$2")
+      .replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (e, d, x, n) =>
+        d ? String.fromCodePoint(+d) : x ? String.fromCodePoint(parseInt(x, 16)) : ENTITY[n.toLowerCase()] ?? e)
+      .replace(//g, "_");
+  }).join("");
 }
 
 // github-slugger: lowercase, drop what is neither a letter, a digit, a
-// space, - nor _, spaces to -, and a repeated slug gets -1, -2, ...
+// space, - nor _, spaces to -, and a repeated slug gets -1, -2, ...  Its
+// digits are Nd and Nl: ² and ½ go.
 function slugger() {
   const seen = new Map();
   return (text) => {
-    const base = text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "").replace(/ /g, "-");
+    const base = text.toLowerCase().replace(/[^\p{L}\p{M}\p{Nd}\p{Nl}\p{Pc} -]/gu, "").replace(/ /g, "-");
     let slug = base;
     while (seen.has(slug)) {
       seen.set(base, seen.get(base) + 1);
@@ -52,39 +64,60 @@ function slugger() {
   };
 }
 
-// The lines outside fenced code: with inline code and HTML comments blanked,
-// and as written
+// The lines outside fenced code and HTML comments: with inline code blanked
+// too, and without.  A fence inside a list item is indented past 3 spaces,
+// so any indent opens one.
 function proseLines(text) {
   const out = [];
   let fence = null;
+  let comment = false;
   for (const [i, line] of text.split("\n").entries()) {
-    const m = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    const m = line.match(/^\s*(`{3,}|~{3,})/);
     if (fence) {
       if (m && m[1][0] === fence[0] && m[1].length >= fence.length && !line.slice(m[0].length).trim()) fence = null;
       continue;
     }
+    let raw = line;
+    if (comment) {
+      const end = raw.indexOf("-->");
+      if (end < 0) continue;
+      raw = " ".repeat(end + 3) + raw.slice(end + 3);
+      comment = false;
+    }
     if (m) { fence = m[1]; continue; }
-    out.push([i + 1, line.replace(/(`+)(?:(?!\1).)+?\1/g, (s) => " ".repeat(s.length)).replace(/<!--.*?-->/g, ""), line]);
+    raw = raw.replace(/<!--.*?-->/g, "");
+    const open = raw.indexOf("<!--");
+    if (open >= 0) { raw = raw.slice(0, open); comment = true; }
+    out.push([i + 1, raw.replace(/(`+)(?:(?!\1).)+?\1/g, (s) => " ".repeat(s.length)), raw]);
   }
   return out;
 }
+
+const CONTAINER = /^(?:\s*(?:>\s?|[-*+]\s+|\d{1,9}[.)]\s+))*/;
 
 const anchorCache = new Map();
 function anchors(file) {
   if (anchorCache.has(file)) return anchorCache.get(file);
   const ids = new Set();
   const slug = slugger();
+  // a setext heading's text is the paragraph above its === or --- line
+  let para = [];
   for (const [, line, raw] of proseLines(fs.readFileSync(path.join(root, file), "utf8"))) {
-    const h = raw.match(/^ {0,3}#{1,6}(?:\s+(.*?))?(?:\s+#+)?\s*$/);
-    if (h) ids.add(slug(headingText(h[1] || "").trim()));
-    for (const a of line.matchAll(/<a\s[^>]*?\b(?:id|name)\s*=\s*["']([^"']+)["']/gi)) ids.add(a[1]);
+    const inner = raw.replace(CONTAINER, "");
+    const atx = inner.match(/^ {0,3}#{1,6}(?:\s+(.*?))?(?:\s+#+)?\s*$/);
+    const setext = !atx && para.length && /^ {0,3}(?:=+|-+)\s*$/.test(raw);
+    if (atx) ids.add(slug(headingText(atx[1] || "").trim()));
+    if (setext) ids.add(slug(headingText(para.join(" ")).trim()));
+    para = atx || setext || !raw.trim() || inner !== raw || /^\s*(?:[|<]|(?:[-*_]\s*){3,}$)/.test(raw) ? [] : [...para, raw.trim()];
+    for (const a of line.matchAll(/<[A-Za-z][\w-]*\s[^>]*?\bid\s*=\s*["']([^"']+)["']/g)) ids.add(a[1]);
+    for (const a of line.matchAll(/<a\s[^>]*?\bname\s*=\s*["']([^"']+)["']/gi)) ids.add(a[1]);
   }
   anchorCache.set(file, ids);
   return ids;
 }
 
 const LINK = /\]\(\s*(<[^>]*>|[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/g;
-const REFDEF = /^ {0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)/;
+const REFDEF = /^ {0,3}\[[^\]^][^\]]*\]:\s*(<[^>]*>|\S+)/;
 const HTML = /<(?:a|img)\s[^>]*?\b(?:href|src)\s*=\s*["']([^"']*)["']/gi;
 
 function check(file, target) {

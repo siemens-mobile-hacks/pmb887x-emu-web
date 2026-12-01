@@ -42,6 +42,29 @@ const GOOD = {
   "site/a.txt": "a\n",
 };
 
+test("doclinks: GitHub's ids for snake_case, entities, setext, quoted and HTML headings", () => {
+  const r = run(tree({
+    ...GOOD,
+    "doc/ids.md": [
+      "## gate_lint_make & _em_ &amp; a < b",
+      "Setext title",
+      "------------",
+      "> ## Quoted",
+      '<h3 id="raw">Raw</h3>',
+      "[a](#gate_lint_make--em--a--b) [b](#setext-title) [c](#quoted) [d](#raw)",
+      "- item",
+      "  ```",
+      "  [code in a list](gone.md)",
+      "  ```",
+      "<!--",
+      "[commented out](gone.md)",
+      "-->",
+      "[^1]: a footnote, not a link",
+    ].join("\n"),
+  }));
+  assert.equal(r.status, 0, r.stderr);
+});
+
 test("doclinks: files, folders, anchors, the handoff and external links pass", () => {
   const r = run(tree(GOOD));
   assert.equal(r.status, 0, r.stderr);
