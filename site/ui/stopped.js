@@ -131,8 +131,9 @@ export function stoppedView(st = U.S.stopped) {
   if (!st) return null;
   const desk = U.layout === "desktop";
   const head = st.secs != null ? `Last screen · ${fmtRun(st.secs)}:` : "Last screen:";
-  // a Firmware EXIT's own popup is over the last screen; its reason says what next
-  const reason = reasonView(st.reason.kind === "exit" ? { ...st.reason, kind: "x" } : st.reason);
+  // a Firmware EXIT's own popup over the last screen says the phone stopped
+  // itself, so only the reason's advice is left to say
+  const reason = st.exit ? (st.reason.small ? txt(st.reason.small) : null) : reasonView(st.reason);
   let body;
   if (desk) {
     body = h("div", { class: "cols stopcols" },
@@ -141,7 +142,7 @@ export function stoppedView(st = U.S.stopped) {
   } else {
     body = [
       h("div", { class: "stopfit", ref: (el) => fitShot(el, st) },
-        reason, next(st), keepWarning(), lastScreen(st), saves(st)),
+        reason, lastScreen(st), keepWarning(), next(st), saves(st)),
       report(),
     ];
   }
