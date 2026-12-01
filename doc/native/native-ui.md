@@ -197,31 +197,32 @@ commit per mechanism, first written on `827e5a7e62` as the local branch
 `page-upstream`, rebased onto smh/master `96ef1208ad`, and rewritten after an
 upstream maintainer's review (2026-12-01: fork markers out, the fix-up
 commits folded into the commits they fix, the protocol documented in
-`docs/interop/page-protocol.rst` and `qemu-options.hx`, no trailers):
+`docs/interop/page-protocol.rst` and `qemu-options.hx`, no trailers), then
+again for a review of its comments:
 
 | Commit | Adds | From the fork | HELLO caps |
 |---|---|---|---|
-| `1273e0ffea` | `ui/page.c`, `page.h`, `page-ipc.c`; `CONFIG_PAGE_DISPLAY`; the QAPI display `page`; the protocol document | `e0fe2217ae`, with `b781d4a2ce`'s relay half and `354c7fbd99` | `0x3`: KEYS_TIMED, ACCESSORY |
-| `060f2489fa` | the output mute (`audio_set_output_muted`) | | |
-| `d3dcbe53be` | `MUTE` | | `0x103` |
-| `c5d48b81e3` | `REC`, `REC_AUDIO` | | `0x303` |
-| `a5b140583c` | `REC_AUDIO`'s `END` | `d5cdf391b9` | `0x303` |
-| `f38d2f4db8` | `PAUSE`; paused, no `STATUS` and no console poll | `d7cdfa36b1`, with `b781d4a2ce`'s `PAUSE` half | `0x703` |
-| `81784f575a` | `token-secret=`, the Windows link's token | `9be6615d90` | `0x703` |
-| `7c9bdca45c` | builds without POSIX shared memory | `896e04e2d4` (`upstream-posix-shm`) | |
-| `73ae4ca94b` | Android's heap tags off | `72f5f518de`, `1269c74c13`, `39d41265ae`, `ed723d6f85`, `24456b8d36` | |
-| `07a57dc89f` | macOS's `sys/mount.h` without IOKit | `d252f67213` | |
-| `64f73ca0ac` | no `__try1` handler around Windows' `closesocket` | `7bf3040bcb` | |
-| `3b4e1e4bb8` | the wasm audiodev | `4f3bc15b3a`, `9b7f9c3398`, `6e821e08b6`, `ab1b086728`, `e1d27d837b`, `a357f7ab05` | |
-| `42c5ff9953` | the CFI flash writeback BH | merge `d7fab9092f` | |
-| `fce933374b` | the SD card's wasm I/O | `9280184fb8`, `c4c0a62371` | |
+| `3abb5d2f37` | `ui/page.c`, `page.h`, `page-ipc.c`; `CONFIG_PAGE_DISPLAY`; the QAPI display `page`; the protocol document | `e0fe2217ae`, with `b781d4a2ce`'s relay half and `354c7fbd99` | `0x3`: KEYS_TIMED, ACCESSORY |
+| `cf9323e9cb` | the output mute (`audio_set_output_muted`) | | |
+| `dc355b062f` | `MUTE` | | `0x103` |
+| `f0db34e5bd` | `REC`, `REC_AUDIO` | | `0x303` |
+| `e284345c45` | `REC_AUDIO`'s `END` | `d5cdf391b9` | `0x303` |
+| `d45cffe021` | `PAUSE`; paused, no `STATUS` timer and no console poll | `d7cdfa36b1`, with `b781d4a2ce`'s `PAUSE` half | `0x703` |
+| `899253758f` | `token-secret=`, the Windows link's token | `9be6615d90` | `0x703` |
+| `6502802cd7` | builds without POSIX shared memory | `896e04e2d4` (`upstream-posix-shm`) | |
+| `376ce90b99` | Android's heap tags off | `72f5f518de`, `1269c74c13`, `39d41265ae`, `ed723d6f85`, `24456b8d36` | |
+| `3c1a22331d` | macOS's `sys/mount.h` without IOKit | `d252f67213` | |
+| `6e7a37f9de` | no `__try1` handler around Windows' `closesocket` | `7bf3040bcb` | |
+| `ad9b9b83c1` | the wasm audiodev | `4f3bc15b3a`, `9b7f9c3398`, `6e821e08b6`, `ab1b086728`, `e1d27d837b`, `a357f7ab05` | |
+| `fe79245a3a` | the CFI flash writeback BH | merge `d7fab9092f` | |
+| `afb002a99f` | the SD card's wasm I/O | `9280184fb8`, `c4c0a62371` | |
 
 It boots only with bsp `e0a5937`, the board data of upstream's keypad rework
 (`key-matrix`/`key-switch` devices in place of the `[keyboard]` tables);
-the fork merges the same pair. The commits from `7c9bdca45c` on are the
+the fork merges the same pair. The commits from `6502802cd7` on are the
 fork's changes that leave qemu's core alone and fix no bug
 ([wasm-fast-paths.md](../web/wasm-fast-paths.md), "Moved to ui"). The
-Asyncify onlylist stays on the fork. The fork merges `ui` (`9f4e2429a7`).
+Asyncify onlylist stays on the fork. The fork merges `ui` (`37c8ea151a`).
 
 - **The code is the fork's.** `ui/page.c`, `page.h` and `page-ipc.c` are
   the fork's (`41f1722973`) code; since the review their comments on `ui`
