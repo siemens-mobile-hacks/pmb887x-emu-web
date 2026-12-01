@@ -382,11 +382,14 @@ stage_win() {
 # allow-jit (platforms/desktop/scripts/mac-sign-check.py: rcodesign's verify wants a CMS
 # signature, which an ad hoc one lacks)
 mac_check() {
-  local bin=$1 cpu=ARM64 libs
+  local bin=$1 cpu=ARM64 libs hdr
   [ "$ARCH" = x64 ] && cpu=X86_64
-  llvm-objdump --macho --private-headers "$bin" | grep -A4 LC_BUILD_VERSION | grep -qx " *minos $MAC_MIN" ||
+  # read whole: a grep -q that stops early would end llvm-objdump by SIGPIPE,
+  # which pipefail counts as the check failing
+  hdr="$(llvm-objdump --macho --private-headers "$bin")"
+  grep -A4 LC_BUILD_VERSION <<<"$hdr" | grep -qx " *minos $MAC_MIN" ||
     die "$bin is not for macOS $MAC_MIN"
-  llvm-objdump --macho --private-headers "$bin" | grep -qE "^MH_MAGIC_64 +$cpu " || die "$bin is not $cpu"
+  grep -qE "^MH_MAGIC_64 +$cpu " <<<"$hdr" || die "$bin is not $cpu"
   libs="$(llvm-objdump --macho --dylibs-used "$bin" | tail -n +2 | sed -E 's/^\s+//; s/ \(compat.*//')"
   grep -vxE '/usr/lib/libSystem\.B\.dylib|/usr/lib/libiconv\.2\.dylib|/System/Library/Frameworks/CoreFoundation\.framework/Versions/A/CoreFoundation' \
     <<<"$libs" && die "$bin loads more than libSystem, libiconv and CoreFoundation"
@@ -569,7 +572,8 @@ pack() {
       done
       note "Depends: $shl"
       # package.json's deb.fpm adds it, by a path fpm reads from this folder
-      dpkg-deb -c "$out"/*-"$NOBLE_DEB".deb | grep -q '/usr/share/doc/pmb887x-desktop/copyright$' ||
+      # the listing read whole, as in mac_check
+      grep -q '/usr/share/doc/pmb887x-desktop/copyright$' <<<"$(dpkg-deb -c "$out"/*-"$NOBLE_DEB".deb)" ||
         die "the .deb has no copyright file"
       note "packages: $(cd "$out" && ls -1 ./*-"$NOBLE_DEB".deb ./*-"$appimage".AppImage | xargs du -h | tr '\n' ' ')"
       ;;
