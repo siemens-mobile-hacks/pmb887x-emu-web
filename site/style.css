@@ -209,7 +209,10 @@ button {
   white-space: nowrap; text-align: center; pointer-events: none;
 }
 body.show-key-hints .key-hint { display: block; }
-.keypad button:hover, .aux-keys-left button:hover, .aux-keys-right button:hover { border-color: var(--accent); }
+/* a touch leaves :hover on the last key tapped until another is touched */
+@media (hover: hover) {
+  .keypad button:hover, .aux-keys-left button:hover, .aux-keys-right button:hover { border-color: var(--accent); }
+}
 .keypad button:active, .keypad button.pressed,
 .aux-keys-left button:active, .aux-keys-left button.pressed,
 .aux-keys-right button:active, .aux-keys-right button.pressed {
