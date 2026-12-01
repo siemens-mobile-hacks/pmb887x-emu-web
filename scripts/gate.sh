@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run the correctness gates concurrently and print one verdict table.
 #
-#   scripts/gate.sh lint      # static checks, no builds: about a minute
+#   scripts/gate.sh lint      # static checks, no builds: seconds
 #   scripts/gate.sh quick     # after an edit, before believing a number
 #   scripts/gate.sh keep      # before committing a patch
 #   scripts/gate.sh close     # before the session's last commit
