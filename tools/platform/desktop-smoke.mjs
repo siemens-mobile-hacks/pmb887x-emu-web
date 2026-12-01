@@ -22,7 +22,8 @@
 // Chromium's sandbox off (a container has no setuid sandbox) and a profile
 // of its own, removed at the end.
 //
-// PASS when: the shell's qemu answers the caps probe; an own fullflash boots
+// PASS when: the shell's qemu answers the caps probe (with --caps, with
+// those HELLO caps, such as 0x703 for ui's qemu); an own fullflash boots
 // to a drawn LCD with the guest clock running; the UI has the mic, sound,
 // card refresh and network state the caps allow and none they don't, and no
 // relay; a timed key sequence is taken, spaced in guest time (the typing
@@ -50,9 +51,14 @@ import { leaveStopped, pressStart, pressStop, sel } from "../lib/page.mjs";
 import { ROOT, TOOLS } from "../lib/root.mjs";
 
 const a = parseArgs(process.argv.slice(2), {
-  values: ["app", "qemu", "flash", "preset", "secs", "wine"], flags: ["keep"],
-  usage: "xvfb-run -a node tools/platform/desktop-smoke.mjs [--app PATH] [--qemu PATH] [--flash FILE] [--preset ID] [--secs 120] [--keep] [--wine WINE]",
+  values: ["app", "qemu", "flash", "preset", "secs", "wine", "caps"], flags: ["keep"],
+  usage: "xvfb-run -a node tools/platform/desktop-smoke.mjs [--app PATH] [--qemu PATH] [--flash FILE] [--preset ID] [--secs 120] [--keep] [--wine WINE] [--caps 0x703]",
 });
+const WANT_CAPS = a.opt("caps") ? Number(a.opt("caps")) : null;
+if (WANT_CAPS !== null && !Number.isInteger(WANT_CAPS)) {
+  console.error(`desktop-smoke: --caps takes a number such as 0x703, not "${a.opt("caps")}"`);
+  process.exit(2);
+}
 const APP = a.opt("app") ? path.resolve(a.opt("app")) : null;
 if (APP && a.opt("qemu")) {
   console.error("desktop-smoke: --qemu is for a checkout; a packaged app (--app) runs its own qemu");
@@ -290,6 +296,8 @@ async function ownFlash(app) {
   const { page } = app;
   const info = await page.evaluate(() => window.pmbNative.caps());
   check("caps probe", info && info.version === 1, `version ${info?.version} caps 0x${(info?.caps ?? 0).toString(16)}`);
+  if (WANT_CAPS !== null)
+    check("HELLO caps", info?.caps === WANT_CAPS, `0x${(info?.caps ?? 0).toString(16)} (want 0x${WANT_CAPS.toString(16)})`);
 
   // Playwright sends no file over 50 MB to a browser it reached over CDP, so
   // the picker gets the path itself (the app runs on this machine)

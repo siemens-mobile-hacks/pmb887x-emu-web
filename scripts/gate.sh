@@ -9,17 +9,17 @@
 #
 # apps builds and checks the three products side by side: web is the quick
 # gate; desktop builds Linux's package with PGO=0 (scripts/build-desktop.sh)
-# and runs tools/platform/desktop-smoke.mjs on it; android builds both ABIs' APKs with
-# PGO=0 and the JVM tests (scripts/build-android.sh), runs
+# and runs tools/platform/desktop-smoke.mjs on it; android builds both ABIs'
+# APKs with PGO=0 and the JVM tests (scripts/build-android.sh), runs
 # tools/platform/page-proto-check.mjs on the x86_64 qemu on bionic
-# (scripts/android-bionic.sh), expecting the HELLO caps APP_CAPS (default
-# 0x703, ui's qemu: the qemu-native/ submodule), then
-# tools/platform/android-smoke.mjs on a device: the phone, when adb through the
-# Docker host's relay (ADB_RELAY, default tcp:172.17.0.1:5037) lists one,
-# force-stopped afterwards so that it charges; else, with a usable /dev/kvm,
-# an emulator
+# (scripts/android-bionic.sh), then tools/platform/android-smoke.mjs on a
+# device: the phone, when adb through the Docker host's relay (ADB_RELAY,
+# default tcp:172.17.0.1:5037) lists one, force-stopped afterwards so that
+# it charges; else, with a usable /dev/kvm, an emulator
 # (scripts/android-avd.sh), without the mic check (it has no audio
 # devices), stopped however the job ends; else that step is a SKIP.
+# desktop-smoke and page-proto-check expect the HELLO caps APP_CAPS
+# (default 0x703, ui's qemu: the qemu-native/ submodule).
 #
 # The PGO=0 qemus have build directories of their own, so a release build
 # after apps does not start over.  The rest is shared with the release
@@ -275,7 +275,7 @@ gate_apps_desktop() {
   local dir=linux-unpacked
   [ "$(uname -m)" != aarch64 ] || dir=linux-arm64-unpacked
   gate_step env PGO=0 bash "$ROOT/scripts/build-desktop.sh" --target linux qemu site pack &&
-    gate_step xvfb-run -a node "$ROOT/tools/platform/desktop-smoke.mjs" --app "$ROOT/build/desktop-dist/$dir/pmb887x-desktop"
+    gate_step xvfb-run -a node "$ROOT/tools/platform/desktop-smoke.mjs" --app "$ROOT/build/desktop-dist/$dir/pmb887x-desktop" --caps "$APP_CAPS"
 }
 
 gate_apps_android() {
