@@ -13,8 +13,8 @@ versatilepb perf bench + device-tax mirrors, `tools/bench/tcgbench.mjs`); both
 build on `baremetal/` (startup, linker script, compiler flags).
 `wasm/dispatchbench.mjs` is a standalone node microbenchmark of the
 wasm64 TB-to-TB transition (no build, no page; options in its header).
-`unit/` holds `node --test` suites for the page's pure modules and two of
-the tools' helpers: `node --test tests/unit/*.test.mjs`, milliseconds,
+`unit/` holds `node --test` suites for the page's pure modules and some of
+the tools' helpers and checks: `node --test tests/unit/*.test.mjs`, milliseconds,
 also the gate's `unit` job.
 
 | file | covers |
@@ -22,6 +22,7 @@ also the gate's `unit` job.
 | `argv.test.mjs` | `tools/lib/argv.mjs`: known options, flags and bare arguments; an unknown option, a missing value or a stray argument exits 2 |
 | `boards.test.mjs` | `site/features/boards.js`: `untar` (ustar prefix, pax/GNU long names), the `extends` chain and the readers on it (panel, SIM slot, accessories) |
 | `build-dirs.test.mjs` | `tools/lib/build-dirs.mjs` resolves the same build directories as `scripts/build-dirs.sh` (defaults, `WEB_BUILD`, relative paths) |
+| `doclinks.test.mjs` | `tools/checks/doclinks.mjs` on a small git tree: files, folders, heading ids (repeated headings, inline code), `<a id>`, the handoff and external links pass; a missing file, heading or reference target fails |
 | `exit-report.test.mjs` | `site/features/exit-report.js`: serial messages and the firmware EXIT dump (x75/x85, x65, none) |
 | `fullflashes.test.mjs` | `site/features/fullflashes.js`: device inference from file names, one rule per bsp phone board, detection, the Cache API entries |
 | `gprs-net.test.mjs` | `site/features/gprs-net.js` on a fake WebSocket: when it dials and redials, close reasons, traffic counts, the cell's `ms-state` |

@@ -14,7 +14,6 @@ One piece is ours, a fork feature: the **card assist** (`hw/arm/pmb887x/card-ass
 pmb887x-card-assist,id=card`). The firmware of most of these phones never looks at the card again after a mount
 (below), so a card changed under a running phone stays unseen; the assist makes the firmware's card server rescan and
 can ask the phone to unmount the card first. It is opt-in: without the object the card works as upstream has it.
-The probe that led to the first model is in [sd-card-probe.md](../sd-card-probe.md).
 
 ## Use
 

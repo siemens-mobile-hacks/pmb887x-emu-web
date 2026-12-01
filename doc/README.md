@@ -59,7 +59,7 @@ Fixes to upstream code that stay on `wasm-browser-port`: they never go on `ui` a
 |---|---|
 | `platforms/web/scripts/ninja-fast.sh` | incremental rebuild + deploy to `site/dist`, or to `$WEB_DIST` |
 | `scripts/gate.sh quick\|keep\|close` | builds the native references from `qemu-wasm/` as checked out, then every correctness gate, run concurrently, one verdict table |
-| `scripts/gate.sh lint` | the static checks, no builds, seconds: unit tests, `bash -n`, `node --check`, `py_compile`, the page's lists, the compose files |
+| `scripts/gate.sh lint` | the static checks, no builds, seconds: unit tests, `bash -n`, `node --check`, `py_compile`, the page's lists, the compose files, the docs' links (`tools/checks/doclinks.mjs`) |
 | `scripts/gate.sh apps` | the page (`quick`), the desktop app and the Android app (doc/native/android.md, "Testing without the phone") built with `PGO=0` and checked side by side; not alongside a release build |
 | `tools/perf/swab.sh` | paired free-run A/B of two dists built with `tools/perf/freerun.diff` |
 | `tools/perf/bootab.sh` | paired boot A/B of two dists, paced as on the page |

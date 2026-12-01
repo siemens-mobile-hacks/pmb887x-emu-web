@@ -30,9 +30,9 @@
 # replace the release packages of the same target: build those after it.
 #
 # lint is the unit tests, bash -n, node --check, py_compile, the page's
-# preload list, bundle-dist's page lists, the compose files and the
-# untracked handoff folder; a new static check (doclinks, boundaries) is
-# one more row of the lint tier below.  quick has 7 jobs, keep 14 and close
+# preload list, bundle-dist's page lists, the compose files, the untracked
+# handoff folder and the docs' links; a new static check is one more row
+# of the lint tier below.  quick has 7 jobs, keep 14 and close
 # 23 (--list names them).  Measured on
 # this host (32 cores) at aa89576 (2026-11-14): close took 905 s, against
 # 2631 s for its jobs one after another, which is the whole point.  It is
@@ -144,6 +144,7 @@ JOBS=(
   "bundle|lint|no|60|bash '$ROOT/platforms/web/scripts/bundle-dist.sh' --check"
   "handoff|lint|no|60|gate_lint_handoff"
   "compose|lint|no|120|gate_lint_compose"
+  "doclinks|lint|no|60|node '$ROOT/tools/checks/doclinks.mjs'"
   "opsuite|quick keep close|no|600|PORT_TCG=$PORT_TCG WASM=1 TCGISA_DIST=$DIST bash '$ROOT/scripts/run-tcg-isa.sh'"
   "boot-s75|quick keep close|yes|600|node '$ROOT/tools/checks/bootcheck.mjs' --port $PORT --dist $DIST --secs 150 --flash s75"
   "boot-el71|quick keep close|yes|600|node '$ROOT/tools/checks/bootcheck.mjs' --port $PORT --dist $DIST --secs 150 --flash el71"
