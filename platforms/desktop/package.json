@@ -40,7 +40,7 @@
       "extraResources": [{ "from": "../../build/desktop-qemu-linux-${arch}", "to": "qemu" }],
       "syncDesktopName": true,
       "category": "Development",
-      "maintainer": "siemens-mobile-hacks",
+      "maintainer": "siemens-mobile-hacks <perk11@perk11.info>",
       "synopsis": "Siemens and LG phone emulator (qemu-pmb887x)",
       "description": "Emulates Siemens and LG phones of the PMB887x family on a native qemu-pmb887x"
     },
