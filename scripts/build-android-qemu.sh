@@ -30,7 +30,9 @@
 # Ace it ran stopwatch 6 % and the KE970's boot 14 % faster
 # (doc/android.md section 7). The profile is kept until qemu's tree, this
 # script or the training changes; it needs node, debugfs, patchelf and the
-# presets' 470 MB. PGO=0 builds without it.
+# presets' 470 MB. PGO=0 builds without it, in $WEB_BUILD/android-deps/<abi>/
+# qemu-build-nopgo rather than qemu-build, so that a build of each kind stays
+# built; both are stripped into the same libqemu-system-arm.so.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -213,16 +215,18 @@ pgo_profile() {
 }
 
 build_abi() {
-  local abi=$1
+  local abi=$1 qb
   deps_abi "$abi"
+  qb="$dir/qemu-build"
   if [ "$PGO" = 1 ]; then
-    qemu_abi "$dir/qemu-build" "-fprofile-use=$PGO_DIR/qemu.profdata -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date -Wno-backend-plugin" "" \
+    qemu_abi "$qb" "-fprofile-use=$PGO_DIR/qemu.profdata -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date -Wno-backend-plugin" "" \
       "pgo $(cat "$PGO_DIR/qemu.profdata.key")" -Db_lto=true -Db_lto_mode=thin
   else
-    qemu_abi "$dir/qemu-build" "" "" plain
+    qb+=-nopgo
+    qemu_abi "$qb" "" "" plain
   fi
   mkdir -p "$OUT/$abi"
-  "$NDK_TC/bin/llvm-strip" -o "$OUT/$abi/libqemu-system-arm.so" "$dir/qemu-build/qemu-system-arm"
+  "$NDK_TC/bin/llvm-strip" -o "$OUT/$abi/libqemu-system-arm.so" "$qb/qemu-system-arm"
   echo "$abi: $OUT/$abi/libqemu-system-arm.so ($(stat -c %s "$OUT/$abi/libqemu-system-arm.so") bytes)"
 }
 

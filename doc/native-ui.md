@@ -621,7 +621,8 @@ are downloads pinned by URL and SHA-256 (`scripts/desktop-cross.sh`).
   `build/desktop-qemu-build-linux-<arch>/qemu-on-noble` runs the staged
   qemu the same way, for `tools/page-proto-check.mjs --qemu`.
 - **PGO and ThinLTO** (`PGO=1`, the default; `PGO=0` builds as before,
-  with full LTO and no profile). An instrumented Linux x64 build,
+  with full LTO and no profile, in `build/desktop-qemu-build-linux-<arch>-nopgo`,
+  so that the two kinds of build do not rebuild each other). An instrumented Linux x64 build,
   configured as the target's but without LTO, in
   `build/desktop-qemu-build-pgo-gen` (as deep as each target's directory,
   so the source paths in the profile's names are the ones every build

@@ -138,7 +138,9 @@ plain values from `B.s`.
   is kept until qemu's tree, the scripts or the tool change; a training
   costs about 6 minutes of the build and needs node, debugfs, patchelf and
   the presets (470 MB, pinned by SHA-256, in `$WEB_BUILD/pgo-flashes`).
-  `PGO=0` builds without it. Speed: section 7.
+  `PGO=0` builds without it, in `build/android-deps/<abi>/qemu-build-nopgo`
+  rather than `qemu-build`, so that the two kinds of build do not rebuild
+  each other. Speed: section 7.
 - **Result:** 29.5 MB stripped per ABI (30.6 MB without PGO), 5.9 MB
   gzipped (arm64); its `NEEDED` are `libc.so`, `libm.so` and `libdl.so`, its
   interpreter `/system/bin/linker64`.

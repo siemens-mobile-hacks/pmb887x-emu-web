@@ -41,7 +41,9 @@
 #       train it, the training or the host's clang changes; training takes an
 #       x86_64 host, node and the presets' 470 MB.  Windows and macOS build
 #       without it (why: below the target's setup).  PGO=0 builds Linux
-#       without it too, with full LTO.
+#       without it too, with full LTO, in $WEB_BUILD/desktop-qemu-build-T-nopgo
+#       (its qemu-on-noble too), so that a build of each kind stays built;
+#       both stage in $WEB_BUILD/desktop-qemu-T.
 # site  site/ without its build outputs, plus what the page loads from dist/
 #       on the desktop: boards.tar (packed here from the bsp, as
 #       scripts/pack-boards.sh packs it) and site/dist/siemens-recalc.{js,wasm}
@@ -122,6 +124,7 @@ esac
 # and Windows' ThinLTO with it left qemu_build_not_reached() calls in tcg/
 # that the link refused: Windows and macOS build without it
 [ "$PGO" != 1 ] || [ "$OS" = linux ] || PGO=0
+[ "$PGO" != 0 ] || [ "$OS" != linux ] || QBUILD+=-nopgo
 EXE=qemu-system-arm
 [ "$OS" = win ] && EXE=qemu-system-arm.exe
 
@@ -272,7 +275,10 @@ build_qemu() {
     return
   fi
 
-  # staged beside the last good stage, which it replaces once its checks pass
+  # staged beside the last good stage, which it replaces once its checks
+  # pass; the PGO=0 and PGO=1 builds have a stage and a lock in common
+  exec 9>"$QSTAGE.lock"
+  flock 9
   local final="$QSTAGE"
   QSTAGE="$final.new"
   rm -rf "$QSTAGE"

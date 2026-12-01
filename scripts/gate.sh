@@ -5,6 +5,19 @@
 #   scripts/gate.sh quick     # after an edit, before believing a number
 #   scripts/gate.sh keep      # before committing a patch
 #   scripts/gate.sh close     # before the session's last commit
+#   scripts/gate.sh apps      # the page, the desktop app and the Android app
+#
+# apps builds and checks the three products side by side: web is the quick
+# gate; desktop builds Linux's package with PGO=0 (scripts/build-desktop.sh)
+# and runs tools/desktop-smoke.mjs on it; android builds both ABIs' APKs with
+# PGO=0 and the JVM tests (scripts/build-android.sh), runs
+# tools/page-proto-check.mjs on the x86_64 qemu on bionic
+# (scripts/android-bionic.sh), then tools/android-smoke.mjs on a device:
+# the phone, when adb through the Docker host's relay (ADB_RELAY, default
+# tcp:172.17.0.1:5037) lists one, force-stopped afterwards so that it
+# charges; else, with /dev/kvm, an emulator (scripts/android-avd.sh); else
+# that step is a SKIP.  The PGO=0 builds have build directories of their
+# own, so a release build after it does not start over.
 #
 # lint is the unit tests, bash -n, node --check, py_compile, the page's
 # preload list, the compose files and the untracked handoff folder; a new
@@ -29,6 +42,7 @@
 #   --only a,b   run just these jobs;  --skip a,b  drops them (a name that
 #                is no job of any tier exits 2)
 #   --list       print the jobs of each tier and exit
+#   --dry-run    print what each job of the tier would run, and run nothing
 #
 # Why this can be parallel at all: a gate asks whether the guest reaches a
 # state, not how fast it got there.  Some ask it by a wall-clock deadline
@@ -55,10 +69,13 @@ TIER=keep
 ONLY=""
 SKIP=""
 LIST=0
+DRY_RUN=0
+ADB_RELAY="${ADB_RELAY:-tcp:172.17.0.1:5037}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    lint|quick|keep|close) TIER="$1"; shift ;;
+    lint|quick|keep|close|apps) TIER="$1"; shift ;;
+    --dry-run) DRY_RUN=1; shift ;;
     --dist) DIST="$2"; shift 2 ;;
     --port) PORT="$2"; shift 2 ;;
     --jobs) JOBS_MAX="$2"; shift 2 ;;
@@ -87,6 +104,8 @@ export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$ROOT/tools/chrome}
 # key-* 27 s, boot-ordered 754 s, lockstep-native 491 s, lockstep-full
 # 348 s, firefox 131 s, native 61 s, lockstep-wasm 67 s, ui 55 s), so a
 # loaded host does not reach it; a job that does is a FAIL marked TIMEOUT.
+# The apps jobs have not been timed yet: theirs are generous guesses for a
+# build from scratch.
 #
 # bootcheck and earlykey are one job per board rather than one job that
 # loops: the loop is what made this gate a ten-minute step.  The ORDERED
@@ -134,6 +153,9 @@ JOBS=(
   "ui|close|yes|600|PORT=$PORT node '$ROOT/tools/ui-acceptance.mjs' --flash s75"
   "card|close|yes|600|node '$ROOT/tools/cardcheck.mjs' --port $PORT --dist $DIST --flash el71"
   "cardfolder|close|yes|600|node '$ROOT/tools/cardfoldercheck.mjs' --port $PORT --dist $DIST --flash s75"
+  "web|apps|no|3600|gate_apps_web"
+  "desktop|apps|no|7200|gate_apps_desktop"
+  "android|apps|no|10800|gate_apps_android"
 )
 
 # ffboot reports in text, not an exit code: the Firefox module budget is
@@ -222,9 +244,94 @@ gate_lint_compose() {
   return "$rc"
 }
 
+# The apps jobs run their commands through gate_step, which only prints
+# them under --dry-run.  A step the job could not take (no device) is
+# written to GATE_NOTE, which the verdict table shows.
+gate_step() {
+  echo "+ $*"
+  [ "${GATE_DRY_RUN:-0}" = 1 ] || "$@"
+}
+
+gate_apps_web() {
+  gate_step bash "$ROOT/scripts/gate.sh" quick --port "$PORT" --dist "$DIST" || return
+  [ "${GATE_DRY_RUN:-0}" = 0 ] ||
+    bash "$ROOT/scripts/gate.sh" quick --port "$PORT" --dist "$DIST" --dry-run | sed 's/^/    /'
+}
+
+gate_apps_desktop() {
+  local dir=linux-unpacked
+  [ "$(uname -m)" != aarch64 ] || dir=linux-arm64-unpacked
+  gate_step env PGO=0 bash "$ROOT/scripts/build-desktop.sh" --target linux qemu site pack &&
+    gate_step xvfb-run -a node "$ROOT/tools/desktop-smoke.mjs" --app "$ROOT/build/desktop-dist/$dir/pmb887x-desktop"
+}
+
+gate_apps_android() {
+  gate_step env PGO=0 bash "$ROOT/scripts/build-android.sh" qemu site apk test &&
+    gate_step bash "$ROOT/scripts/android-bionic.sh" x86_64 &&
+    gate_step node "$ROOT/tools/page-proto-check.mjs" --qemu "$GATE_BUILD/android-bionic/x86_64/qemu" &&
+    gate_android_device
+}
+
+# the newest debug APK of an ABI
+gate_apk() {
+  local f
+  f="$(ls -t "$GATE_BUILD"/android-apk/pmb887x-*-"$1"-debug.apk 2>/dev/null | head -1)"
+  echo "${f:-$GATE_BUILD/android-apk/pmb887x-*-$1-debug.apk}"
+}
+
+gate_device_phone() {  # <adb> <serial> <abi>
+  local rc=0
+  gate_step env ADB_SERVER_SOCKET="$ADB_RELAY" node "$ROOT/tools/android-smoke.mjs" --device "$2" --apk "$(gate_apk "$3")" || rc=$?
+  gate_step timeout 5 env ADB_SERVER_SOCKET="$ADB_RELAY" "$1" -s "$2" shell am force-stop io.github.siemens_mobile_hacks.pmb887x
+  return "$rc"
+}
+
+# the emulator has an adb server of its own, here, not the relay's
+gate_device_emulator() {
+  local serial=SERIAL rc=0
+  echo "+ bash $ROOT/scripts/android-avd.sh start"
+  if [ "${GATE_DRY_RUN:-0}" = 0 ]; then
+    serial="$(bash "$ROOT/scripts/android-avd.sh" start)" || return 1
+    serial="${serial##*$'\n'}"
+  fi
+  gate_step env -u ADB_SERVER_SOCKET node "$ROOT/tools/android-smoke.mjs" --device "$serial" --apk "$(gate_apk x86_64)" || rc=$?
+  gate_step bash "$ROOT/scripts/android-avd.sh" stop
+  return "$rc"
+}
+
+gate_android_device() {
+  local adb="$GATE_BUILD/android-sdk/platform-tools/adb" serial abi
+  [ -x "$adb" ] || adb=adb
+  if [ "${GATE_DRY_RUN:-0}" = 1 ]; then
+    echo "+ timeout 5 env ADB_SERVER_SOCKET=$ADB_RELAY $adb devices"
+    echo "if that lists a phone SERIAL, its ABI from getprop ro.product.cpu.abi:"
+    gate_device_phone "$adb" SERIAL ABI | sed 's/^/  /'
+    echo "else if /dev/kvm exists (here: $([ -e /dev/kvm ] && echo yes || echo no)):"
+    gate_device_emulator | sed 's/^/  /'
+    echo "else: the device step is a SKIP"
+    return 0
+  fi
+  serial="$(ADB_SERVER_SOCKET="$ADB_RELAY" timeout 5 "$adb" devices 2>/dev/null | awk 'NR > 1 && $2 == "device" { print $1; exit }')"
+  if [ -n "$serial" ]; then
+    abi="$(ADB_SERVER_SOCKET="$ADB_RELAY" timeout 5 "$adb" -s "$serial" shell getprop ro.product.cpu.abi | tr -d '\r')"
+    echo "gate: the phone $serial ($abi) over $ADB_RELAY"
+    gate_device_phone "$adb" "$serial" "$abi"
+  elif [ -e /dev/kvm ]; then
+    echo "gate: no phone over $ADB_RELAY; an emulator, with /dev/kvm"
+    gate_device_emulator
+  else
+    echo "gate: no phone over $ADB_RELAY and no /dev/kvm: the device step is skipped"
+    echo "device step SKIP: no phone over adb, no /dev/kvm" >"$GATE_NOTE"
+  fi
+}
+
+GATE_BUILD="$(realpath -m -- "${WEB_BUILD:-$ROOT/build}")"
+
 # a job runs in a bash of its own under timeout
-export -f gate_firefox gate_lint_sh lint_js_file gate_lint_js gate_lint_py gate_lint_handoff gate_lint_compose
-export ROOT DIST
+export -f gate_firefox gate_lint_sh lint_js_file gate_lint_js gate_lint_py gate_lint_handoff gate_lint_compose \
+  gate_step gate_apps_web gate_apps_desktop gate_apps_android gate_apk gate_device_phone gate_device_emulator \
+  gate_android_device
+export ROOT DIST ADB_RELAY GATE_BUILD
 
 in_list() { case ",$2," in *,"$1",*) return 0 ;; *) return 1 ;; esac; }
 
@@ -240,7 +347,7 @@ for name in "${asked[@]}"; do
 done
 
 if [ "$LIST" = 1 ]; then
-  for t in lint quick keep close; do
+  for t in lint quick keep close apps; do
     printf '%-7s' "$t:"
     for j in "${JOBS[@]}"; do
       IFS='|' read -r name tiers _rest <<<"$j"
@@ -269,6 +376,38 @@ for j in "${selected[@]}"; do
   IFS='|' read -r _n _t srv _rest <<<"$j"
   [ "$srv" = yes ] && need_server=1
 done
+
+# The native jobs run the reference builds of qemu/ as it is checked out;
+# they are brought up to date before any job starts (below: incremental,
+# seconds when nothing changed).  Concurrent jobs must not each rebuild
+# them, and a lockstep job against a stale reference fails for nothing.
+need_jit=0 need_tci=0 need_plugins=0
+for name in "${names_selected[@]}"; do
+  case "$name" in
+    native|lockstep-wasm|lockstep-full) need_jit=1 ;;
+    opsuite|lockstep-native) need_jit=1 need_tci=1 ;;
+  esac
+  case "$name" in
+    native|lockstep-*) need_plugins=1 ;;
+  esac
+done
+
+if [ "$DRY_RUN" = 1 ]; then
+  echo "gate: tier=$TIER jobs=${#selected[@]} (--dry-run: nothing is run)"
+  [ "$need_server" = 0 ] || echo "first: a server of this checkout's site/ on port $PORT (scripts/serve-local.sh)"
+  [ "$need_jit" = 0 ] || echo "first: bash $ROOT/scripts/build-native.sh"
+  [ "$need_tci" = 0 ] || echo "first: bash $ROOT/scripts/build-native-tci.sh"
+  [ "$need_plugins" = 0 ] || echo "first: bash $ROOT/scripts/build-plugins.sh"
+  for j in "${selected[@]}"; do
+    IFS='|' read -r name _t _s limit cmd <<<"$j"
+    echo "[$name] time limit ${limit}s"
+    case "$cmd" in
+      gate_apps_*) GATE_DRY_RUN=1 bash -c "$cmd" | sed 's/^/  /' ;;
+      *) echo "  + $cmd" ;;
+    esac
+  done
+  exit 0
+fi
 
 # A gate stopped half way must not leave its jobs behind: their browsers and
 # the unpaced native qemus keep running on their own otherwise.  The same
@@ -370,20 +509,6 @@ fi
 mkdir -p "$ROOT/tests/results"
 LOGDIR="$(mktemp -d "$ROOT/tests/results/gate-$(date +%Y%m%d-%H%M%S)-XXXX")"
 
-# The native jobs run the reference builds of qemu/ as it is checked out;
-# bring them up to date before any job starts (incremental, seconds when
-# nothing changed).  Concurrent jobs must not each rebuild them, and a
-# lockstep job against a stale reference fails for nothing.
-need_jit=0 need_tci=0 need_plugins=0
-for name in "${names_selected[@]}"; do
-  case "$name" in
-    native|lockstep-wasm|lockstep-full) need_jit=1 ;;
-    opsuite|lockstep-native) need_jit=1 need_tci=1 ;;
-  esac
-  case "$name" in
-    native|lockstep-*) need_plugins=1 ;;
-  esac
-done
 if [ "$need_jit" = 1 ]; then
   echo "gate: native reference build (scripts/build-native.sh)"
   run_pre "$LOGDIR/build-native.log" bash "$ROOT/scripts/build-native.sh" ||
@@ -424,6 +549,7 @@ for j in "${selected[@]}"; do
   names+=("$name")
   while [ "${#live[@]}" -ge "$JOBS_MAX" ]; do reap_one; done
   (
+    export GATE_NOTE="$LOGDIR/$name.note"
     t0=$(date +%s)
     # timeout signals the job's whole process group; -k for one that
     # ignores the TERM.  Started in the background so that its pid, the
@@ -459,6 +585,7 @@ for name in "${names[@]}"; do
     *) verdict=FAIL; fail=1 ;;
   esac
   printf '%-16s %s%-7s%s %6ss  %s\n' "$name" "$color" "$verdict" "${color:+$plain}" "$secs" "$LOGDIR/$name.log"
+  [ ! -s "$LOGDIR/$name.note" ] || sed "s/^/                 $yellow/; s/\$/$plain/" "$LOGDIR/$name.note"
 done
 
 if [ "$fail" = 1 ]; then
