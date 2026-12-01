@@ -672,7 +672,9 @@ are downloads pinned by URL and SHA-256 (`platforms/desktop/scripts/desktop-cros
   measured: there is no arm64 machine here. Speed: section 1.
 - **site.** `site/` without its build outputs. From `dist/` it takes only
   what the app loads: `boards.tar`, packed from the bsp, and
-  `siemens-recalc.{js,wasm}`. It copies the working tree as it is; a
+  `siemens-recalc.{js,wasm}`. It writes `version.json` (`VERSION` and the
+  commit), as bundle-dist does for the web, for Help ▸ About and Copy
+  diagnostics; pack refuses one that is not `VERSION`'s. It copies the working tree as it is; a
   release wrapper that insists on clean pins, as `build-release.sh` does,
   is still to write.
 - **packages.** `npm ci` at the repository root, every workspace (the root

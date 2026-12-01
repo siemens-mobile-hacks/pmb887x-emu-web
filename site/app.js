@@ -764,6 +764,7 @@ const DIST_DEFAULT = "dist";
 // (engine-native.js): no wasm to fetch, no isolation needed.
 const NATIVE = !!globalThis.pmbNative;
 let nativeInfo = null;   // the shell's qemu: { version, caps }, once probed
+let pageVersion = null;  // version.json's { version, commit }, once read
 const NATIVE_CAP_MIC = 0x8, NATIVE_CAP_MUTE = 0x100;   // engine-native.js CAP
 const nativeCap = (bit) => !!nativeInfo && (nativeInfo.caps & bit) !== 0;
 const DIST = QS.get("dist") || null;
@@ -3348,6 +3349,7 @@ function diagnostics() {
   const avg = (k) => (win.length && win[0][k] != null
     ? +(win.reduce((a, x) => a + x[k], 0) / win.length).toFixed(2) : null);
   return {
+    version: pageVersion,
     ua: navigator.userAgent, uaShort: shortUserAgent(),
     engine: NATIVE ? { native: true, ...nativeInfo } : "wasm",
     cores: navigator.hardwareConcurrency ?? null,
@@ -3893,6 +3895,17 @@ globalThis.pmbNative?.onSaved?.(({ name, savedAs, folder, error }) => {
   else saveDone(savedAs || name, folder);
 });
 
+// What this page is: version.json beside it, which bundle-dist.sh writes for
+// the web and the apps' builds write into their pages. Help ▸ About and Copy
+// diagnostics say it, so a report names its build. site/ itself has none.
+fetch(new URL("version.json", import.meta.url), { cache: "no-cache" })
+  .then((r) => (r.ok ? r.json() : null))
+  .then((v) => {
+    if (typeof v?.version !== "string") return;
+    pageVersion = { version: v.version, commit: typeof v.commit === "string" && v.commit !== "unknown" ? v.commit : null };
+    render();
+  }, () => {});
+
 setMode("preset");   // Preset, with the last-used entry selected
 if (selectedPreset) syncKeyboardToDevice(inferDevice(selectedPreset.files[0]));
 
@@ -4006,6 +4019,7 @@ const uiBridge = {
       ownEsn: ownIdentity?.file === ownBin ? ownIdentity.esn : null,
       suite: !!SUITE, runStartedAt,
       native: NATIVE,
+      version: pageVersion,
       // what the UI calls the machine a native qemu runs on
       hostName: nativeInfo?.host ?? "this computer",
       // the app the page is in, as its caps name it: "electron", "android"

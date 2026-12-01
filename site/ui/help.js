@@ -27,6 +27,12 @@ function aboutText() {
     + (U.s.relayAvail ? ` Calls, SMS and GPRS go through ${location.host}.` : "");
 }
 
+// the page's version.json, which a page served from site/ has not
+function versionBox() {
+  const v = U.s.version;
+  return v ? infoBox([["Version", v.version], v.commit ? ["Build", v.commit] : null]) : null;
+}
+
 export function copyDiagBtn({ line2 = null } = {}) {
   const S = U.S;
   return greenBtn({
@@ -64,6 +70,7 @@ export const HELP_PAGES = {
   "help-about": { pic: "1373", title: "About",
     body: () => [
       txt(aboutText()),
+      versionBox(),
       lab("Source:"),
       greenBtn({ text: "pmb887x-emu-web", line2: "on GitHub", onClick: openSource }),
       lab("Report a problem:"),
@@ -88,7 +95,7 @@ export function helpDesk() {
     h("div", null, lab("Keys on your keyboard:"), keyRows(KEYS.slice(0, 11)), txt(DIGITS), txt(TYPING_KEYS)),
     h("div", null, lab("More keys:"), keyRows(KEYS.slice(11)),
       U.s.relayAvail ? [lab("Calls and SMS:"), testNumbers()] : null,
-      lab("About:"), txt(aboutText()),
+      lab("About:"), txt(aboutText()), versionBox(),
       greenBtn({ text: "Source on GitHub", onClick: openSource })),
     h("div", null,
       lab("Typing:"),

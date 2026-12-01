@@ -63,7 +63,7 @@ gradle() {
 # outputs, the boards packed from the bsp, and the key calculator. The wasm
 # engine stays out: the app runs the native qemu only.
 build_site() {
-  local recalc="$WEB_DIR/site/dist" boards="$BSP_DIR/lib/data/board" f
+  local recalc="$WEB_DIR/site/dist" boards="$BSP_DIR/lib/data/board" f commit
   [ -d "$boards" ] || die "no bsp checkout at $boards (scripts/sync-bsp.sh)"
   for f in siemens-recalc.js siemens-recalc.wasm; do
     [ -f "$recalc/$f" ] || die "no site/dist/$f (scripts/build-recalc-wasm.sh)"
@@ -73,6 +73,10 @@ build_site() {
   find "$WEB_DIR/site" -mindepth 1 -maxdepth 1 ! -name 'dist*' -exec cp -a {} "$SITE_STAGE/site/" \;
   tar -cf "$SITE_STAGE/site/dist/boards.tar" -C "$boards" .
   cp "$recalc/siemens-recalc.js" "$recalc/siemens-recalc.wasm" "$SITE_STAGE/site/dist/"
+  # Help ▸ About and Copy diagnostics read it, as bundle-dist.sh writes it
+  # for the web: the app's version and the commit the page was staged at
+  commit="$(git -C "$WEB_DIR" rev-parse --short HEAD 2>/dev/null)" || commit=unknown
+  printf '{"version": "%s", "commit": "%s"}\n' "$VERSION" "$commit" > "$SITE_STAGE/site/version.json"
   note "site: $SITE_STAGE/site ($(du -sh "$SITE_STAGE/site" | cut -f1))"
 }
 

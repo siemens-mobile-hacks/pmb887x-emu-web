@@ -407,6 +407,14 @@ stage_mac() {
   note "qemu: $bin ($(du -h "$bin" | cut -f1); not run here: Mach-O $ARCH, macOS $MAC_MIN)"
 }
 
+# {"version", "commit"}: VERSION, which pack gives the app, and the commit
+# the page was staged at
+version_json() {
+  local commit
+  commit="$(git -C "$WEB_DIR" rev-parse --short HEAD 2>/dev/null)" || commit=unknown
+  printf '{"version": "%s", "commit": "%s"}\n' "$(tr -d '[:space:]' < "$WEB_DIR/VERSION")" "$commit"
+}
+
 build_site() {
   local recalc="$WEB_DIR/site/dist" boards="$BSP_DIR/lib/data/board" f
   [ -d "$boards" ] || die "no bsp checkout at $boards (scripts/sync-bsp.sh)"
@@ -419,6 +427,8 @@ build_site() {
   find "$WEB_DIR/site" -mindepth 1 -maxdepth 1 ! -name 'dist*' -exec cp -a {} "$SSTAGE/" \;
   tar -cf "$SSTAGE/dist/boards.tar" -C "$boards" .
   cp "$recalc/siemens-recalc.js" "$recalc/siemens-recalc.wasm" "$SSTAGE/dist/"
+  # Help ▸ About and Copy diagnostics read it, as bundle-dist.sh writes it for the web
+  version_json > "$SSTAGE/version.json"
   note "site: $SSTAGE ($(du -sh "$SSTAGE" | cut -f1), $(tar tf "$SSTAGE/dist/boards.tar" | grep -c '\.toml$') board configs)"
 }
 
@@ -426,7 +436,9 @@ build_site() {
 # board config changed since `site` ran would otherwise ship as it was.
 site_check() {
   local boards="$BSP_DIR/lib/data/board" tmp f stale
-  stale="$(diff -rq -x 'dist*' "$WEB_DIR/site" "$SSTAGE" 2>&1 || true)"
+  stale="$(diff -rq -x 'dist*' -x version.json "$WEB_DIR/site" "$SSTAGE" 2>&1 || true)"
+  grep -q "\"version\": \"$(tr -d '[:space:]' < "$WEB_DIR/VERSION")\"" "$SSTAGE/version.json" 2>/dev/null ||
+    stale+="version.json is not VERSION's"
   tmp="$(mktemp -d)"
   tar -xf "$SSTAGE/dist/boards.tar" -C "$tmp" 2>/dev/null &&
     stale+="$(diff -rq "$boards" "$tmp" 2>&1 || true)" || stale+="no boards.tar"

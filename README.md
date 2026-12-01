@@ -101,8 +101,9 @@ fixes only the fork has, which the apps still lack, are listed under
 ## Releasing
 
 1. Bump `VERSION` (`X.Y.Z`) and commit it. The Android version name and
-   code, the desktop packages' version and the web bundle's
-   `dist/version.json` all come from it.
+   code, the desktop packages' version and the `version.json` of the web
+   bundle and of the apps' pages (Help ▸ About, Copy diagnostics) all
+   come from it.
 2. Tag that commit `vX.Y.Z`. No script reads the tag; it marks what the
    packages were built from.
 3. Build from a clean tree, with every submodule on its gitlink:

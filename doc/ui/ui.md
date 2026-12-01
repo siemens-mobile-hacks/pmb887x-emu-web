@@ -117,8 +117,9 @@ it, the same on a phone and a desktop; [Layouts](#layouts) has the sizes.
   `boards.tar` is in (or 3 s on) and hands it the bridge, `uiBridge`:
   - `B.s`: one snapshot of everything the views draw from (run state,
     firmware choice, download and ESN counters, errors, the EXIT report,
-    card, relay and GPRS state, keyboard, sound and mic, …), read once per
-    draw as `U.s`;
+    card, relay and GPRS state, keyboard, sound and mic, the page's
+    `version.json`, which Help ▸ About shows, …), read once per draw as
+    `U.s`;
   - the emulator's nodes (`canvas`, `lcdWrap`, `keypad`, `auxLeft`,
     `auxRight`), which the UI places in its phone body. On the generic
     Siemens keypad they hold only the keys the phone's board has
