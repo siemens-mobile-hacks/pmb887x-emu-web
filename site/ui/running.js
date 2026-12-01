@@ -112,13 +112,23 @@ export function bodyGeom() {
     g.availH = tiedMax(g, g.roomH, Math.max(0, g.availW / lcd.w)) * lcd.h;
   } else if (U.land) {
     g.kh = Math.max(26, Math.min(56, (H - 46 - 24 - 36) / 7));
-    g.tabW = 14;
-    g.side = 14;
     g.padTop = 12; g.padBottom = 8; g.padX = 6; g.gap = 12;
+    // A phone on its side is under ~480px tall, and its body runs to the
+    // window's edges. A desktop window as short as 800×600 also lands here,
+    // where that body went edge to edge with side keys a few pixels wide: it
+    // is framed as the portrait body in a wide window is (rounded all round,
+    // air around it), with side keys of a usable width, and gives the
+    // screen the width a keypad at its tallest would take from it.
+    g.framed = H >= 480;
+    g.tabW = g.side = g.framed ? 30 : 14;
+    if (g.framed) g.padBottom = 14;
+    g.footGap = g.framed ? 7 : 0;
+    const margin = g.framed ? 2 * 8 : 0;
     g.shrinkX = g.padX; g.shrinkBottom = g.padBottom;   // as at Max, in landscape
-    const padW = g.kh * 7.2;
-    g.availW = W - 2 * g.padX - padW - g.gap - 2 * (g.side + 6);
-    g.availH = H - 46 - g.padTop - g.padBottom;
+    g.availH = H - 46 - g.padTop - g.padBottom - g.footGap;
+    const roomW = W - margin - 2 * g.padX - g.gap - 2 * (g.side + 6);
+    if (g.framed) g.kh = Math.max(32, Math.min(g.kh, (roomW - lcd.w * g.availH / lcd.h) / 7.2));
+    g.availW = roomW - g.kh * 7.2;
   } else {
     const bw = Math.min(W, 480);
     g.kh = Math.max(30, Math.min(72, 0.0508 * (H - 12), 0.131 * bw));

@@ -230,7 +230,10 @@ it, the same on a phone and a desktop; [Layouts](#layouts) has the sizes.
   phone body are at most 480px wide and centred.
 - **Landscape** (`.lay-phone.land`): the phone layout at least 560px wide
   and under 621px tall. The LCD and the keypad sit side by side under the
-  status bar.
+  status bar. A window at least 480px tall (a desktop window such as
+  800×600, not a phone on its side) gets the body framed, 8px in from
+  each side, with 30px side keys, and keys no taller than lets the screen
+  take the window's height (down to 32px).
 
 The UI's root is the window rounded down to even pixels (`round()` in
 style.css), and everything inside is laid out in even pixels, so the 2×
