@@ -1,6 +1,6 @@
 // The native engine's port over a link that carries only strings and
-// ArrayBuffers: Android's WebMessagePort (doc/android.md § 6). engine-native.js
-// posts plain objects (doc/native-ui.md § 7); here they become
+// ArrayBuffers: Android's WebMessagePort (doc/native/android.md § 6). engine-native.js
+// posts plain objects (doc/native/native-ui.md § 7); here they become
 //   an ArrayBuffer alone      a qemu message, { t: "q", data } (the hot path:
 //                             frames, STATUS, keys, sound; no JSON)
 //   a string                  any other object, as JSON; one with a binary

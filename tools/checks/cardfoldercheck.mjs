@@ -1,4 +1,4 @@
-// Memory card folder check: a folder as the card (doc/sd-card.md), with the
+// Memory card folder check: a folder as the card (doc/web/sd-card.md), with the
 // folder picker answered by an origin-private folder (OPFS) the check fills.
 //
 //   node tools/checks/cardfoldercheck.mjs [--dist dist] [--flash <id|image>]

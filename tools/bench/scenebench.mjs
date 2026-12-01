@@ -245,7 +245,7 @@ const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 19);
 // port reversed to it): the run opens a tab of its own and closes it, the
 // flash goes to the page through DevTools, and cpu is not measured.
 // SCENEBENCH_PAGE=<url prefix> with it takes the page already open there
-// (the Android app's WebView, which opens no tabs: doc/android.md § 7) and
+// (the Android app's WebView, which opens no tabs: doc/native/android.md § 7) and
 // reloads it instead; the dist is then the app's own. A native engine has
 // no instruction count, so its boot is done at bootGuestS of guest time.
 const cdp = process.env.SCENEBENCH_CDP;
@@ -357,7 +357,7 @@ async function runOnce(spec, run) {
 
     // read through a canvas of its own: getImageData on the page's canvas
     // makes Chromium take that canvas off the GPU for good, and the run then
-    // measures a paint path no user has (doc/android.md section 7)
+    // measures a paint path no user has (doc/native/android.md section 7)
     const grab = () => pageCall(p.evaluate(() => {
       const c = document.querySelector('[data-test="lcd"]');
       const o = (window.__sbGrab ??= document.createElement("canvas"));

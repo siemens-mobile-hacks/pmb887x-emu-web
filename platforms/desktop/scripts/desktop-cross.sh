@@ -1,5 +1,5 @@
 # The cross toolchains and libraries the desktop app's qemu builds take
-# (doc/native-ui.md, section 10), sourced by platforms/desktop/scripts/build-desktop.sh.  Each
+# (doc/native/native-ui.md, section 10), sourced by platforms/desktop/scripts/build-desktop.sh.  Each
 # download is pinned by URL and SHA-256 and unpacked into $CROSS (default
 # $BUILD/desktop-deps) once.
 #

@@ -1,6 +1,6 @@
 #!/bin/bash
 # An x86_64 Android emulator for tools/platform/android-smoke.mjs when no phone is at
-# hand (doc/android.md section 7, "Testing without the phone"): Android 15
+# hand (doc/native/android.md section 7, "Testing without the phone"): Android 15
 # (API 35) with Google APIs, headless, on KVM, its GPU SwiftShader.  The app's
 # x86_64 APK runs on it; scripts/gate.sh apps takes it when adb lists no
 # phone and /dev/kvm exists.

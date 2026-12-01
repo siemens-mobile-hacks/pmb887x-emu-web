@@ -1,5 +1,5 @@
 // GPRS check: boot a phone with the built-in cell, open a page on the host in
-// the phone's browser, and watch it arrive (doc/gsm-network.md).
+// the phone's browser, and watch it arrive (doc/web/gsm-network.md).
 //
 //   node tools/checks/gprscheck.mjs [--phone el71] --flash <EL71v41lg91.bin> [--secs 300] [--keep] [--trace]
 //   PORT=8080 node tools/checks/gprscheck.mjs --web [--dist dist] [--gateway <dir>] --flash ...
@@ -135,7 +135,7 @@ const X65_GO = [["ret", 100, 4000]];
 // connection), and the page's title bar and text. pilot: the CX70's
 // first-boot Phone Pilot, which End leaves for the idle screen.
 // stops: where a phone that does not get through in the emulator stops
-// (doc/gsm-network.md); it is a SKIP unless --try.
+// (doc/web/gsm-network.md); it is a SKIP unless --try.
 const PHONES = {
   el71: {
     board: "siemens-el71", setup: X75_SETUP, go: X75_GO,
@@ -172,7 +172,7 @@ const ph = PHONES[PHONE];
 if (!ph) throw new Error(`--phone: one of ${Object.keys(PHONES).join(", ")} (got "${PHONE}")`);
 if (!FLASH || !fs.existsSync(FLASH)) throw new Error(`usage: --flash <fullflash of the --phone> (got "${FLASH}")`);
 if (ph.stops && !TRY) {
-  console.log(`SKIP ${PHONE}: ${ph.stops} (doc/gsm-network.md; --try runs it anyway)`);
+  console.log(`SKIP ${PHONE}: ${ph.stops} (doc/web/gsm-network.md; --try runs it anyway)`);
   process.exit(2);
 }
 const region = (r) => r && [ref(r[0]), ...r.slice(1)];

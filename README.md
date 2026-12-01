@@ -63,7 +63,7 @@ a smaller one gets the phone layout, and one that is short and at least
 operator on **SIM & network**, IMEI/ESN→OTP and the startup scenario on
 **Advanced**; **Siemens keys**, the three ways pmb887x-emu can reconcile an
 own Siemens fullflash with the ESN the phone is handed (see below), is on
-Own fullflash. [doc/ui.md](doc/ui.md) describes the UI.
+Own fullflash. [doc/ui/ui.md](doc/ui/ui.md) describes the UI.
 
 ## Running it (experimental)
 
@@ -97,7 +97,7 @@ emscripten MEMFS, board configs are unpacked from `site/dist/boards.tar`
 (always fetched from `dist/`, whatever `?dist=` selects), and qemu boots
 with a small `-display wasm` backend (see below). It is built from the
 `qemu-wasm/` submodule. The wasm64 backend stays well behind native (see
-[doc/performance.md](doc/performance.md)).
+[doc/web/performance.md](doc/web/performance.md)).
 
 **Timing model (upstream TCG vcpu-timers,
 `-accel tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on`):** the
@@ -125,7 +125,7 @@ screen is ~23.7 s of wall against ~23 s of the guest's own boot timeline:
 the first ~11 s (translation of cold code, the DSP's cell search, ARM
 execution) run below real time, and the bank repays that in the idle
 stretches after it. On a slower host the compute-bound part grows. Full
-analysis: [doc/performance.md](doc/performance.md) (the A/B method, where
+analysis: [doc/web/performance.md](doc/web/performance.md) (the A/B method, where
 the time goes, closed ideas and open levers) and
 [doc/lessons.md](doc/lessons.md) (the reasons behind the timing model, the
 emscripten runtime traps and the measuring rules). The build is
@@ -199,7 +199,7 @@ covers `qemu-wasm/` only: the board configs (`bsp/`) and the page are not in it.
 So the native build carries the whole fork series too.
 Much of it is `__EMSCRIPTEN__`-gated or wasm64-only and inert natively; the
 parts compiled into every build (marked **all** in
-[doc/wasm-fast-paths.md](doc/wasm-fast-paths.md)) are semantics-preserving
+[doc/web/wasm-fast-paths.md](doc/web/wasm-fast-paths.md)) are semantics-preserving
 and are what the native suite (`tests/run.mjs`) and the lockstep gate
 cover.
 
@@ -272,7 +272,7 @@ still points one run at another binary.
                         byte-compared against the native JIT)
     run-lockstep.sh     native cross-backend lockstep gate
     setup-android-emu.sh  Android arm64 emulator for profiling the page in
-                        Android's V8 (doc/android-emulator.md)
+                        Android's V8 (doc/web/android-emulator.md)
   site-src/recalc/      emcc glue around the siemensfw library
                         (the only C++ here outside the submodules)
   tests/
@@ -303,7 +303,7 @@ still points one run at another binary.
                         modules app.js builds on: keypads, fullflashes (the
                         preset inventory + Cache API handling), boards, the
                         Siemens keys, SD card, mic, GSM/GPRS, settings;
-                        ui/ is the UI app.js mounts, see doc/ui.md)
+                        ui/ is the UI app.js mounts, see doc/ui/ui.md)
                         plus dist/ — build artifacts (gitignored);
                         dist-*/ are A/B snapshots
   platforms/
@@ -337,15 +337,15 @@ still points one run at another binary.
       gsmrelay/         git submodule: the virtual network's relay
     desktop/            the page as a desktop app (Electron) over a native
                         qemu with -display page: main.mjs, preload.cjs,
-                        bridge.mjs (doc/native-ui.md, doc/page-protocol.md);
+                        bridge.mjs (doc/native/native-ui.md, doc/page-protocol.md);
                         `npm ci && npm start -w platforms/desktop`;
                         scripts/ builds and packs it (build-desktop.sh)
-    android/            the page as an Android app (doc/android.md);
+    android/            the page as an Android app (doc/native/android.md);
                         scripts/ cross-builds its qemu and the APKs
                         (build-android.sh), patches/ for the NDK build
   tools/                headless-browser test/bench/probe helpers (playwright),
                         in checks/ bench/ probes/ dev/ build/ platform/ lib/;
-                        the ones that matter are listed in doc/diagnostics.md.
+                        the ones that matter are listed in doc/web/diagnostics.md.
                         Test fullflash path lives in tools/testflash.local.json
                         (gitignored — copy from tools/testflash.local.json.example).
                         tools/dev/serve.mjs is the static server for the
@@ -370,7 +370,7 @@ cell's state) are reached through `ui/page-fork.c`. Together they are:
 - a thread-safe `wasm_quit()` mapped to the QMP-quit shutdown cause,
 - the exports the page reads (`wasm_fb_*`, `wasm_vclock`, `wasm_insns`,
   `wasm_halts`, `wasm_clock_banked`; full list in
-  [doc/diagnostics.md](doc/diagnostics.md)) and the emscripten link
+  [doc/web/diagnostics.md](doc/web/diagnostics.md)) and the emscripten link
   settings the page needs (`FS`, `ENV`, heap views, `EXIT_RUNTIME`).
 
 Select with `-display wasm` — the same way `-display none` works. A native
@@ -490,11 +490,11 @@ outline:
   `-debug-channels`, the SIM as `-device gsm-sim` and the CFI flash with
   its own writeback. What the fork adds is outlined in
   [doc/architecture.md](doc/architecture.md), and every speed-only change
-  is listed in [doc/wasm-fast-paths.md](doc/wasm-fast-paths.md).
+  is listed in [doc/web/wasm-fast-paths.md](doc/web/wasm-fast-paths.md).
 - qemu-pmb887x (`qemu-native/`, branch `ui`, shallow) — master plus
   `-display page` and the fixes that let it build and start on Android,
   Windows and macOS: the desktop and Android apps' qemu, without the
-  fork's features ([doc/native-ui.md](doc/native-ui.md), section 4).
+  fork's features ([doc/native/native-ui.md](doc/native/native-ui.md), section 4).
 - bsp (pmb887x-dev, `bsp/`) — a bsp master revision; a plain
   checkout of it is the whole tree. Every phone board declares an empty
   `iso7816-slot` for the card (the bare chip boards `apoxi-*` and
@@ -519,7 +519,7 @@ s75/el71/c81/ke800/ke970 natively and benchmarks before/after, and
 
 ## Performance work
 
-[doc/performance.md](doc/performance.md) is the entry point: the owner's
+[doc/web/performance.md](doc/web/performance.md) is the entry point: the owner's
 rules, the measuring method, the cost model, closed ideas and history.
 
 - Fast iteration: `platforms/web/scripts/ninja-fast.sh` (incremental build and atomic

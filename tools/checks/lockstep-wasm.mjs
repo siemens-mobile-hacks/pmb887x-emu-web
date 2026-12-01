@@ -22,7 +22,7 @@
 // Exit 0 iff every run reached the budget on both legs with the same config
 // line, byte-identical serial and identical internal-SRAM digests. The
 // register (E) and SDRAM digests are compared but soft: the page's fold
-// samples other instructions than the plugin (doc/performance.md, "What
+// samples other instructions than the plugin (doc/web/performance.md, "What
 // lockstep-wasm compares"), so their differences are only reported.
 
 import { chromium } from "playwright-core";
@@ -505,7 +505,7 @@ const oneRun = async (r) => {
   }
   // HARD: config, serial, internal-SRAM (range 0). SOFT (opts below):
   // register E-lines + the SDRAM slice, sampled at other instructions on
-  // the wasm leg (doc/performance.md, "What lockstep-wasm compares").
+  // the wasm leg (doc/web/performance.md, "What lockstep-wasm compares").
   const cmp = compareDigestLogs(a.log, b.log, { soft: ["epoch", "mem-sdram"] });
   const serialFail = runRes.serialIdentical !== true;
   runRes.cmp = { commonEpochs: cmp.commonEpochs, commonSram: cmp.commonSram,

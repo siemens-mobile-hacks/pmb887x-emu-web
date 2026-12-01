@@ -16,7 +16,7 @@ the page calls the exports in shared memory. Both builds share the same core
 `ui/page-ipc.c`; this fork's features are reached through `ui/page-fork.c`,
 which upstream's qemu does not have.
 
-Design and reasons: [native-ui.md](native-ui.md).
+Design and reasons: [native-ui.md](native/native-ui.md).
 
 ## Starting qemu
 
@@ -30,7 +30,7 @@ qemu-system-arm … -display page,chardev=pg -chardev socket,id=pg,path=<sock>
 - **Windows:** the bridge listens on a loopback TCP port, and qemu connects
   to it (`-chardev socket,id=pg,host=127.0.0.1,port=<port>,nodelay=on`).
   Node has no Unix sockets there, and qemu's pipe chardev polls its reads
-  and never sees the host go ([native-ui.md](native-ui.md), section 9).
+  and never sees the host go ([native-ui.md](native/native-ui.md), section 9).
   Any local process can connect to a loopback port, so qemu proves itself:
   `-display page,chardev=pg,token-secret=<id>` with `-object
   secret,id=<id>,data=<token>` puts the token's bytes at the end of `HELLO`,
@@ -111,7 +111,7 @@ would wait for the host instead.
 | 0x02 | `FB` | `u16 width`, `u16 height` (the console's size), `u16 x`, `u16 y`, `u16 w`, `u16 h` (the rectangle that follows), then `w*h` pixels XRGB8888 (`u32` `0x00RRGGBB`, little-endian), rows packed with no padding |
 | 0x03 | `STATUS` | the 64-byte record below |
 | 0x04 | `CHAN` | `u8 channel` (0 serial, 1 relay), then the bytes |
-| 0x05 | `REC_AUDIO` | `u32 frequency`, `u16 channels`, `u16 flags`, then S16LE interleaved frames of the mixed output (44100 Hz stereo). Frames come only while the guest's output voice runs; a gap is silence. Flag 0x1 `END`: the output voice stopped once its queue played out (the moment the wasm ring's `streaming` drops), sent with no frames; a page that plays the stream (the Android app, [android.md](android.md)) plays a short sound out whole on it instead of waiting for its cushion. |
+| 0x05 | `REC_AUDIO` | `u32 frequency`, `u16 channels`, `u16 flags`, then S16LE interleaved frames of the mixed output (44100 Hz stereo). Frames come only while the guest's output voice runs; a gap is silence. Flag 0x1 `END`: the output voice stopped once its queue played out (the moment the wasm ring's `streaming` drops), sent with no frames; a page that plays the stream (the Android app, [android.md](native/android.md)) plays a short sound out whole on it instead of waiting for its cushion. |
 
 ### caps (`HELLO`)
 
@@ -131,7 +131,7 @@ would wait for the host instead.
 
 A bit is set only when the qemu was built with the feature. Upstream's qemu
 has no card assist, afe-mic, gsm-relay, `ms-state`, bank or halt counter.
-The page removes whatever the caps lack ([native-ui.md](native-ui.md),
+The page removes whatever the caps lack ([native-ui.md](native/native-ui.md),
 section 8).
 
 ### `FB`

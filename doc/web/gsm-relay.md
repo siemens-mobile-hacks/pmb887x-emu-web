@@ -1,6 +1,6 @@
 # SMS, USSD and calls for the GSM cell (`gsm-bts relay=`)
 
-qemu's own cell (`gsm-bts`, doc/gsm-network.md) registers a phone and carries
+qemu's own cell (`gsm-bts`, doc/web/gsm-network.md) registers a phone and carries
 GPRS, but it rejects every CM service request: no SMS, no calls. With the
 option `relay=<chardev>` the cell gets a network behind it. An external
 **relay server** at the other end of the chardev does the switching, the SMS
@@ -106,7 +106,7 @@ GSM_RELAY=127.0.0.1:4725 node tools/dev/serve.mjs
   64 KB byte rings; `qemu-wasm/ui/page-wasm.c` exports
   `_wasm_gsmrelay_ready/buf/take/put/open`. A native qemu has the same rings
   as `-chardev page-relay` (`ui/page-ipc.c`, CHAN 1 of
-  [page-protocol.md](page-protocol.md)). The
+  [page-protocol.md](../page-protocol.md)). The
   cell is told OPENED / CLOSED when the WebSocket opens / closes.
 - The nginx deployment (`platforms/web/deploy/nginx`) has no `serve.mjs`: there the relay
   is the WebSocket server itself (`relay.py --ws-port`, in the
@@ -300,6 +300,6 @@ EL71 (the page's vcpu-timers clock), natively and in headless Chromium:
   gaps.
 - The page's vcpu-timers clock was used for every check; under
   `-icount shift=3`, the scripts' default then, EL71 stopped at the boot
-  logo with the cell (doc/gsm-network.md).
+  logo with the cell (doc/web/gsm-network.md).
 - A public relay is a shared service: whoever reaches it can claim any IMSI.
   Access control is the relay's business.

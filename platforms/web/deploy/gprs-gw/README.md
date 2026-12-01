@@ -4,7 +4,7 @@ The page relays the phone's GPRS (its Ethernet frames, one per WebSocket
 message) to `/gprs`. Behind that path runs bts-emulator's GPRS gateway,
 `gprs-gw/server.mjs`: every connection gets its own `slirp-pipe` helper
 (libslirp, QEMU's `-netdev user`: phone 10.0.2.15, DNS 10.0.2.3) that opens
-ordinary TCP and UDP sockets to the Internet. `doc/gsm-network.md` describes
+ordinary TCP and UDP sockets to the Internet. `doc/web/gsm-network.md` describes
 the whole path. `tools/lib/gprs-gateway.mjs` in this repository is not a second
 gateway: it only builds and starts the same `server.mjs` for the checks.
 
@@ -167,7 +167,7 @@ start it again.
   WAP-gateway profiles (proxies at private addresses such as
   192.168.192.168) are refused as private destinations; profiles that go
   straight to the Internet (such as "MTS Internet-GPRS",
-  `doc/gsm-network.md`) work.
+  `doc/web/gsm-network.md`) work.
 
 ## Security posture
 

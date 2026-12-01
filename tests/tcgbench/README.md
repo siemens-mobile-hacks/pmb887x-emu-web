@@ -8,7 +8,7 @@ on the wasm page (dist, 2026-11), with per-phase attribution and a
 cross-backend checksum.
 It has no phone devices and no DSP, so it says nothing about a phone
 scene: the keep/revert meter for a change is the free-run A/B in
-[doc/performance.md](../../doc/performance.md).
+[doc/web/performance.md](../../doc/web/performance.md).
 
 It doubles as the **device-tax bench**: `rampoll` vs `mmiopoll` are
 instruction-shape mirrors (4 volatile loads + 4 conditional updates per

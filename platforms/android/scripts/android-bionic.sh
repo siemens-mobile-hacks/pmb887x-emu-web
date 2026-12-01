@@ -17,7 +17,7 @@
 #
 # Not a phone: no SELinux app domain, no W^X rules for app files, and the
 # kernel is this host's. It catches what bionic changes (libc, the linker,
-# setjmp, the coroutines) before a device is at hand (doc/android.md § 7).
+# setjmp, the coroutines) before a device is at hand (doc/native/android.md § 7).
 # Needs debugfs (e2fsprogs) and patchelf; arm64 needs qemu-aarch64.
 set -euo pipefail
 

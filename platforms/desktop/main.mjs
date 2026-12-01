@@ -1,5 +1,5 @@
 // The desktop shell: the page (site/) in a window, its engine a native qemu
-// (doc/native-ui.md). The page is served from app://localhost/ with the same
+// (doc/native/native-ui.md). The page is served from app://localhost/ with the same
 // headers nginx sends, its preload (preload.cjs) hands it a MessagePort per
 // run, and each port is one bridge session (bridge.mjs).
 //

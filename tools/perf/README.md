@@ -1,7 +1,7 @@
 # tools/perf
 
 Measurement tooling for the wasm performance work. The method is in
-[doc/performance.md](../../doc/performance.md); this lists what each file
+[doc/web/performance.md](../../doc/web/performance.md); this lists what each file
 is.
 
 ## Current
@@ -16,8 +16,8 @@ is.
 | `wasm-bhint.mjs` | Adds a branch-hint section to a captured module, to test a codegen hypothesis offline before building it. |
 | `hostmon.sh` | Samples host memory pressure every 10 s (writes to `$PERF_LOGS`). |
 | `reap.py` | Runs a command as a child subreaper, so the Chromium processes it orphans are reaped instead of staying zombies. |
-| `busdigest.py` | Patches a temporary digest of the DSP peripheral bus into a qemu tree: every register access, interrupt flag and I2S word, hashed with the bus cycle count and printed as `BUSHASH` lines. Two native builds with the same bus timing print the same lines on a deterministic boot. The check for the bus deferral (wasm-fast-paths.md D12); usage in the file's header. |
-| `adbtun.mjs` | Reaches a phone through an adb server on another machine (the Docker host): `adbtun.mjs listen 9222 localabstract:chrome_devtools_remote` gives this machine the phone Chrome's DevTools port, and `adbtun.mjs raw 'reverse:forward:tcp:8080;tcp:<this container>:8080'` makes the page server the phone's `127.0.0.1:8080`, which the adb client refuses to ask for. Setup in doc/performance.md, "On a phone". |
+| `busdigest.py` | Patches a temporary digest of the DSP peripheral bus into a qemu tree: every register access, interrupt flag and I2S word, hashed with the bus cycle count and printed as `BUSHASH` lines. Two native builds with the same bus timing print the same lines on a deterministic boot. The check for the bus deferral ([wasm-fast-paths.md](../../doc/web/wasm-fast-paths.md) D12); usage in the file's header. |
+| `adbtun.mjs` | Reaches a phone through an adb server on another machine (the Docker host): `adbtun.mjs listen 9222 localabstract:chrome_devtools_remote` gives this machine the phone Chrome's DevTools port, and `adbtun.mjs raw 'reverse:forward:tcp:8080;tcp:<this container>:8080'` makes the page server the phone's `127.0.0.1:8080`, which the adb client refuses to ask for. Setup in doc/web/performance.md, "On a phone". |
 | `a64code.sh` | Prints the arm64 code V8's optimizing tier makes of a wasm module that `wasmgrab.mjs` saved, with explicit bounds checks as on Android, from an arm64 Node under qemu-user (fetched on first use; `A64_NODE` picks the release whose V8 is the phone's Chrome's). `a64code.sh <module.wasm> [out]`. |
 | `wasmtrace.mjs` | Records V8's wasm compile events of a running Chromium over DevTools and sums them per event and thread: lazy baseline compiles on the vCPU thread, TurboFan compiles in the background, their counts per second and durations. `wasmtrace.mjs [seconds] [devtools port]`; works on a phone through `adbtun.mjs`. Tells whether the optimizing tier keeps up, which the CPU profiler cannot. |
 | `profsplit.py` | Splits the vCPU thread of a saved DevTools profile (`PROF_SAVE` of `tools/bench/wprof2.mjs`) into ARM TBs, DSP blocks, C under the DSP's functions and the rest of the C module, by the call chain above each sample. `profsplit.py <cpuprofile> site/<dist>/qemu-system-arm.js.symbols` |

@@ -3,7 +3,7 @@
 # into a qemu tree (never commit it).  It edits four files in place and has no
 # undo, so save them first and put them back afterwards; never `git checkout`
 # them, which also wipes any other uncommitted edit in them
-# (doc/performance.md, "Reverting the bench patch"):
+# (doc/web/performance.md, "Reverting the bench patch"):
 #
 #   d=qemu-wasm/hw/arm/pmb887x/dsp; f="peripheral.c peripheral/i2s.c peripheral/internal.h peripheral/interrupt.c"
 #   tar -cf /tmp/busdigest-orig.tar -C $d $f    # before running it
@@ -22,7 +22,7 @@
 #   # `grep BUSHASH` in both.  The S75 and EL71 boots play a startup sound,
 #   # so they cover I2S in both directions and timer 2.
 #
-# Built for the bus deferral (wasm-fast-paths.md D12): run it after a merge
+# Built for the bus deferral (doc/web/wasm-fast-paths.md D12): run it after a merge
 # that touches hw/arm/pmb887x/dsp/peripheral*, against the same tree with
 # dsp_bus_get_horizon() returning 0.  A horizon late by 50 cycles diverges
 # within the first million events.

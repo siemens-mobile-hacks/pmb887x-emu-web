@@ -1,4 +1,4 @@
-// The desktop shell end to end (platforms/desktop/, doc/native-ui.md): Electron with
+// The desktop shell end to end (platforms/desktop/, doc/native/native-ui.md): Electron with
 // the page and a native qemu, driven as a user drives the page
 // (tools/lib/page.mjs).
 //
@@ -331,13 +331,13 @@ async function ownFlash(app) {
   }
   // a recording from the first frame spans the S75's power-on jingle (guest
   // 4-6 s); qemu plays the sound, and its mix (REC_AUDIO) reaches the
-  // recording alone (doc/android.md § 4)
+  // recording alone (doc/native/android.md § 4)
   const recording = info.caps & 0x200 ? await page.evaluate(() => {
     window.__uiCtx.B.record();
     return window.__uiCtx.B.s.recording;
   }) : false;
 
-  // doc/native-ui.md section 8: a feature the qemu lacks is absent from the
+  // doc/native/native-ui.md section 8: a feature the qemu lacks is absent from the
   // UI. The Sound and Mic rows are drawn beside the phone on this layout;
   // Refresh contents needs a folder card, so its condition (cardLive) is
   // read instead; the desktop offers no relay whatever the qemu

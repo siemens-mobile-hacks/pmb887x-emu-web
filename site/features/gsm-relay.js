@@ -1,4 +1,4 @@
-// The virtual network's services in the browser (doc/gsm-relay.md): SMS,
+// The virtual network's services in the browser (doc/web/gsm-relay.md): SMS,
 // calls and USSD between the phones of every page (and real phones) on one
 // relay server. qemu's cell (hw/gsm/gsm-relay.c)
 // talks the relay's byte protocol over a chardev that is the page

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Per-thread CPU of the busiest Chrome renderer on the attached phone, over an
 # interval, from /proc/<pid>/task/*/stat through adb (ADB_SERVER_SOCKET as in
-# doc/performance.md, "On a phone").  Android's top hides app threads from the
+# doc/web/performance.md, "On a phone").  Android's top hides app threads from the
 # shell; this does not.  The vCPU is the DedicatedWorker near 100 %: anything
 # less, while the guest is behind real time, is time it spent waiting.
 #   phonethreads.sh [seconds, default 20]

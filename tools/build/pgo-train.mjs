@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Trains qemu's PGO profile (platforms/android/scripts/build-android-qemu.sh, doc/android.md
+// Trains qemu's PGO profile (platforms/android/scripts/build-android-qemu.sh, doc/native/android.md
 // section 3; platforms/desktop/scripts/build-desktop.sh): boots each image on an instrumented
 // build the way the app runs qemu until its guest clock (STATUS) reaches
 // --guest seconds, then QUIT, so the profile runtime writes its counts as qemu

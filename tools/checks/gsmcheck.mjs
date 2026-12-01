@@ -1,5 +1,5 @@
 // GSM network check: boot a phone on a wasm dist with the GSM option on and
-// watch it register (doc/gsm-network.md).
+// watch it register (doc/web/gsm-network.md).
 //
 //   node tools/checks/gsmcheck.mjs [--dist dist] [--flash <image>] [--secs 240]
 //       [--gsm 1|0] [--ref <png>] [--saveref <png>] [--rows 0,20]
@@ -20,7 +20,7 @@
 //
 // --hold seconds after the registration the "1" key still brings up the
 // dialler. A firmware that went to deep sleep and did not come back
-// (doc/gsm-network.md) fails here.
+// (doc/web/gsm-network.md) fails here.
 // PASS = all of the above that could be read, no socket opened by the page
 // but its GPRS relay to its own /gprs,
 // no firmware EXIT (window.__ui.exit) and no page error. The LCD is saved to

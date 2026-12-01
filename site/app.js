@@ -598,7 +598,7 @@ function gsmFor(device) {
 
 // What a run boots with: the board's own default accessory, the data cable.
 // With anything else the firmware deep-sleeps, which hung an EL71 until the
-// SCCU fix of 2026-11-27 (doc/gsm-network.md); the cable stays the default.
+// SCCU fix of 2026-11-27 (doc/web/gsm-network.md); the cable stays the default.
 // Sound plays with it too, and the Accessory control plugs anything else in.
 function bootAccessory(conf) {
   return conf?.default ?? null;
@@ -1429,7 +1429,7 @@ async function boot({ restart = false } = {}) {
     // the memory card (sdcard.js): an image built from the chosen folder,
     // or the chosen image, in the engine's files as qemu's sd drive, on a
     // board with an sd-slot; the card assist tells the firmware when the
-    // card changes (doc/sd-card.md)
+    // card changes (doc/web/sd-card.md)
     const cardBytes = await cardBootImage(device);
     checkCancel();
     const cardArgs = cardBytes
@@ -1438,7 +1438,7 @@ async function boot({ restart = false } = {}) {
     // the card is a device of its own, plugged into the board's empty
     // "iso7816-slot"; a board without one runs with no SIM
     const simSlot = boardHasSimSlot(device);
-    // Virtual network (doc/gsm-relay.md): the cell's SMS, calls and USSD
+    // Virtual network (doc/web/gsm-relay.md): the cell's SMS, calls and USSD
     // go to the server's relay, which knows the phone by its IMSI's last
     // digits: each page gets an IMSI of its own (gsm-relay.js simImsi)
     const relay = relayAvail && bootSettings.relay && gsmFor(device) &&
@@ -1448,7 +1448,7 @@ async function boot({ restart = false } = {}) {
     const simArgs = simSlot && sim === "virtual"
       ? ["-device", `gsm-sim,operator=${operator}${imsi ? `,imsi=${imsi}` : ""}`]
       : [];
-    // GSM network (doc/gsm-network.md): on a board that has a radio, qemu
+    // GSM network (doc/web/gsm-network.md): on a board that has a radio, qemu
     // gets its built-in cell. Without the option, and on any other board,
     // the machine has no network object at all. The cell's IP side is the
     // engine's: the page on wasm (gprs-net.js), qemu's own slirp natively.
@@ -1831,7 +1831,7 @@ function savedFlashName() {
 
 
 /* ------------------------------------------------------------------ */
-/* memory card (doc/sd-card.md, sdcard.js)                              */
+/* memory card (doc/web/sd-card.md, sdcard.js)                              */
 /* ------------------------------------------------------------------ */
 
 // The card is chosen before a run: a folder (File System Access API, read
@@ -1872,7 +1872,7 @@ const CARD_STATES = ["in", "out", "going out", "reading", "not seen by the phone
 // a push waits at most this long for the phone to read the card (usually
 // about a second; without the model's timer shortcut the firmware's own card
 // timer, ~13 s of phone time after the last card access, can be in the way:
-// doc/sd-card.md)
+// doc/web/sd-card.md)
 const CARD_SETTLE_MS = 240000;
 
 // The card sync's log goes to the serial log (README 7): kept apart from
@@ -2888,7 +2888,7 @@ function startPainting() {
     // dst still holds the frame painted last. A guest often sends its screen
     // again unchanged (towerblox: 4 frames in 10), and a canvas update costs
     // the compositor and the GPU far more than this compare: on a phone it
-    // takes the emulator's speed with it (doc/android.md section 7).
+    // takes the emulator's speed with it (doc/native/android.md section 7).
     let changed = 0;
     for (let y = 0, i = 0; y < h; y++) {
       for (let o = y * rowWords, end = o + w; o < end; o++) {

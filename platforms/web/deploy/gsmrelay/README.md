@@ -3,7 +3,7 @@
 `platforms/web/gsmrelay/smsrelay/relay.py` (the `gsmrelay` submodule) is the
 switch, SMS centre and service numbers behind the emulator's
 GSM cell: SMS, calls and USSD between every page connected to it
-(`doc/gsm-relay.md`). This image runs it with its own WebSocket, so the page's
+(`doc/web/gsm-relay.md`). This image runs it with its own WebSocket, so the page's
 `/gsmrelay` needs no `serve.mjs`:
 
 ```

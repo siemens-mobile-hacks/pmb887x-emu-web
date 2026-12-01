@@ -1,5 +1,5 @@
 #!/bin/bash
-# The Android app's qemu (doc/android.md § 3): the qemu-system-arm of ui (the
+# The Android app's qemu (doc/native/android.md § 3): the qemu-system-arm of ui (the
 # qemu-native/ submodule) with -display page, cross-built with the NDK for
 # each ABI and linked statically against glib, pixman and libslirp, so the
 # one file the app runs needs nothing but the system's libc.
@@ -31,7 +31,7 @@
 # each boot as a quiet one, and the profile it writes serves arm64 as well,
 # whose hot files match it but for the TCG backend. On the Motorola One 5G
 # Ace it ran stopwatch 6 % and the KE970's boot 14 % faster
-# (doc/android.md section 7). The profile is kept until qemu's tree, this
+# (doc/native/android.md section 7). The profile is kept until qemu's tree, this
 # script or the training changes; it needs node, debugfs, patchelf and the
 # presets' 470 MB. PGO=0 builds without it, in $WEB_BUILD/android-deps/<abi>/
 # qemu-build-nopgo rather than qemu-build, so that a build of each kind stays

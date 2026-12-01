@@ -158,7 +158,7 @@ past this container.
 
 ### The virtual network
 
-SMS, calls and USSD between the pages (`../../../../doc/gsm-relay.md`) go to
+SMS, calls and USSD between the pages (`../../../../doc/web/gsm-relay.md`) go to
 `wss://<host>/gsmrelay`, which `site.conf` passes to the relay in the
 `pmb887x-gsmrelay` container (`platforms/web/deploy/gsmrelay`), built and started with the
 page from the `gsmrelay` submodule. The relay serves that WebSocket itself

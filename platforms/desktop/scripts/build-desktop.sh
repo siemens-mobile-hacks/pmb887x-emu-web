@@ -1,5 +1,5 @@
 #!/bin/bash
-# The desktop app's packages (doc/native-ui.md, section 10): a native
+# The desktop app's packages (doc/native/native-ui.md, section 10): a native
 # qemu-system-arm with -display page, the page without its wasm engine, and
 # electron-builder around platforms/desktop/.  Each qemu is built on Linux with
 # platforms/desktop/scripts/desktop-cross.sh's toolchains and libraries: Linux's against

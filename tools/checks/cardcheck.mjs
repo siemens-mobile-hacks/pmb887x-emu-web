@@ -1,5 +1,5 @@
 // Memory card check: boot a phone on a wasm dist with a card image chosen in
-// the page and change the card under the running phone (doc/sd-card.md).
+// the page and change the card under the running phone (doc/web/sd-card.md).
 //
 //   node tools/checks/cardcheck.mjs [--card <image>] [--dist dist] [--flash <id|image>]
 //       [--boot 90] [--wait 60] [--costack <file>] [--query q]

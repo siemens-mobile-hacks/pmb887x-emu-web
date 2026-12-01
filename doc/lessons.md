@@ -3,7 +3,7 @@
 Platform facts and rules that the design and the measuring method rest on.
 Each one was paid for at least once. Figures carry the date they were
 measured; the investigations behind them are in this file's git history.
-Current methods and numbers are in [performance.md](performance.md).
+Current methods and numbers are in [performance.md](web/performance.md).
 
 ## Timing model
 
@@ -58,7 +58,7 @@ Current methods and numbers are in [performance.md](performance.md).
 - **What the port does instead:** the rewind happens once per instruction.
   The PC becomes an io barrier and is retranslated as a single-instruction
   TB (`wasm_add_io_barrier`, A5 in
-  [wasm-fast-paths.md](wasm-fast-paths.md)).
+  [wasm-fast-paths.md](web/wasm-fast-paths.md)).
 - **Whatever a prologue counts, an unwind has to hand back.** The wasm64
   prologue adds the TB's instructions to the page's counter and the
   lockstep fold; only `icount_decr` and the cycle counter were rewound.
@@ -98,7 +98,7 @@ Current methods and numbers are in [performance.md](performance.md).
   It is two-way and indexed by `pc >> 1` for that reason.
 - **`one-insn-per-tb` hides this whole class of bug**, including a wrong
   recorded return address for the unwind. That is why the default lockstep
-  is blind to it (performance.md, Lockstep).
+  is blind to it ([performance.md](web/performance.md), Lockstep).
 
 ## Emscripten runtime
 
@@ -187,7 +187,7 @@ Current methods and numbers are in [performance.md](performance.md).
     `movz` + `movk`. With the CPU state in the heap those pairs were 19–22 %
     of all TB instructions. x64 folds any constant into the access. This
     is why the state sits at the bottom of memory (`qemu-wasm/include/qemu/w64-low.h`,
-    wasm-fast-paths.md A11).
+    [wasm-fast-paths.md](web/wasm-fast-paths.md) A11).
   - **Explicit bounds checks cost 19 %** there (`--no-wasm-bounds-checks`:
     x0.285 → x0.338), against ~8 % on x64. Each is a `cmp` + `b.hs` per
     access with a dynamic index (TLB entry, guest RAM), often with a `sub`
@@ -241,7 +241,7 @@ Current methods and numbers are in [performance.md](performance.md).
     (inside the noise) and +2.6 %. Two more checks out of the DSP
     transition, priced from the first nine at ~1.5 % of bobby, read
     −4.1 % in one build and +0.5 % in the next build that contained them
-    (performance.md, Closed ideas, DSP execution). Under ~2 % the phone
+    ([performance.md](web/performance.md), Closed ideas, DSP execution). Under ~2 % the phone
     tells builds apart, not mechanisms: measure every candidate build
     warm, over three rounds or more, and ship nothing from a count.
   - **Stopwatch is the noisy scene on a phone:** single runs of one build
@@ -412,7 +412,7 @@ Current methods and numbers are in [performance.md](performance.md).
 
 ## Measuring
 
-The binding method is in performance.md. These are the traps behind it.
+The binding method is in [performance.md](web/performance.md). These are the traps behind it.
 
 - **A build that boots faster is measured earlier in the phone's life.**
   scenebench walks into a scene as soon as the idle screen is up. The merge

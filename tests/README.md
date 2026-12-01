@@ -106,7 +106,7 @@ Whole-boot, value-level comparison of guest state between two TCG
 backends; `tools/checks/lockstep-wasm.mjs` runs the same comparison against the
 wasm page. The gate forces `one-insn-per-tb`, so it cannot see
 multi-instruction-TB bugs: `tools/checks/bootcheck.mjs` and the `LS_QARGS` run of
-`lockstep-wasm.mjs` cover those (doc/performance.md, Lockstep).
+`lockstep-wasm.mjs` cover those (doc/web/performance.md, Lockstep).
 
 ```bash
 scripts/build-native.sh          # a-side: reference JIT
@@ -149,7 +149,7 @@ it: the page's vcpu-timers clock with `vcpu-timers-deterministic=on`
 (two paced `vcpu-timers` runs of one build diverge within ~12.6M insns;
 under the deterministic mode, 300M insns match). SL65
 is not deterministic enough for it even against itself
-(doc/performance.md, Lockstep).
+(doc/web/performance.md, Lockstep).
 
 ## Notes
 

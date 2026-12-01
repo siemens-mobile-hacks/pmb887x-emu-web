@@ -1,6 +1,6 @@
 #!/bin/bash
 # The desktop app's Windows x64 build under wine on this Linux host
-# (doc/native-ui.md, section 10): the packaged app with its window on Xvfb,
+# (doc/native/native-ui.md, section 10): the packaged app with its window on Xvfb,
 # the page and a booted phone, checked by tools/platform/desktop-smoke.mjs; and its
 # NSIS installer, installed, run and uninstalled silently.
 #

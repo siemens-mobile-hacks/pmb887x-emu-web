@@ -1,4 +1,4 @@
-// The Android app (doc/android.md): the page (site/) in a WebView, served
+// The Android app (doc/native/android.md): the page (site/) in a WebView, served
 // from the APK's assets on an https origin, its engine a native qemu per run
 // (Link, Session) that pauses while the app is off screen.
 package io.github.siemens_mobile_hacks.pmb887x

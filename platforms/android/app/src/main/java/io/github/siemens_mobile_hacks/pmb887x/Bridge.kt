@@ -200,7 +200,7 @@ fun nativeArgs(
     return NativeRun(out, qenv)
 }
 
-// The cores qemu is started on (doc/android.md § 5). On big.LITTLE phones the
+// The cores qemu is started on (doc/native/android.md § 5). On big.LITTLE phones the
 // scheduler can leave qemu's vCPU thread, one busy thread, on a little core
 // while the big ones idle. values: each core's cpu_capacity (or its top
 // frequency), by core number, null where unreadable. The mask holds every

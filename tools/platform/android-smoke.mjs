@@ -1,4 +1,4 @@
-// The Android app (platforms/android/, doc/android.md) on a phone over adb: the page
+// The Android app (platforms/android/, doc/native/android.md) on a phone over adb: the page
 // in the app's WebView driven over its DevTools as a user drives it
 // (tools/lib/page.mjs), and Android's own dialogs (the document picker, the
 // save dialog, the mic's permission) tapped from uiautomator dumps.
@@ -24,7 +24,7 @@
 // directory (files/pmb-smoke, through run-as) and in /sdcard/Download
 // (pmb-smoke-*), every file the page saved there, the rotation and the mic
 // permission as they were. It ends with the run stopped and the app
-// force-stopped: a phone is not left emulating (doc/android.md § 7).
+// force-stopped: a phone is not left emulating (doc/native/android.md § 7).
 import { chromium } from "playwright-core";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -580,7 +580,7 @@ const steps = {
   },
 
   async gsm() {
-    // a preset that registers on the cell (doc/gsm-network.md: the EL71 in 19 s)
+    // a preset that registers on the cell (doc/web/gsm-network.md: the EL71 in 19 s)
     await ensurePage();
     await stopRun();
     await leaveStopped(page, 1000);

@@ -1,7 +1,7 @@
 // A phone over adb, for the node tools (tools/platform/android-smoke.mjs,
 // tools/platform/page-proto-check.mjs --adb). The adb server may run on another
 // machine: ADB_SERVER_SOCKET=tcp:<host>:<port> names it, as for adb itself
-// (doc/android.md § 7: the Docker host's, tcp:172.17.0.1:5037). Services on
+// (doc/native/android.md § 7: the Docker host's, tcp:172.17.0.1:5037). Services on
 // the phone (a DevTools socket, a port qemu listens on) are opened through
 // that server with adb's smart-socket protocol, so nothing listens on the
 // server's machine and no `adb forward` is left behind.

@@ -214,7 +214,7 @@ recalculating the keys. Closing or reloading the tab never asks.
 - `window.__hud`, `window.__engine`, `window.__emu` (the engine),
   `window.__qemu` (the emscripten module, on wasm), `window.__qemutail`,
   `window.__boardCpu` and `window.__gprsNet` are app.js's (see
-  [diagnostics.md](diagnostics.md)).
+  [diagnostics.md](../web/diagnostics.md)).
 - `tools/lib/page.mjs` drives the page as a user does (`pressStart`,
   `pressStop`, `loadOwnFlash`, `bootOwnFlash`, `setSettings`, `toBase`).
   `tools/checks/ui-acceptance.mjs` checks the UI (`SKIP_BOOT=1` without a boot,

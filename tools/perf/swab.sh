@@ -4,7 +4,7 @@
 # topology: tools/perf/coresets.sh); A/B core sides and which leg starts
 # first alternate between pairs.  V8 explicit bounds checks on (Android),
 # free-run switched on when the measurement starts: both dists must be built
-# with tools/perf/freerun.diff applied (see doc/performance.md).
+# with tools/perf/freerun.diff applied (see doc/web/performance.md).
 #   swab.sh <scene> <distA> <distB> [pairs 1-4] [measure s]
 # More than 4 pairs would share cores and give garbage: run it twice instead.
 # Env: BFLAGS=0 drops the bounds checks, ARGS_A/ARGS_B extra chrome args,
@@ -51,7 +51,7 @@ for p in $(seq 1 "$n"); do
   ORD=(0 4 2 6); o=${ORD[$((p - 1))]}
   s0=${SETS[$o]}; s1=${SETS[$((o + 1))]}
   if [ $((p % 2)) = 1 ]; then ca=$s0; cb=$s1; else ca=$s1; cb=$s0; fi
-  # the later-started leg does better (doc/performance.md, position bias)
+  # the later-started leg does better (doc/web/performance.md, position bias)
   if [ $((p % 2)) = 1 ]; then leg_a; leg_b; first=A; else leg_b; leg_a; first=B; fi
   echo "$ca $cb, $first first" > "$out/cores$p"
 done

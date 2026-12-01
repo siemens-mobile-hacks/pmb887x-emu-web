@@ -124,7 +124,7 @@ const listen = (server, where) => new Promise((resolve, reject) => {
   server.listen(where, resolve);
 });
 
-// The link qemu's -display page talks over (doc/native-ui.md, section 9),
+// The link qemu's -display page talks over (doc/native/native-ui.md, section 9),
 // qemu connecting to the bridge: a Unix socket in the run directory, or on
 // Windows a loopback TCP port (tcpLink). Resolves `connected` with the
 // socket, none of it read yet: a reader attaches, then resume()s it.
@@ -279,7 +279,7 @@ export function runPath(runDir, p) {
 }
 
 // The page's qemu command line and environment for a native run, made this
-// run's (doc/native-ui.md, section 9): the display and the sound are the
+// run's (doc/native/native-ui.md, section 9): the display and the sound are the
 // host's, put first; the paths go to the run directory; what the binary
 // lacks is left out. Only what boot() builds gets through: anything else
 // throws, unless dev (a ?qargs= experiment).

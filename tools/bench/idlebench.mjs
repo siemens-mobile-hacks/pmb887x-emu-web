@@ -54,7 +54,7 @@
 //   - An A/B is two or more dists in one invocation: their runs
 //     interleave and the summary prints each metric's ratio against the
 //     first dist.  A run is never compared with an earlier run by default
-//     (doc/performance.md: never compare against yesterday's number);
+//     (doc/web/performance.md: never compare against yesterday's number);
 //     --baseline <json> prints the deltas of tIdle / window / tInsns
 //     medians against that file per dist, labelled as not an A/B, with
 //     |delta| > --regress (5) % flagged REGRESSION / IMPROVEMENT.
@@ -128,7 +128,7 @@ const dists = (positional[0] || "dist").split(",");
 // (e.g. "dist@env=W64_COMPACT_MEMBERS=100000000").  That makes a KNOB
 // A/B interleavable the way a two-build A/B is: EXTRA_Q applies to every
 // dist of the invocation and so can only compare across invocations, which
-// on a shared host is exactly the unpaired comparison doc/performance.md
+// on a shared host is exactly the unpaired comparison doc/web/performance.md
 // warns against.  Like
 // EXTRA_Q, such a run never becomes a baseline.
 const distDir = (spec) => spec.split("@")[0];

@@ -3,7 +3,7 @@
   "productName": "pmb887x emulator",
   "version": "0.1.0",
   "private": true,
-  "description": "The emulator's page (site/) as a desktop app, running a native qemu-system-arm (doc/native-ui.md)",
+  "description": "The emulator's page (site/) as a desktop app, running a native qemu-system-arm (doc/native/native-ui.md)",
   "homepage": "https://github.com/siemens-mobile-hacks/pmb887x-emu-web",
   "author": "siemens-mobile-hacks",
   "desktopName": "pmb887x-desktop.desktop",

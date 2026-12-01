@@ -57,7 +57,7 @@ for p in $(seq 1 "$n"); do
   ORD=(0 4 2 6); o=${ORD[$((p - 1))]}
   s0=${SETS[$o]}; s1=${SETS[$((o + 1))]}
   if [ $((p % 2)) = 1 ]; then ca=$s0; cb=$s1; else ca=$s1; cb=$s0; fi
-  # the later-started leg does better (doc/performance.md, position bias)
+  # the later-started leg does better (doc/web/performance.md, position bias)
   if [ $((p % 2)) = 1 ]; then leg_a; leg_b; first=A; else leg_b; leg_a; first=B; fi
   echo "$ca $cb, $first first" > "$out/cores$p"
 done

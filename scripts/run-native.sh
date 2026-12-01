@@ -26,13 +26,13 @@
 #                        vcpu-timers-deterministic=on: two runs match
 #                        instruction for instruction (the lockstep tools).
 #                        An extra arg's own -accel replaces the default one
-#   GSM=1                qemu's GSM cell (gsm-bts, doc/gsm-network.md)
+#   GSM=1                qemu's GSM cell (gsm-bts, doc/web/gsm-network.md)
 #   GSM_RELAY=host:port  the cell with SMS, USSD and calls served by a relay
-#                        server at host:port (doc/gsm-relay.md)
+#                        server at host:port (doc/web/gsm-relay.md)
 #   CARD=card.img        memory card (boards with an sd-slot: disk 4:), a raw
 #                        SD image opened writable: a power-of-2 size, or a
 #                        multiple of 256 KiB up to 1 GiB, e.g. 64M with
-#                        mkfs.fat -F 16 (doc/sd-card.md). With it comes the
+#                        mkfs.fat -F 16 (doc/web/sd-card.md). With it comes the
 #                        card assist, object "card": qom-set card inserted
 #                        false/true takes the card out and back and tells
 #                        the firmware

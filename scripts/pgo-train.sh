@@ -1,5 +1,5 @@
 # qemu's PGO training, shared by platforms/android/scripts/build-android-qemu.sh and
-# platforms/desktop/scripts/build-desktop.sh (doc/android.md section 3, doc/native-ui.md
+# platforms/desktop/scripts/build-desktop.sh (doc/native/android.md section 3, doc/native/native-ui.md
 # section 10): the page's presets (site/features/fullflashes.js), each file pinned by
 # SHA-256, booted one after another on an instrumented qemu by
 # tools/build/pgo-train.mjs for PGO_GUEST seconds of guest time each.

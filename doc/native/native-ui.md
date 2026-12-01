@@ -5,7 +5,7 @@ macOS packages built from Linux, not yet run on either (2026-11-29).
 In this repo: the page's native engine (`site/engine/engine-native.js`), the
 desktop shell (`platforms/desktop/`), its packaging (`platforms/desktop/scripts/build-desktop.sh`,
 section 10) and the protocol both sides speak
-([page-protocol.md](page-protocol.md)). In this fork's qemu: `-display page`
+([page-protocol.md](../page-protocol.md)). In this fork's qemu: `-display page`
 and the output mute (section 4). The same ported onto upstream master, the
 qemu branch `ui` (the `qemu-native/` submodule), is the qemu the desktop and
 Android apps ship, without the fork's features.
@@ -84,7 +84,7 @@ second:
 1. **qemu gets a display backend, `-display page`.** It speaks the page's
    engine API over a socket instead of through wasm exports.
 2. **The page gets a second engine, `site/engine/engine-native.js`.** `app.js`
-   drives an engine by its members ([architecture.md](architecture.md), The
+   drives an engine by its members ([architecture.md](../architecture.md), The
    engine): `site/engine/engine-wasm.js` makes them of the wasm build's exports,
    `engine-native.js` of `-display page`'s messages, so `app.js` drives a
    native qemu with the code that drives the wasm one.
@@ -121,14 +121,14 @@ gets `-display page` and the output mute: the qemu branch `ui` holds them
 
 The UI (`site/ui/*`) never touches the engine. It reads one snapshot
 (`B.s`) and calls actions on `uiBridge` (`site/app.js:3826`), and it hears
-events on `uiBus` (`site/app.js:100`); see [ui.md](ui.md). Everything
+events on `uiBus` (`site/app.js:100`); see [ui.md](../ui/ui.md). Everything
 engine-facing is in four places:
 - `site/app.js`
 - `site/features/gprs-net.js`
 - `site/features/gsm-relay.js`
 - `site/features/mic.js`
 
-They drive an engine by its members ([architecture.md](architecture.md),
+They drive an engine by its members ([architecture.md](../architecture.md),
 The engine), and the argv and environment `boot()` builds. The wasm
 engine (`site/engine/engine-wasm.js`) makes the members of:
 - 38 exports: 37 in `qemu-wasm/ui/page-wasm.c` and `wasm_audio_ring_ptr` in
@@ -192,7 +192,7 @@ line (qemu branch `wasm-browser-port`):
   caps lack.
 
 **On upstream master: the qemu branch `ui`**, siemens-mobile-hacks', the
-`qemu-native/` submodule ([README.md](README.md), "Sources and pins"), one
+`qemu-native/` submodule ([README.md](../README.md), "Sources and pins"), one
 commit per mechanism, first written on `827e5a7e62` as the local branch
 `page-upstream`:
 
@@ -216,7 +216,7 @@ the fork merges the same pair. On top,
 Android's heap tags off, macOS's `sys/mount.h`, no `__try1` handler around
 Windows' `closesocket`, and the wasm audiodev, the CFI flash writeback BH,
 the SD card's wasm I/O and the Asyncify onlylist
-([wasm-fast-paths.md](wasm-fast-paths.md), "Moved to ui"). The fork merges
+([wasm-fast-paths.md](../web/wasm-fast-paths.md), "Moved to ui"). The fork merges
 `ui` (`02a18a16c8`).
 
 - **The code is the fork's.** `ui/page.c`, `page.h` and `page-ipc.c` are
@@ -250,7 +250,7 @@ VNC and the D-Bus display off (`--without-default-features`):
 
 ## 5. The wire protocol
 
-[page-protocol.md](page-protocol.md) specifies it. In short: framed messages
+[page-protocol.md](../page-protocol.md) specifies it. In short: framed messages
 (`u32 length, u8 type, payload`, little-endian, at most 1 MiB) on one stream.
 qemu sends `HELLO` (version, caps) first, then `FB` rectangles paced by
 credits, a 64-byte `STATUS` record on change (at most every 20 ms, at once
@@ -313,7 +313,7 @@ calls it as it calls the wasm one: `factory({ arguments, preRun, onExit,
 print, printErr })`. `preRun` gets the engine, to write the run's files and
 environment into, and the factory resolves to it once qemu has started. It
 has the members `app.js` drives either engine by
-([architecture.md](architecture.md), The engine); `site/engine/engine-wasm.js`
+([architecture.md](../architecture.md), The engine); `site/engine/engine-wasm.js`
 makes the other engine of the emscripten Module.
 
 **From a facade to an engine interface.** The first `engine-native.js`
@@ -477,7 +477,7 @@ drive it too.
     reach that port, so the run makes a 32-character token, hands it to qemu
     as a secret object (`-display page,…,token-secret=`), and takes the one
     connection whose `HELLO` ends with it (`platforms/desktop/bridge.mjs` `tcpLink()`,
-    [page-protocol.md](page-protocol.md)).
+    [page-protocol.md](../page-protocol.md)).
   - **Why not a named pipe.** Node can listen on one, but qemu's pipe
     chardev polls its reads and never sees the host go. Measured under wine
     with a booted S75: a `KEY`'s `STATUS` came back in a median 11.70 ms
@@ -954,7 +954,7 @@ end, not a replacement for scripted or headless use.
 | QMP plus VNC or screendump | Upstream's builds have VNC off. screendump writes a PPM/PNG file per frame. `send-key` holds a whole list for one time and can't space single edges. No mic, card unmount or counters. |
 | `-display dbus` | Built for out-of-process UIs (shared-memory scanout, keyboard, audio in and out, chardevs), but a Node client needs D-Bus with fd passing. Windows support is partial and macOS untested. The timed keys, card and relay would still need a second channel. Also off in upstream's builds. |
 | qemu inside the Electron process | qemu's global state, signal handling and main loop are not built for embedding, and a guest crash would take the UI down. |
-| The wasm engine inside Electron | No engine work, but it throws away the native JIT, the reason for a desktop build ([performance.md](performance.md)). |
+| The wasm engine inside Electron | No engine work, but it throws away the native JIT, the reason for a desktop build ([performance.md](../web/performance.md)). |
 | A system webview (the webview C++ library in the launcher, or Tauri) | A few MB instead of ~100 MB, and it fits CMake. But it means three browser engines to test (WebView2, WKWebView, WebKitGTK). The page is least proven on WebKit: it has Safari paths for downloads and the AudioContext, but the wasm engine needs Memory64, so the page has never run a phone there. Downloads and dialogs would need native glue per platform. The protocol keeps this open for later: the native engine needs no Memory64. |
 
 ## 12. Roadmap

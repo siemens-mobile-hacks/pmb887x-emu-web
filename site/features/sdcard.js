@@ -1,5 +1,5 @@
 // Memory card for the phone: a FAT16 SD image made from a folder on the
-// user's disk, and kept in sync with it while the phone runs (doc/sd-card.md).
+// user's disk, and kept in sync with it while the phone runs (doc/web/sd-card.md).
 //
 //   buildImage(files)  -> Uint8Array   files: [{ path: "Misc/a.txt", data, mtime }]
 //                                       (folders as { path, dir: true })

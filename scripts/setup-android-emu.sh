@@ -1,6 +1,6 @@
 #!/bin/bash
 # Android arm64 emulator with a current Chromium, for profiling the page in
-# Android's V8 configuration without a phone (doc/android-emulator.md).
+# Android's V8 configuration without a phone (doc/web/android-emulator.md).
 # Pure software emulation: needs no KVM, no root beyond apt, no kernel
 # modules.  Everything lives under $WEB_BUILD/android-emu/ (build/android-emu/,
 # scripts/build-dirs.sh).

@@ -237,7 +237,7 @@ class QemuAudio extends AudioWorkletProcessor {
   }
 }
 
-// Feed mode, for a native run (doc/android.md § 4): no shared heap, so the
+// Feed mode, for a native run (doc/native/android.md § 4): no shared heap, so the
 // worklet keeps the ring itself, in the layout of qemu's wasm ring, and is
 // its producer too. qemu's mix comes over the port as REC_AUDIO payloads
 // (engine-native.js onAudio), in guest time as the wasm ring is filled. Both

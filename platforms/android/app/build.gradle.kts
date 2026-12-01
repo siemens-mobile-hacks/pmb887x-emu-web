@@ -1,4 +1,4 @@
-// The Android app (doc/android.md): the page in a WebView, its engine the
+// The Android app (doc/native/android.md): the page in a WebView, its engine the
 // native qemu this repo cross-builds. platforms/android/scripts/build-android.sh stages what the
 // APK carries and runs this build:
 //   -Ppmb.assets=DIR    the staged page (DIR/site/...), default build/android-site

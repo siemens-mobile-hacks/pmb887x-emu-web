@@ -19,7 +19,7 @@
 //   --secs     the deadline for each wait on the guest
 //   --mute     also boot twice with -audio wav and check MUTE: the power-on
 //              jingle silent when muted, as many frames, and sound otherwise
-//   --adb      on a phone over adb (doc/android.md § 7): --qemu (default the
+//   --adb      on a phone over adb (doc/native/android.md § 7): --qemu (default the
 //              Android build of the phone's ABI, build/android-qemu/<abi>/),
 //              the board configs and both images are pushed to
 //              /data/local/tmp/pmb-proto, where the shell user may run them,

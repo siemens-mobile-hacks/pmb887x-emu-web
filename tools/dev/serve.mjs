@@ -315,7 +315,7 @@ const proxyGprs = (req, socket, head) => {
   }
 };
 
-// The virtual network's services (doc/gsm-relay.md): qemu's cell in the page
+// The virtual network's services (doc/web/gsm-relay.md): qemu's cell in the page
 // talks the relay server's byte protocol, carried in binary WebSocket
 // messages to /gsmrelay and piped here to the relay's TCP port
 // (GSM_RELAY=host:port; unset = no relay, the page leaves the option off).

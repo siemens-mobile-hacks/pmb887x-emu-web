@@ -19,8 +19,8 @@ the fork's features. Decisions the owner has taken are in section 11.
 
 **The page already runs on Android, in Chrome, on the wasm engine, and that
 is its slowest place.** Android's V8 bounds-checks every wasm memory access
-(no trap handler on Android, [performance.md](performance.md) § Goal), and
-the work is one thread. Measured with the paced scenes (performance.md, "On
+(no trap handler on Android, [performance.md](../web/performance.md) § Goal), and
+the work is one thread. Measured with the paced scenes ([performance.md](../web/performance.md), "On
 a phone"):
 
 | Phone | towerblox | stopwatch | bobby |
@@ -85,11 +85,11 @@ qemu), stays: it is part of the UI, as on desktop.
 
 **What carries over unchanged:**
 - the native engine (`site/engine/engine-native.js`), the page protocol
-  ([page-protocol.md](page-protocol.md)) and the caps-driven removal of rows
+  ([page-protocol.md](../page-protocol.md)) and the caps-driven removal of rows
   (native-ui.md § 8);
 - the phone layout and touch handling (`pointer: coarse` paths,
   `site/style.css:302`), and system Back through the page's history
-  ([s75-ui-handoff/README.md](s75-ui-handoff/README.md):741);
+  ([s75-ui-handoff/README.md](../s75-ui-handoff/README.md):741);
 - the presets: git.siepatch.dev sends `Access-Control-Allow-Origin: *`
   (checked 2026-11-29), so they download from the app's origin;
 - device detection and Siemens keys (`siemens-recalc.wasm`, single-threaded,
@@ -174,7 +174,7 @@ app's SELinux domain, not just from `adb shell`, which runs in a different
 one.
 
 **Two protocol additions**, both in `ui/page-ipc.c` (the upstreamable
-core, not `page-fork.c`), in [page-protocol.md](page-protocol.md) and checked
+core, not `page-fork.c`), in [page-protocol.md](../page-protocol.md) and checked
 by `tools/platform/page-proto-check.mjs`:
 
 | Message | Payload | Cap | What it does |
@@ -210,7 +210,7 @@ in the SharedArrayBuffer heap: a header of int32 words (cursors, `active`,
 
 The native engine (`onAudio`) forwards each `REC_AUDIO` payload to the
 node's port by transfer. The page's main thread is nearly idle during a run
-(0.02 cores, performance.md § Goal), so the hop costs little. If underruns
+(0.02 cores, [performance.md](../web/performance.md) § Goal), so the hop costs little. If underruns
 show up anyway, the host can give the worklet a `WebMessagePort` of its own,
 and `REC_AUDIO` then bypasses the main thread.
 
@@ -437,7 +437,7 @@ the picked file's `content://` URI and copy it itself (Android's
   removes the directory. In the shell's domain, not the app's: the app is
   `tools/platform/android-smoke.mjs`'s.
 - **The app:** `tools/platform/android-smoke.mjs [--device S] [--apk FILE] [--only
-  a,b]` (`--list` names the checks; [diagnostics.md](diagnostics.md) has
+  a,b]` (`--list` names the checks; [diagnostics.md](../web/diagnostics.md) has
   the summary). It drives the page in the app's WebView over its DevTools
   socket, tunnelled through the adb server (`tools/lib/adb.mjs`, so neither
   a forward nor the 9229 relay is needed), and taps Android's own dialogs
@@ -448,7 +448,7 @@ the picked file's `content://` URI and copy it itself (Android's
   which gets `release`, by taps alone.
 - **The device:** a real phone over adb. The container's arm64 Android
   emulator is about 80 times too slow for this
-  ([android-emulator.md](android-emulator.md)); an x86_64 one with KVM is
+  ([android-emulator.md](../web/android-emulator.md)); an x86_64 one with KVM is
   not (below, "Testing without the phone"). The container reaches the
   phone through the host's adb server: on the host, `socat
   TCP-LISTEN:5037,bind=172.17.0.1,reuseaddr,fork TCP:127.0.0.1:5037` (the
@@ -473,7 +473,7 @@ finds, in this order:
 2. **An x86_64 emulator**, when `/dev/kvm` is read- and writable:
    Android 15 (API 35) with Google APIs, headless, KVM-accelerated,
    SwiftShader as its GPU, running the x86_64 APK. Unlike the arm64
-   emulator of [android-emulator.md](android-emulator.md), it is not
+   emulator of [android-emulator.md](../web/android-emulator.md), it is not
    translated, so it runs at the host's speed. It has no audio devices
    (`-no-audio`), so the gate leaves out the *mic* check (`--skip mic`) and
    notes that under the table. The gate stops the emulator however the job
@@ -547,7 +547,7 @@ APK unless noted, 2026-11-29, battery 11–23 %, in short batches.
 | | Killed by the system in the background (`am kill`) | smoke `killed` | pass: no qemu; the next start removes the run directory |
 | | The renderer gone | smoke `crash` (DevTools `Page.crash`) | pass: the same app process, a new page, the run ended |
 | qemu | The protocol on the phone | `page-proto-check --adb` | pass: 21 of 21 in 31 s (battery 11 %) |
-| Speed | The "On a phone" method of performance.md, the app against Chrome | scenebench attached to the app (`SCENEBENCH_PAGE`) and to Chrome 158, alternating | the app ahead: stopwatch 1.42x, towerblox 1.40x, bobby real time against x0.807 (below) |
+| Speed | The "On a phone" method of [performance.md](../web/performance.md), the app against Chrome | scenebench attached to the app (`SCENEBENCH_PAGE`) and to Chrome 158, alternating | the app ahead: stopwatch 1.42x, towerblox 1.40x, bobby real time against x0.807 (below) |
 | Not possible here | An x86_64 phone, an Android 10 phone, a store install | | not run |
 
 **Fixed on the way** (`eace485`):
@@ -568,7 +568,7 @@ closed stream as their end; the second build runs, with sound.
 
 ### Speed
 
-**The method** is performance.md's "On a phone" one.
+**The method** is [performance.md](../web/performance.md)'s "On a phone" one.
 - **The scenes:** towerblox, stopwatch and bobby, the app against the page
   in Chrome on the same phone, in alternating runs.
 - **The phone state.** The battery level does not change the Motorola's
@@ -651,7 +651,7 @@ ABIs, and on the Motorola every check of `tools/platform/android-smoke.mjs`
 - **The two sides.**
   - The app: the debug build, fast cores on, with scenebench attached
     through `SCENEBENCH_PAGE`.
-  - Chrome 158: the page with the wasm dist, as performance.md's "On a
+  - Chrome 158: the page with the wasm dist, as [performance.md](../web/performance.md)'s "On a
     phone" runs it.
 - **The runs.** 30 s measured, `--keyscale 3`, alternating runs.
 - **The phone state,** read before and after every run: battery 28–30 %

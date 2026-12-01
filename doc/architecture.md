@@ -31,7 +31,7 @@ The Siemens/LG phone emulator runs entirely in the browser. Repo layout:
                                             lockstep plugin, tcgbench perf bench
   tools/                                    headless-browser test/probe/bench scripts, in
                                             checks/ bench/ probes/ dev/ build/ platform/
-                                            lib/ (diagnostics.md)
+                                            lib/ (web/diagnostics.md)
   doc/                                      this documentation
 ```
 
@@ -48,7 +48,7 @@ The Siemens/LG phone emulator runs entirely in the browser. Repo layout:
   The ARM translator builds superblocks on wasm64: a TB carries on past
   conditional branches, loops back to its own start, absorbs short forward
   branches and inlines direct calls
-  ([wasm-fast-paths.md](wasm-fast-paths.md), A3). ~12 MB wasm, ~4 MB
+  ([wasm-fast-paths.md](web/wasm-fast-paths.md), A3). ~12 MB wasm, ~4 MB
   gzip'd. There is no second wasm engine: the oracle for JIT-only failures
   is the native build (lockstep).
 - `site/dist/` — where `boards.tar`, the Siemens key module and the
@@ -118,7 +118,7 @@ the authoritative list; in outline:
     frames go out through `wasm_net_take()` and in through `wasm_net_put()`,
     both via `wasm_net_buf()` and SPSC rings, the inbound one drained by a
     bottom half. `site/features/gprs-net.js` relays those frames over a WebSocket to
-    the GPRS gateway at `/gprs` ([gsm-network.md](gsm-network.md));
+    the GPRS gateway at `/gprs` ([gsm-network.md](web/gsm-network.md));
   - the relay link: the `wasm-gsm` chardev the cell's `relay=` uses, byte
     rings the page moves over a WebSocket (`site/features/gsm-relay.js`);
   - the microphone: `wasm_mic_put()` (`site/features/mic.js`);
@@ -128,7 +128,7 @@ the authoritative list; in outline:
     `wasm_insns`, `wasm_halts`, `wasm_clock_banked`.
 - **`ui/page-ipc.c`** (`-display page,chardev=<id>`, native builds): the same
   core over a byte stream, for the desktop app (`platforms/desktop/`,
-  [native-ui.md](native-ui.md)); the protocol is
+  [native-ui.md](native/native-ui.md)); the protocol is
   [page-protocol.md](page-protocol.md). Its `MUTE` is a global output mute
   in `audio/audio-mixeng-be.c` (`audio_set_output_muted`).
 - **`audio/wasmaudio.c`** (`-audio wasm`): a mixeng backend that publishes
@@ -149,10 +149,10 @@ the authoritative list; in outline:
   `vcpu-timers-deterministic` (real time kept out of the clock, for
   lockstep; a fork feature, below). `cross-page-links` is
   upstream's option, on in the page's default accel
-  ([performance.md](performance.md), Timing model).
+  ([performance.md](web/performance.md), Timing model).
 - **Speed-only changes** in accel/tcg, cputlb, memory, the ARM translator,
   the pmb887x devices, the DSP translator and the timers: every one is
-  listed in [wasm-fast-paths.md](wasm-fast-paths.md).
+  listed in [wasm-fast-paths.md](web/wasm-fast-paths.md).
 - **The lockstep fold** (`W64_LOCKSTEP*`), the b-side of
   `tools/checks/lockstep-wasm.mjs`.
 
@@ -166,11 +166,11 @@ as upstream's:
 
 | feature | fork files | hooks in upstream files | turned on by |
 |---|---|---|---|
-| relay: SMS, USSD and calls ([gsm-relay.md](gsm-relay.md)) | `hw/gsm/gsm-relay.c`; the relay server is the `platforms/web/gsmrelay/` submodule | `gsm-bts.c`/`.h` (a one-line hook at each channel, the `relay=` property's registration), `gsm-coding.c`/`.h` (TCH/F coding), `hw/gsm/meson.build`, `qapi/qom.json` (`relay`) | `-object gsm-bts,...,relay=<chardev>` |
+| relay: SMS, USSD and calls ([gsm-relay.md](web/gsm-relay.md)) | `hw/gsm/gsm-relay.c`; the relay server is the `platforms/web/gsmrelay/` submodule | `gsm-bts.c`/`.h` (a one-line hook at each channel, the `relay=` property's registration), `gsm-coding.c`/`.h` (TCH/F coding), `hw/gsm/meson.build`, `qapi/qom.json` (`relay`) | `-object gsm-bts,...,relay=<chardev>` |
 | mic: the phone's microphone | `hw/arm/pmb887x/dsp/peripheral/afe-mic.c`, `dsp/afe-mic.h` | `afe.c` (the mic ADC's sample), `meson.build` | `PMB887X_MIC_FILE`, or the page's samples (`page_mic_put`: `wasm_mic_put` on wasm, `MIC` natively) |
-| card assist: the firmware sees a card change ([sd-card.md](sd-card.md)) | `hw/arm/pmb887x/card-assist.c`/`.h` | `target/arm` (a one-shot PC hook: `cpu.h`, `helper-defs.h`, `translate.c`, `op_helper.c`), `hw/sd/core.c` + `sd.h` (a command observer), `qapi/qom.json` (the object type), `meson.build` | `-object pmb887x-card-assist,id=card` |
-| deterministic clock: two runs match instruction for instruction, for lockstep ([performance.md](performance.md), Timing model) | none | `system/cpu-timers.c` + `include/system/cpu-timers.h` (a host clock only the vCPU moves, budgets that end on the cycle a timer is due), `accel/tcg/tcg-all.c` (the property), `accel/tcg/memory-timing.c` (the I-cache fetch model off) | `-accel tcg,vcpu-timers=on,vcpu-timers-deterministic=on` |
-| page display: the page drives a native qemu ([native-ui.md](native-ui.md)) | `ui/page.c`/`.h`, `ui/page-ipc.c`, `ui/page-wasm.c`, `ui/page-fork.c`/`.h` (the card, relay, mic and `ms-state` hooks, only where `CONFIG_PMB887X` is) | `meson.build` + `ui/meson.build` (`CONFIG_PAGE_DISPLAY`), `qapi/ui.json` (the `page` display type), `audio/audio-mixeng-be.c` + `include/qemu/audio.h` (the global output mute), `hw/gsm/gsm-bts.c`/`.h`, `gsm-bts-gprs.c` and `gsm-relay.c` (gsm-bts's read-only `ms-state` and its updates) | `-display page,chardev=<id>` |
+| card assist: the firmware sees a card change ([sd-card.md](web/sd-card.md)) | `hw/arm/pmb887x/card-assist.c`/`.h` | `target/arm` (a one-shot PC hook: `cpu.h`, `helper-defs.h`, `translate.c`, `op_helper.c`), `hw/sd/core.c` + `sd.h` (a command observer), `qapi/qom.json` (the object type), `meson.build` | `-object pmb887x-card-assist,id=card` |
+| deterministic clock: two runs match instruction for instruction, for lockstep ([performance.md](web/performance.md), Timing model) | none | `system/cpu-timers.c` + `include/system/cpu-timers.h` (a host clock only the vCPU moves, budgets that end on the cycle a timer is due), `accel/tcg/tcg-all.c` (the property), `accel/tcg/memory-timing.c` (the I-cache fetch model off) | `-accel tcg,vcpu-timers=on,vcpu-timers-deterministic=on` |
+| page display: the page drives a native qemu ([native-ui.md](native/native-ui.md)) | `ui/page.c`/`.h`, `ui/page-ipc.c`, `ui/page-wasm.c`, `ui/page-fork.c`/`.h` (the card, relay, mic and `ms-state` hooks, only where `CONFIG_PMB887X` is) | `meson.build` + `ui/meson.build` (`CONFIG_PAGE_DISPLAY`), `qapi/ui.json` (the `page` display type), `audio/audio-mixeng-be.c` + `include/qemu/audio.h` (the global output mute), `hw/gsm/gsm-bts.c`/`.h`, `gsm-bts-gprs.c` and `gsm-relay.c` (gsm-bts's read-only `ms-state` and its updates) | `-display page,chardev=<id>` |
 
 Ports, not features: code that only makes upstream's own devices run in the
 browser is marked `PMB887X-WEB WASM PORT` (the memory card's block I/O and
@@ -191,7 +191,7 @@ thread is using them).
 ### Page (site/)
 
 The page is one UI, drawn by the modules in `site/ui/` and mounted by
-`site/app.js`; [ui.md](ui.md) describes it (layouts, screens, the bridge
+`site/app.js`; [ui.md](ui/ui.md) describes it (layouts, screens, the bridge
 between the two, test hooks). `app.js` runs the emulator and has no UI of
 its own: `index.html` holds only its nodes (the LCD canvas with the HUD and
 the screen's tap zones, the keypad, the two side-key columns) and the live
@@ -277,7 +277,7 @@ region, and the UI places them in the phone body it draws. All the CSS is
   std::thread pool.
 - `window.__ui` mirrors the run state for the drivers in `tools/` (idle,
   downloading, recovering, booting until the phone first draws, running);
-  [ui.md](ui.md) lists it and the rest of the test hooks.
+  [ui.md](ui/ui.md) lists it and the rest of the test hooks.
 - The network state the UI draws (the status bar's signal and GPRS
   pictures, the Network and GPRS rows): `GprsNet` (`gprs-net.js`, no DOM)
   keeps the relay link's `state`, `reason`, `code`, `retryAt`,
@@ -325,7 +325,7 @@ region, and the UI places them in the phone body it draws. All the CSS is
   with a radio the GSM option adds `-netdev hubport,id=net0,hubid=0
   -object gsm-bts,id=gsm0,netdev=net0` and `gsm-network=gsm0` on the
   machine, see
-  [gsm-network.md](gsm-network.md); `?bank=`/`?idlelead=` set
+  [gsm-network.md](web/gsm-network.md); `?bank=`/`?idlelead=` set
   those two values, a `?qargs=` with its own `-accel` drops it). The
   native launcher uses the same drive/serial/env/SIM set and the same
   `-accel`.
@@ -360,7 +360,7 @@ region, and the UI places them in the phone body it draws. All the CSS is
   stopped then shows that last screen with the parsed dump in a popup over
   it, kept (`window.__ui.exit`) until the next Start.
   `tools/checks/exitcheck.mjs` drives the whole path.
-- URL params (see [diagnostics.md](diagnostics.md)): `?dist=<dir>`
+- URL params (see [diagnostics.md](web/diagnostics.md)): `?dist=<dir>`
   runs another build output (A/B snapshots), `?suite=` boots a bare-metal
   image headlessly (the UI then shows only its LCD and Stop),
   `?env=NAME=VAL` passes environment variables, `?bank=`/
@@ -375,7 +375,7 @@ through an engine: an object with the members below. `site/engine/engine-wasm.js
 makes it of the emscripten Module: the `_wasm_*` exports, the heap and
 MEMFS. `site/engine/engine-native.js` is the native qemu run by the desktop or
 Android app, over [page-protocol.md](page-protocol.md)'s messages
-([native-ui.md](native-ui.md), section 7). A member the engine cannot do is
+([native-ui.md](native/native-ui.md), section 7). A member the engine cannot do is
 not there (an export the dist lacks, a cap the binary lacks), and the UI
 leaves out what needs it.
 
@@ -460,4 +460,4 @@ a quiet host.
 | parbench | scenebench A/B with every run of every dist started at once | `tools/bench/parbench.sh` |
 | tcgbench | per-phase backend bench on versatilepb, with the device-tax mirrors | `tools/bench/tcgbench.mjs` |
 
-Method, cost model and history: [performance.md](performance.md).
+Method, cost model and history: [performance.md](web/performance.md).

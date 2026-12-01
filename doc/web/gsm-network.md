@@ -56,7 +56,7 @@ LAPDm, Location Updating Accept, and GPRS on timeslot 7 (attach, routing area
 update, PDP context). It rejects CM service requests, so there are **no calls
 and no SMS** on its own; its option `relay=` adds them from an external relay
 server, natively and in the browser (the page reaches the relay through
-`serve.mjs`'s `/gsmrelay`; doc/gsm-relay.md). Its IP side needs a qemu netdev: natively that is slirp, in
+`serve.mjs`'s `/gsmrelay`; doc/web/gsm-relay.md). Its IP side needs a qemu netdev: natively that is slirp, in
 the browser a slirp on a server the page relays to (both below).
 
 ### The phone's Internet in the browser
@@ -193,7 +193,7 @@ desktop) holds a signal picture, the phone's number when the relay gave
 one, and a GPRS picture; the Network box of the Controls screen (the left
 panel on desktop) says the same in rows (`netState` in
 `site/ui/running.js`, the GPRS part from `gprsView` in
-`site/features/gsm-badge.js`; doc/ui.md has the rest). The signal picture is the
+`site/features/gsm-badge.js`; doc/ui/ui.md has the rest). The signal picture is the
 cell, read from the bits below for the whole run: the firmware's
 searching picture until the phone is registered, full signal after, and
 its no-network picture if the phone loses the cell, also while a GPRS link
@@ -313,7 +313,7 @@ So the built-in cell stays where upstream runs it.
 
 ## Not supported, known gaps
 
-- **No SMS, no calls** (above) without a relay; with `relay=` (natively, or the page with a relay behind `/gsmrelay`) both work: doc/gsm-relay.md.
+- **No SMS, no calls** (above) without a relay; with `relay=` (natively, or the page with a relay behind `/gsmrelay`) both work: doc/web/gsm-relay.md.
 - **Without a GPRS gateway** the browser build has no Internet: the phone
   attaches and gets an address, and nothing answers.
 - **The operator profiles through the gateway are unverified.** The nftables

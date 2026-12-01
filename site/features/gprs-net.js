@@ -1,4 +1,4 @@
-// The phone's Internet in the browser (doc/gsm-network.md). qemu's built-in
+// The phone's Internet in the browser (doc/web/gsm-network.md). qemu's built-in
 // GSM cell hands the phone's IP side to the page as Ethernet frames (on wasm,
 // ui/page-wasm.c: a port on the cell's hub, which the engine's netTake reads
 // and netPut writes), and this relays them over a WebSocket to the GPRS

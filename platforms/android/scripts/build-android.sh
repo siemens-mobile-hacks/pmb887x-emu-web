@@ -1,5 +1,5 @@
 #!/bin/bash
-# The Android app (doc/android.md, platforms/android/): the page and the native qemu,
+# The Android app (doc/native/android.md, platforms/android/): the page and the native qemu,
 # one APK per ABI.
 #
 #   platforms/android/scripts/build-android.sh [qemu|site|apk|release|test]...   (default: qemu site apk)

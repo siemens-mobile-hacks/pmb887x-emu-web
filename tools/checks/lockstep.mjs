@@ -300,7 +300,7 @@ export function requireLogs(...sides) {
 // downgrades those kinds to diagnostics-only for the wasm gate, where
 // the page's fold counts instructions the plugin does not (TB-start
 // exits, DSP blocks), so its samples drift onto other instructions from
-// the first such exit on (doc/performance.md, "What lockstep-wasm
+// the first such exit on (doc/web/performance.md, "What lockstep-wasm
 // compares").
 export function compareDigestLogs(aFile, bFile, opts = {}) {
   const soft = new Set(opts.soft || []);

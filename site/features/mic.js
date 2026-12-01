@@ -1,4 +1,4 @@
-// The phone's microphone from the computer's (doc/gsm-relay.md). The page
+// The phone's microphone from the computer's (doc/web/gsm-relay.md). The page
 // asks for it only when the mic button is pressed (getUserMedia needs https
 // or localhost), captures it in an AudioContext at the device's own rate
 // (Firefox will not connect a stream to a context of another rate), averages
