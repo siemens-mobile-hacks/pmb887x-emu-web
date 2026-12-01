@@ -1333,7 +1333,18 @@ async function boot({ restart = false } = {}) {
     // hands back — never the preset cache or the file on disk.
     if (keyMode === "recalc") {
       setProgress("recalculating keys");
-      const r = await recalc(flashBytes, imei, parseInt(esn, 16));
+      let r;
+      try {
+        r = await recalc(flashBytes, imei, parseInt(esn, 16));
+      } catch (e) {
+        if (e?.recalcLog == null) throw e;
+        // the keys of another phone or a damaged image: a popup says so,
+        // and the console needs no stack for it, only what sr_recalc logged
+        setEmuState("idle");   // no guest was ever started
+        console.warn(e.recalcLog);
+        setError(e.message);
+        return;
+      }
       report = { mode: keyMode, changed: r.changed, complete: r.complete };
       if (!r.complete) {
         say("Some EEPROM key blocks were not found — booting anyway");
