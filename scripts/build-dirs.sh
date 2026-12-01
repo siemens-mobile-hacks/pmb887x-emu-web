@@ -5,7 +5,8 @@
 #   WASM_DEPS        the emsdk + wasm64 dependency stack (default $WEB_BUILD/deps)
 #   QEMU_NATIVE_BUILD      the native JIT reference build, the binary of
 #                          run-native.sh, the gate and the lockstep a-side
-#                          (default $WEB_BUILD/qemu-native-build)
+#                          (default $WEB_BUILD/qemu-native-build); built from
+#                          qemu-wasm/ (QEMU_SRC_DIR), not from qemu-native/
 #   QEMU_NATIVE_TCI_BUILD  the native TCI build with plugins, the lockstep
 #                          b-side (default $WEB_BUILD/qemu-native-tci-build)
 #   TEST_PLUGINS_DIR the test plugins insncount.so and lockstep.so (default

@@ -2,7 +2,8 @@
 // the same defaults and the same env overrides. A relative directory is
 // taken from the current directory, as the scripts do.
 //   WEB_BUILD              the build tree (default build/ in the repository)
-//   QEMU_NATIVE_BUILD      the JIT reference build ($WEB_BUILD/qemu-native-build)
+//   QEMU_NATIVE_BUILD      the JIT reference build ($WEB_BUILD/qemu-native-build),
+//                          of qemu-wasm/ (the fork), not of qemu-native/
 //   QEMU_NATIVE_TCI_BUILD  the TCI build ($WEB_BUILD/qemu-native-tci-build)
 //   TEST_PLUGINS_DIR       the test plugins' .so files ($WEB_BUILD/test-plugins)
 import path from "node:path";

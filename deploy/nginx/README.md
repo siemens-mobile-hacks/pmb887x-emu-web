@@ -280,7 +280,7 @@ reload while unchanged files keep their caches.
 
 The repo-root `.dockerignore` keeps the build context to `dist/`,
 `deploy/nginx/`, `deploy/gsmrelay/`, and the relay's `relay.py` and
-`clip/` — the qemu submodule and toolchains never reach the docker daemon,
+`clip/` — the qemu submodules and toolchains never reach the docker daemon,
 nor a local relay run's `balances.json`, `numbers.json` or `relay.log`.
 After changing `relay.py` (or updating the `gsmrelay` submodule), the same
 `docker compose up -d --build` rebuilds the relay; its state stays in the

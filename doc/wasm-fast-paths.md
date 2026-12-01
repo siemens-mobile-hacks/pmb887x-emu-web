@@ -274,7 +274,7 @@ are inert, built for emscripten only, and `ui`'s own emscripten build
 (upstream's, with TCI) stops in `hw/sd`: its emscripten path calls the
 fork's `qemu_coroutine_current_thread_forbidden()` and
 `bql_unlock_for_wait()`. The emscripten threading, `page-wasm.c`, `page-fork.c` and the
-wasm64 backend (B1) are core or fork features, and stay on the fork.
+wasm64 backend are core or fork features, and stay on the fork.
 
 ## Returned to upstream
 
