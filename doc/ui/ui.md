@@ -13,7 +13,10 @@ There is no other UI, no flag and no toggle.
   `git.siepatch.dev`. **Start phone** downloads a preset on first use
   (progress on Please wait) and keeps it in the browser's Cache API
   storage, so later boots read it from there. The Phones list's
-  **Options** menu has **Clear cache** and **Clear all cached**.
+  **Options** menu has **Clear cache** and **Clear all cached**. A search
+  that matches nothing says "No phones match."; while the search or a
+  brand tab hides the selected phone from the list on screen, Start is off
+  ("Pick a phone from the list").
 - **Own fullflash…** takes a `.bin` of your own, picked or dropped on the
   page. The device is inferred from the file name and the image; **Own
   fullflash ▸ Device** changes it. An LG fullflash needs its `.cfi-efa`

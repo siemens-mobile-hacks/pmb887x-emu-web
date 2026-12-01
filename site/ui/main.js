@@ -266,7 +266,7 @@ function view() {
 /* ---------------- screens ---------------- */
 
 const back1 = { text: "Back", nav: "back", onClick: () => back() };
-const startKey = (test = "start-here") => ({ text: "Start", onClick: () => startPressed(), disabled: !U.s.ready, test });
+const startKey = (test = "start-here") => ({ text: "Start", onClick: () => startPressed(), disabled: !U.s.ready || P.presetHidden(), test });
 
 // the screens a layer can be, before Start and while running
 function screenDef(layer) {
@@ -342,7 +342,7 @@ function phonesMenu() {
   const item = (text, onClick, disabled, value) => row({ label: text, value, disabled, attrs: { role: "menuitem" },
     onClick: () => { U.S.menu = null; onClick(); invalidate(); } });
   return [
-    item("Start", () => startPressed(), !s.ready),
+    item("Start", () => startPressed(), !s.ready || P.presetHidden()),
     item("Clear cache", () => P.clearCache(sel), !selCached, selCached ? fmtSize(U.S.cache[sel.id].totalSize || sel.size) : null),
     item("Clear all cached", () => P.clearAllCached(), !total, total ? fmtSize(total) : null),
     item("Own fullflash…", () => { back(); P.ownFullflash(); }),
@@ -959,7 +959,7 @@ function badSetting() {
 function startPressed({ noCard = false } = {}) {
   U.s = U.B.s;
   const { s, S, B } = U;
-  if (S.popups.length || !s.ready || phase() !== "idle") return;
+  if (S.popups.length || !s.ready || phase() !== "idle" || P.presetHidden()) return;
   const bad = badSetting();
   if (bad) {
     const onTop = S.layers.at(-1)?.id === bad.screen;

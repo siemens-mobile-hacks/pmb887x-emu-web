@@ -276,8 +276,21 @@ export function emulatorBodyDesk() {
 // Start's soft key as a button, the counterpart of the running controls'
 // Stop phone, with the firmware's play picture (1130)
 function startPhoneBtn() {
-  return greenBtn({ text: "Start phone", test: "start-phone", disabled: !U.s.ready,
+  const hidden = presetHidden();
+  return greenBtn({ text: "Start phone", test: "start-phone", disabled: !U.s.ready || hidden,
+    line2: hidden ? "Pick a phone from the list" : null,
     iconEl: fw("1130", { cls: "bi" }), onClick: () => U.startPressed() });
+}
+
+// The selected preset, when the phone list on screen (the desktop's start
+// screen, Phones) has it filtered out by the search or a brand tab: Start
+// would boot a phone the list doesn't show as picked
+export function presetHidden() {
+  const { s, B, S } = U;
+  if (s.ffMode !== "preset") return false;
+  const listShown = S.layers.at(-1)?.id === "phones" || (U.layout === "desktop" && !S.layers.length);
+  const sel = B.presets.find((p) => p.id === s.presetId);
+  return listShown && !!sel && !filteredPresets().includes(sel);
 }
 
 function clearAllBtn() {
@@ -331,6 +344,7 @@ export function phoneList({ desk = false, onPicked } = {}) {
     top.map(r),
     top.length && rest.length ? h("div", { class: "dots", role: "separator" }) : null,
     rest.map(r),
+    shown.length ? null : txt("No phones match."),
   ];
   if (!desk) return list;
   return h("div", { class: "plist" }, brandTabs(), h("div", { class: "pl plbox" }, list));
