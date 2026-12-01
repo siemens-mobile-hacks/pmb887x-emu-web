@@ -5,7 +5,7 @@ How a native qemu-system-arm and the page talk.
 **What it is.** One byte stream, a qemu chardev on one end and the host bridge
 (`desktop/bridge.mjs`) on the other, carrying framed binary messages. The
 page itself never sees the stream: the bridge relays the messages over a
-`MessagePort`, and `site/engine-native.js` makes the page's engine of them:
+`MessagePort`, and `site/engine/engine-native.js` makes the page's engine of them:
 the members `app.js` drives either engine by ([architecture.md](architecture.md),
 The engine), so `app.js` drives a native qemu through the same calls it
 makes on the wasm one.
@@ -48,7 +48,7 @@ On Linux and macOS only the bridge's own child can be on the other end, and
 on Android only the app's.
 
 **What the page may send.** The page builds most host messages itself
-(`site/engine-native.js`), and the host passes on, as they are, only whole
+(`site/engine/engine-native.js`), and the host passes on, as they are, only whole
 messages of the types `KEY`, `FB_CREDIT`, `QUIT`, `ACCESSORY`, `MIC`,
 `MUTE`, `CHAN`, `CHAN_OPEN` and `REC` (`desktop/bridge.mjs` `pageMessage`,
 `Bridge.kt` `pageMessage`). `CARD` names a file qemu opens, so the host

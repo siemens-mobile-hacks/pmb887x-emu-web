@@ -55,12 +55,12 @@ std::string g_log;
 
 // probeFullflash() reads its image from a file, and only ever seeks — 16
 // bytes at each of four fixed offsets — so the page's head of the flash
-// (PROBE_HEAD in site/fullflashes.js, sized to cover the farthest one) is
+// (PROBE_HEAD in site/features/fullflashes.js, sized to cover the farthest one) is
 // all it needs to see. MEMFS holds it for the lifetime of the call.
 constexpr const char *PROBE_PATH = "/siemensfw-probe.bin";
 
 // Flat mirrors for JS, which reads them out of the heap by offset. Keep the
-// layouts in sync with site/recalc.js and site/siemensfw.js.
+// layouts in sync with site/features/recalc.js and site/features/siemensfw.js.
 struct SrIdentity {
 	uint32_t ok;
 	uint32_t skey;
@@ -160,7 +160,7 @@ EMSCRIPTEN_KEEPALIVE int sr_recalc(const char *imei, uint32_t esn, uint32_t skey
  * the end of the 2^32 space — a count of 0xffffffff still reaches the last
  * batch). start and stride are multiples of MD5_BATCH_SIZE: worker i of n
  * sweeps start = i * MD5_BATCH_SIZE, stride = n * MD5_BATCH_SIZE, so the
- * workers partition the space exactly. The caller (site/recalc-worker.js)
+ * workers partition the space exactly. The caller (site/features/recalc-worker.js)
  * runs one slice per turn of the event loop so it can report progress and
  * take a cancel between slices.
  *

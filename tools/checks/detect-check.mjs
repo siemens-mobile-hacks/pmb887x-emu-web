@@ -1,6 +1,6 @@
 // Self-test for the page's device detection — the Siemens half being the
-// siemensfw library's probeFullflash (through site/siemensfw.js) and the
-// fallback scan for LG, exactly what site/fullflashes.js runs when a picked
+// siemensfw library's probeFullflash (through site/features/siemensfw.js) and the
+// fallback scan for LG, exactly what site/features/fullflashes.js runs when a picked
 // fullflash's name gives nothing away.
 //
 //   node tools/checks/detect-check.mjs [fullflash.bin ...]
@@ -20,8 +20,8 @@ import { expectedBoard } from "../lib/boards.mjs";
 import { ROOT, TOOLS } from "../lib/root.mjs";
 
 
-const { detectDevice } = await import(pathToFileURL(resolve(ROOT, "site/fullflashes.js")).href);
-const { untar } = await import(pathToFileURL(resolve(ROOT, "site/boards.js")).href);
+const { detectDevice } = await import(pathToFileURL(resolve(ROOT, "site/features/fullflashes.js")).href);
+const { untar } = await import(pathToFileURL(resolve(ROOT, "site/features/boards.js")).href);
 
 // the boards the page knows: the configs in its boards.tar, as app.js reads them
 const tarBytes = await readFile(resolve(ROOT, "site/dist/boards.tar"));

@@ -9,30 +9,30 @@
 //     MCP `press_key` tool uses (converted to linux keycodes, which is what
 //     this qemu fork's input layer consumes).
 
-import { KBD_KEYBOARDS, DEFAULT_KEYBOARD, BOARD_KEY, pickVariant, applyKbdLayout, typingTable, forDevice, caseStep } from "./keyboards.js";
+import { KBD_KEYBOARDS, DEFAULT_KEYBOARD, BOARD_KEY, pickVariant, applyKbdLayout, typingTable, forDevice, caseStep } from "./features/keyboards.js";
 import {
   PRESET_FULLFLASHES, SIDE_CAR_RE, inferDevice, detectDevice,
   cacheAvailable, cacheChecked, entryCacheState, downloadEntry, deleteEntry, readCachedEntry,
-} from "./fullflashes.js";
+} from "./features/fullflashes.js";
 import {
   readIdentity, recalc, recoverEsn, cachedEsnCount, clearEsnCache, cachedEsn,
-} from "./recalc.js";
-import { loadSiemensFW } from "./siemensfw.js";
-import { GprsNet } from "./gprs-net.js";
-import { GsmRelay, relayOffered, simImsi } from "./gsm-relay.js";
-import { Mic } from "./mic.js";
-import { wasmEngine, wasmOptions } from "./engine-wasm.js";
-import { CardSync } from "./sdcard.js";
-import { buildShortUA } from "./ua.js";
-import { bootSettings, BOOT_DEFAULTS, store } from "./settings.js";
-import { gprsShown as gprsShownOf, gprsBadge as gprsBadgeOf } from "./gsm-badge.js";
-import { esnToOtp0, imeiToOtp1 } from "./otp.js";
-import { serialMessages, parseExit, EXIT_MARK, EXIT_HEAD } from "./exit-report.js";
+} from "./features/recalc.js";
+import { loadSiemensFW } from "./features/siemensfw.js";
+import { GprsNet } from "./features/gprs-net.js";
+import { GsmRelay, relayOffered, simImsi } from "./features/gsm-relay.js";
+import { Mic } from "./features/mic.js";
+import { wasmEngine, wasmOptions } from "./engine/engine-wasm.js";
+import { CardSync } from "./features/sdcard.js";
+import { buildShortUA } from "./features/ua.js";
+import { bootSettings, BOOT_DEFAULTS, store } from "./features/settings.js";
+import { gprsShown as gprsShownOf, gprsBadge as gprsBadgeOf } from "./features/gsm-badge.js";
+import { esnToOtp0, imeiToOtp1 } from "./features/otp.js";
+import { serialMessages, parseExit, EXIT_MARK, EXIT_HEAD } from "./features/exit-report.js";
 import {
   untar, boardText, readPanel, readBoardName, readAccessories,
   boardCpu, gsmBoardHasRadio, boardHasDisplay, boardHasSimSlot, boardHasSdSlot, boardStartups,
   boardKeys, boardFlashSize, FLASH_MIN,
-} from "./boards.js";
+} from "./features/boards.js";
 
 /* ------------------------------------------------------------------ */
 /* phone key tables (mirrors pmb887x-emu-mcp/src/keys.ts)               */
@@ -551,7 +551,7 @@ function distBroken(e) {
 // the instance the factory call returns (one per run: it is single-use once
 // main() has run through exit()).
 async function loadFactory() {
-  if (NATIVE) return (await import("./engine-native.js")).nativeFactory;
+  if (NATIVE) return (await import("./engine/engine-native.js")).nativeFactory;
   try {
     return (await import(engineUrl("qemu-system-arm.js"))).default;
   } catch (e) {
@@ -1320,7 +1320,7 @@ async function boot({ restart = false } = {}) {
     setProgress("loading emulator");
     const factory = await loadFactory();
     // the command line's options that name the engine's own devices
-    const own = NATIVE ? (await import("./engine-native.js")).nativeOptions : wasmOptions;
+    const own = NATIVE ? (await import("./engine/engine-native.js")).nativeOptions : wasmOptions;
     checkCancel();
     setProgress("booting");
 
@@ -2739,7 +2739,7 @@ async function attachFeed(m, toSpeaker) {
   const ac = audioContext();
   if (!ac || !m.setAudioSink) return;
   try {
-    workletReady ??= ac.audioWorklet.addModule(new URL("./audio-worklet.js", import.meta.url));
+    workletReady ??= ac.audioWorklet.addModule(new URL("./engine/audio-worklet.js", import.meta.url));
     await workletReady;
     // a capture that ended while the module loaded wants no feed
     if (liveEmu() !== m || audioNode || (!toSpeaker && !recSound)) return;
@@ -2781,7 +2781,7 @@ async function attachAudio() {
   const ring = m.audioRing();
   if (!ring) return;
   try {
-    workletReady ??= ac.audioWorklet.addModule(new URL("./audio-worklet.js", import.meta.url));
+    workletReady ??= ac.audioWorklet.addModule(new URL("./engine/audio-worklet.js", import.meta.url));
     await workletReady;
     // the guest this was for may have exited (and detachAudio run) meanwhile
     if (liveEmu() !== m) return;
@@ -3869,7 +3869,7 @@ async function diagnoseIsolation() {
 // start or answer) is tried again from the error's Retry
 let capsFailed = false;
 function probeNative() {
-  import("./engine-native.js").then((m) => m.nativeCaps()).then((info) => {
+  import("./engine/engine-native.js").then((m) => m.nativeCaps()).then((info) => {
     nativeInfo = info;
     if (capsFailed) {
       capsFailed = false;

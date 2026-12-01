@@ -58,7 +58,7 @@
      hold the first paint up. The list: tools/build/page-preloads.mjs -->
 <script id="boot">
 {
-  const modules = [/* modules: tools/build/page-preloads.mjs */ "keyboards.js", "siemensfw.js", "fullflashes.js", "recalc.js", "gprs-net.js", "gsm-relay.js", "mic.js", "engine-wasm.js", "sdcard.js", "ua.js", "settings.js", "gsm-badge.js", "otp.js", "exit-report.js", "boards.js", "app.js", "ui/vdom.js", "ui/fontcps.js", "ui/ctx.js", "ui/icons.js", "ui/widgets.js", "ui/pictures.js", "ui/format.js", "ui/words.js", "ui/prestart.js", "ui/help.js", "ui/running.js", "ui/stopped.js", "ui/scrollbars.js", "ui/main.js"];
+  const modules = [/* modules: tools/build/page-preloads.mjs */ "features/keyboards.js", "features/siemensfw.js", "features/fullflashes.js", "features/recalc.js", "features/gprs-net.js", "features/gsm-relay.js", "features/mic.js", "engine/engine-wasm.js", "features/sdcard.js", "features/ua.js", "features/settings.js", "features/gsm-badge.js", "features/otp.js", "features/exit-report.js", "features/boards.js", "app.js", "ui/vdom.js", "ui/fontcps.js", "ui/ctx.js", "ui/icons.js", "ui/widgets.js", "ui/pictures.js", "ui/format.js", "ui/words.js", "ui/prestart.js", "ui/help.js", "ui/running.js", "ui/stopped.js", "ui/scrollbars.js", "ui/main.js"];
   const go = () => {
     document.documentElement.classList.remove("fonts-wait");
     for (const href of modules) document.head.append(Object.assign(document.createElement("link"), { rel: "modulepreload", href }));

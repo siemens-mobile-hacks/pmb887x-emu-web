@@ -53,11 +53,11 @@ FLASH="$(realpath "$1")"; shift
 [ -f "$FLASH" ] || { echo "fullflash not found: $FLASH" >&2; exit 1; }
 
 # device inference from filename: the web page's own rules (DEVICE_RULES in
-# site/fullflashes.js)
+# site/features/fullflashes.js)
 BOARD="${BOARD:-}"
 if [ -z "$BOARD" ]; then
   BOARD="$(node -e 'import(process.argv[1]).then((m) => console.log(m.inferDevice(process.argv[2]) ?? ""))' \
-    "$ROOT/site/fullflashes.js" "$(basename "$FLASH")")"
+    "$ROOT/site/features/fullflashes.js" "$(basename "$FLASH")")"
   BOARD="${BOARD:-siemens-s75}"
 fi
 [ -f "$BOARDS/$BOARD.toml" ] || { echo "unknown board: $BOARD (no $BOARDS/$BOARD.toml)" >&2; exit 1; }

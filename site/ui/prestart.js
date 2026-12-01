@@ -7,7 +7,7 @@ import { U, RX, BAD, saveSettings, nickFilter, fontSafe } from "./ctx.js";
 import { row, lab, txt, infoBox, greenBtn, smallBtn, iconBtn, field, fw } from "./widgets.js";
 import { fmtSize } from "./format.js";
 import { hostWords } from "./words.js";
-import { KBD_KEYBOARDS } from "../keyboards.js";
+import { KBD_KEYBOARDS } from "../features/keyboards.js";
 
 export const SUGGESTED = ["s75v40lg1", "cx70v56lg3", "el71v41lg91"];
 

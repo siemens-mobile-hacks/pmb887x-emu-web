@@ -1,8 +1,8 @@
-// site/sdcard.js: the FAT image round trip, and a pull into a folder (an
+// site/features/sdcard.js: the FAT image round trip, and a pull into a folder (an
 // in-memory stand-in for the File System Access API's directory handle).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildImage, readImage, CardSync, geometry } from "../../site/sdcard.js";
+import { buildImage, readImage, CardSync, geometry } from "../../site/features/sdcard.js";
 
 let clock = 1_700_000_000_000;
 const err = (name) => Object.assign(new Error(name), { name });

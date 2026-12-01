@@ -45,17 +45,19 @@ if [ "${BUNDLE_SYMBOLS:-0}" = 1 ]; then note "including .symbols maps"; fi
 # --------------------------------------------------------------- contents --
 
 # The editable page (site/ top level; index.html pulls in the rest).
-page="index.html app.js engine-wasm.js engine-native.js native-link.js boards.js exit-report.js otp.js ua.js style.css keyboards.js fullflashes.js siemensfw.js recalc.js recalc-worker.js audio-worklet.js gprs-net.js gsm-badge.js gsm-relay.js mic.js sdcard.js settings.js"
+page="index.html app.js style.css"
 in_git=0
 if git -C "$WEB_DIR" rev-parse --git-dir >/dev/null 2>&1; then in_git=1; fi
-# the UI: its modules, fonts and firmware pictures; in a git checkout the
-# tracked ones, so no stray file under site/ui ships
+# the engines' glue (engine/), the features (features/) and the UI (ui/: its
+# modules, fonts and firmware pictures); in a git checkout the tracked ones,
+# so no stray file under them ships
+mods="engine features ui"
 if [ "$in_git" = 1 ]; then
-  ui=$(git -C "$WEB_DIR" ls-files site/ui | sed 's#^site/##' | sort)
-  stray=$(git -C "$WEB_DIR" ls-files --others site/ui | sed 's#^site/##')
+  ui=$(git -C "$WEB_DIR" ls-files $(printf 'site/%s ' $mods) | sed 's#^site/##' | sort)
+  stray=$(git -C "$WEB_DIR" ls-files --others $(printf 'site/%s ' $mods) | sed 's#^site/##')
   if [ -n "$stray" ]; then note "not bundled (untracked):" $stray; fi
 else
-  ui=$(cd "$SITE" && find ui -type f | sort)
+  ui=$(cd "$SITE" && find $mods -type f | sort)
 fi
 # page images (style.css references them by relative path)
 images="img/ke970-wheel.webp"

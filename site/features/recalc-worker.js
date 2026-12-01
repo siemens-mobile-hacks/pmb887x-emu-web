@@ -1,4 +1,4 @@
-// One core's share of the ESN sweep (site/recalc.js drives a pool of these).
+// One core's share of the ESN sweep (site/features/recalc.js drives a pool of these).
 //
 // The worker owns its own instance of dist/siemens-recalc.wasm and walks
 // batches of MD5_BATCH_SIZE consecutive candidates — start, start+stride,
@@ -8,7 +8,7 @@
 // why the slice is bounded: the loop has to come back to the event loop
 // often enough for that to land promptly.
 
-import createSiemensRecalc from "./dist/siemens-recalc.js";
+import createSiemensRecalc from "../dist/siemens-recalc.js";
 
 // onmessage is installed before the module is awaited, and the job is held
 // until it is ready: a dedicated worker's port is enabled once the script has

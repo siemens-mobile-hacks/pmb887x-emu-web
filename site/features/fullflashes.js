@@ -8,7 +8,7 @@
 //
 // This module is data + cache plumbing + the filename/device inference; the
 // image-reading half of detection is the Siemens library for Siemens phones
-// (site/siemensfw.js) and a JS scan for LG, below.
+// (site/features/siemensfw.js) and a JS scan for LG, below.
 
 import { probeFullflash } from "./siemensfw.js";
 
@@ -115,7 +115,7 @@ export function variantFor(model) {
 /* ------------------------------------------------------------------ */
 
 // Siemens phones are the library's business: probeFullflash() in
-// pmb887x-emu's siemensfw (site/siemensfw.js loads its browser build) reads
+// pmb887x-emu's siemensfw (site/features/siemensfw.js loads its browser build) reads
 // the vendor/model records straight out of the image and derives the board
 // name — the same code path the emulator itself takes when --device is not
 // given, so what the page detects and what boots agree by construction.

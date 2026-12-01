@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CAP, NativeEngine } from "../../site/engine-native.js";
+import { CAP, NativeEngine } from "../../site/engine/engine-native.js";
 
 const ALL = Object.values(CAP).reduce((a, b) => a | b, 0);
 const UPSTREAM = CAP.KEYS_TIMED | CAP.ACCESSORY | CAP.MUTE;
@@ -308,7 +308,7 @@ test("native engine: a shell's { error } caps answer is the qemu's own words, an
     caps: async () => (++asks === 1 ? { error: "qemu-system-arm: no HELLO within 15000 ms" } : { version: 1, caps: 3 }),
   };
   try {
-    const { nativeCaps } = await import("../../site/engine-native.js?caps-error");
+    const { nativeCaps } = await import("../../site/engine/engine-native.js?caps-error");
     await assert.rejects(nativeCaps(), { message: "qemu-system-arm: no HELLO within 15000 ms" });
     assert.deepEqual(await nativeCaps(), { version: 1, caps: 3 });
     assert.equal(asks, 2);

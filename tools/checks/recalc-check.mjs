@@ -55,7 +55,7 @@ const BATCH = 8;
 /* ---- probe: the library names the phone from the head alone ---- */
 {
   // the farthest offset probeFullflash() looks at is the vendor record at
-  // 0x8FC80 (+16) — site/fullflashes.js sizes its head the same way
+  // 0x8FC80 (+16) — site/features/fullflashes.js sizes its head the same way
   const HEAD = 0x90000;
   const PROBE_SIZE = 4 + 24 + 24 + 40;
   const probePtr = M._malloc(HEAD);

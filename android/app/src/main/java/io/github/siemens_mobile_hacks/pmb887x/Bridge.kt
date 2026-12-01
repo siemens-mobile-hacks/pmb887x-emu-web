@@ -9,7 +9,7 @@ import java.io.File
 object Proto {
     const val VERSION = 1
     const val MAX_MSG = 1 shl 20
-    const val PIECE = 8 shl 20   // site/engine-native.js PIECE
+    const val PIECE = 8 shl 20   // site/engine/engine-native.js PIECE
 
     const val Q_HELLO = 0x01
     const val H_KEY = 0x81
@@ -47,7 +47,7 @@ fun frame(type: Int, payload: ByteArray = ByteArray(0)): ByteArray {
     return b
 }
 
-// A message the page sends qemu itself (site/engine-native.js send): exactly
+// A message the page sends qemu itself (site/engine/engine-native.js send): exactly
 // one whole message, of a type in PAGE_TYPES (desktop/bridge.mjs pageMessage)
 fun pageMessage(b: ByteArray): Boolean =
     b.size >= 5 && u32(b, 0) == (b.size - 4).toLong() && b.size - 4 <= Proto.MAX_MSG &&

@@ -64,7 +64,7 @@ go over a WebSocket to the server, which pipes them to the relay:
 
 ```
 qemu cell (hw/gsm/gsm-relay.c) --chardev wasm-gsm--> ui/page-fork.c byte rings
-   --> site/gsm-relay.js --WebSocket /gsmrelay--> serve.mjs --TCP--> relay
+   --> site/features/gsm-relay.js --WebSocket /gsmrelay--> serve.mjs --TCP--> relay
 ```
 
 ```
@@ -79,7 +79,7 @@ GSM_RELAY=127.0.0.1:4725 node tools/dev/serve.mjs
   retries. At most 8 relay WebSockets per client address (429 above):
   the relay sees every page as this host's loopback, which its own
   per-address limit (`MAX_PER_IP`) exempts.
-- `site/gsm-relay.js`: `GsmRelay` pumps the bytes
+- `site/features/gsm-relay.js`: `GsmRelay` pumps the bytes
   every 20 ms (and on every
   message, as background tabs throttle timers), redials with a 1-30 s
   backoff, closes and redials when the emulator has not taken 256 KB of
@@ -114,7 +114,7 @@ GSM_RELAY=127.0.0.1:4725 node tools/dev/serve.mjs
   `site.conf` passes `/gsmrelay` to it, plain GET and upgrade alike:
 
   ```
-  site/gsm-relay.js --wss /gsmrelay--> nginx-proxy --> pmb887x-web (site.conf)
+  site/features/gsm-relay.js --wss /gsmrelay--> nginx-proxy --> pmb887x-web (site.conf)
      --> relay.py's WebSocket (deploy/gsmrelay)
   ```
 
@@ -129,7 +129,7 @@ GSM_RELAY=127.0.0.1:4725 node tools/dev/serve.mjs
 A mic button next to the sound button, offered before Start too (every board's DSP takes the input); pressed
 before Start, it goes to the run once the phone is live, and the end of a run turns it off.
 Pressed, the page asks for the microphone (getUserMedia: https or localhost
-only), captures it at 8 kHz (`site/mic.js`) and hands 16-bit samples to
+only), captures it at 8 kHz (`site/features/mic.js`) and hands 16-bit samples to
 `_wasm_mic_put` (`qemu-wasm/ui/page-wasm.c`). The AFE model
 (`hw/arm/pmb887x/dsp/peripheral/afe.c`, `pmb887x_afe_mic_push`) takes them
 as the microphone ADC input: a ring of at most 2000 samples (0.25 s, newer

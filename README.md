@@ -11,7 +11,7 @@ index is [doc/README.md](doc/README.md).
 
 The page opens on **Phone emulator**, the start screen. It picks a phone
 from the predefined fullflashes (the **Phones** list, by brand; inventory:
-`site/fullflashes.js`; currently CX70 v56, EL71 v41, SL65 v49 (TIM), S75
+`site/features/fullflashes.js`; currently CX70 v56, EL71 v41, SL65 v49 (TIM), S75
 v40, KE800 v11b + EFA and KE970 v10d + EFA, fetched from
 `git.siepatch.dev`) — **Start phone** downloads it on first use (progress
 on **Please wait**) and keeps it in the browser's Cache API storage, so
@@ -42,7 +42,7 @@ cycles through, such as `$`, `;` or `{`, is picked from the phone's `*`
 symbol picker; a capital is typed with the phone's `#` case key, and
 Backspace presses the phone's erase key. While typing is on, `-` `=` `/` and `` ` `` type their
 characters; volume, `#` and `*` stay on the numpad. The tables and pickers
-are read off the firmware and kept with the keypads in `site/keyboards.js`,
+are read off the firmware and kept with the keypads in `site/features/keyboards.js`,
 per keyboard and language, along with how fast each phone takes taps
 (measured per phone: the PMB8875 Siemens and the LGs take a tap every 60 ms,
 the PMB8876 Siemens every 100 ms, and the multi-tap timeout runs 0.7–1 s;
@@ -319,10 +319,13 @@ still points one run at another binary.
     wasm/               dispatchbench.mjs: the cost of a TB-to-TB transition
                         in the wasm64 backend, without the emulator
   site/                 the served web root — editable static page (index.html /
-                        app.js / style.css / keyboards.js; fullflashes.js holds
-                        the preset-fullflash inventory + Cache API handling;
-                        ui/ is the UI app.js mounts, see doc/ui.md;
-                        engine-native.js is the engine in the desktop app)
+                        app.js / style.css; engine/ is the glue to the wasm
+                        engine and to the native one of the desktop and
+                        Android apps, with the audio worklet; features/ the
+                        modules app.js builds on: keypads, fullflashes (the
+                        preset inventory + Cache API handling), boards, the
+                        Siemens keys, SD card, mic, GSM/GPRS, settings;
+                        ui/ is the UI app.js mounts, see doc/ui.md)
                         plus dist/ — build artifacts (gitignored);
                         dist-*/ are A/B snapshots
   desktop/              the page as a desktop app (Electron) over a native
@@ -369,7 +372,7 @@ which the desktop app (`desktop/`) drives over a socket:
 `audio/wasmaudio.c` (again `host_os == 'emscripten'` only) is a mixeng
 backend selected with `-audio wasm`. It publishes S16 frames into a fixed
 ring that lives in the wasm heap; because the heap is a `SharedArrayBuffer`,
-`site/audio-worklet.js` reads those same bytes on the audio render thread.
+`site/engine/audio-worklet.js` reads those same bytes on the audio render thread.
 Nothing is copied per buffer and the main thread is never on the path.
 
 The page passes `out.frequency=<AudioContext.sampleRate>,out.channels=2`, so

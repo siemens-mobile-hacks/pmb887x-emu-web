@@ -75,7 +75,7 @@ if (!s0.running || !s0.card) errors.push(`not running with a card (${JSON.string
 
 // the card's files, read in the page with the page's own FAT reader
 const cardFiles = () => call(async () => {
-  const { readImage } = await import("/sdcard.js");
+  const { readImage } = await import("/features/sdcard.js");
   return readImage(window.__qemu.FS.readFile("/data/card.img")).map((e) => e.path);
 }, null, "card files");
 // as the controls' Memory card status line words it

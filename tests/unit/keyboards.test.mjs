@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { typingTable, forDevice, caseStep, KBD_KEYBOARDS } from "../../site/keyboards.js";
+import { typingTable, forDevice, caseStep, KBD_KEYBOARDS } from "../../site/features/keyboards.js";
 
 test("typingTable: multi-tap counts take the shortest cycle", () => {
   const t = typingTable("siemens");
@@ -72,7 +72,7 @@ test("screenKeys: Siemens keyboards tap their soft-key bar, LG ones have none", 
 });
 
 test("trimBoard: the generic keypad without the keys the phone's board lacks; a phone's own keypad as it is", async () => {
-  const { KBD_BOARDS, BOARD_KEY, trimBoard } = await import("../../site/keyboards.js");
+  const { KBD_BOARDS, BOARD_KEY, trimBoard } = await import("../../site/features/keyboards.js");
   // a CX70's board (bsp e0a5937): no volume, camera, play, music or PTT
   const cx70 = new Set(["NAV_UP", "NAV_DOWN", "NAV_LEFT", "NAV_RIGHT", "NAV_CENTER", "SOFT_LEFT", "SOFT_RIGHT",
     "SEND", "END_CALL", "NUM0", "NUM1", "NUM2", "NUM3", "NUM4", "NUM5", "NUM6", "NUM7", "NUM8", "NUM9", "STAR", "BROWSER"]);

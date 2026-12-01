@@ -1,6 +1,6 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { buildShortUA } from "../../site/ua.js";
+import { buildShortUA } from "../../site/features/ua.js";
 
 const real = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 const as = (userAgent, userAgentData) =>

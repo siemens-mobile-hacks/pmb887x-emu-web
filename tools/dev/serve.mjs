@@ -171,7 +171,7 @@ async function handler(req, res) {
   let path = normalize(join(root, decodeURIComponent(url.pathname)));
   if (path !== root && !path.startsWith(root + sep)) { res.writeHead(403); res.end(); return; }
   if (url.pathname === "/") path = join(root, "index.html");
-  // the page asks whether this server has a GSM relay (site/gsm-relay.js)
+  // the page asks whether this server has a GSM relay (site/features/gsm-relay.js)
   if (url.pathname === "/gsmrelay") {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify({ relay: !!gsmRelay }));

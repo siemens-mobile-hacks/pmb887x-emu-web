@@ -12,7 +12,7 @@ class FakeSocket {
   receive(bytes) { this.onmessage?.({ data: Uint8Array.from(bytes).buffer }); }
 }
 globalThis.WebSocket = FakeSocket;
-const { GsmRelay } = await import("../../site/gsm-relay.js");
+const { GsmRelay } = await import("../../site/features/gsm-relay.js");
 
 const enc = (s) => Array.from(new TextEncoder().encode(s));
 const frame = (type, payload) => [type.charCodeAt(0), payload.length, ...payload];
@@ -133,7 +133,7 @@ const settles = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r("s
 
 test("simImsi: Web Locks refused, the tab's own IMSI, the same on the next Start", async () => {
   await withBlockedSite({ request: () => Promise.reject(new Error("denied")) }, async () => {
-    const { simImsi } = await import("../../site/gsm-relay.js?locks-refused");
+    const { simImsi } = await import("../../site/features/gsm-relay.js?locks-refused");
     const a = await settles(simImsi("00101"));
     assert.match(a, /^00101\d{10}$/);
     assert.equal(await settles(simImsi("00101")), a);
@@ -144,7 +144,7 @@ test("simImsi: storage blocked, locks granted: one lock, the same IMSI on the ne
   const held = [];
   const locks = { request: (name, opts, cb) => { held.push(name); return Promise.resolve(cb({ name })); } };
   await withBlockedSite(locks, async () => {
-    const { simImsi } = await import("../../site/gsm-relay.js?locks-granted");
+    const { simImsi } = await import("../../site/features/gsm-relay.js?locks-granted");
     const a = await settles(simImsi("26201"));
     assert.match(a, /^26201\d{10}$/);
     assert.equal(await settles(simImsi("26201")), a);

@@ -1,4 +1,4 @@
-// What the page (site/engine-native.js, app.js) gets from the shell: the
+// What the page (site/engine/engine-native.js, app.js) gets from the shell: the
 // qemu's caps, a MessagePort per run, and how each download ended. A port
 // cannot cross contextBridge, so it is posted to the window, tagged with the
 // id the page asked with.

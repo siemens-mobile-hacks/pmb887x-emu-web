@@ -12,7 +12,7 @@ class FakeSocket {
   receive(bytes) { this.onmessage?.({ data: new ArrayBuffer(bytes) }); }
 }
 globalThis.WebSocket = FakeSocket;
-const { GprsNet } = await import("../../site/gprs-net.js");
+const { GprsNet } = await import("../../site/features/gprs-net.js");
 
 // a phone whose next poll() finds `queued` frames of 60 bytes to send
 function rig({ put = () => 1 } = {}) {

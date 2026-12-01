@@ -124,7 +124,7 @@ counted both ways, its `state` and the last close's `reason`),
 attached, 4 PDP context active, as of the last call, which asks for the
 next; `window.__gprsNet.ms`; `window.__ui.gprs.badge` sums up the GPRS
 link, or without one the cell's view of the phone, in one word
-(`site/gsm-badge.js`), the phone's state is `window.__ui.gsm`), and the runtime's `FS`,
+(`site/features/gsm-badge.js`), the phone's state is `window.__ui.gsm`), and the runtime's `FS`,
 `ENV`, `HEAPU8`, `TTY`, `addFunction`/`removeFunction`. A dist built with
 `tools/perf/freerun.diff` also has `_wasm_free_run`.
 

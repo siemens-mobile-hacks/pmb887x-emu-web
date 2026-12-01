@@ -35,7 +35,7 @@
 // its temp folder (no copy of a user's flash stays behind). With
 // --app, the qemu that ran is the app's own, and the app's
 // Electron fuses are set (not read inside an AppImage). With --preset
-// (an id of site/fullflashes.js, such as cx70v56lg3, 32 MB; needs the
+// (an id of site/features/fullflashes.js, such as cx70v56lg3, 32 MB; needs the
 // network): Start downloads the preset from its repo under the page's COEP
 // and boots it, the Cache API on app:// keeps it, and after the app is
 // started again the preset boots from that cache without a request to the
@@ -76,7 +76,7 @@ const WINE = a.opt("wine", null);
 if (WINE && !APP) throw new Error("--wine runs a Windows app: give it --app");
 // what a wine process calls a host path: Z: is the host's root
 const hostPath = (p) => WINE ? "Z:" + p.replaceAll("/", "\\") : p;
-// site/fullflashes.js FULLFLASH_REPO
+// site/features/fullflashes.js FULLFLASH_REPO
 const PRESET_REPO = "https://git.siepatch.dev/api/v1/repos/siepatch/fullflashes/raw/";
 
 const results = [];

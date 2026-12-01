@@ -17,7 +17,7 @@
 //              media player.  The number is the audio the listener hears:
 //              underruns (dropouts; underrunAt: [second of the window, audio
 //              rendered in it] per dropout), gapMs/gapPct (output silenced by them,
-//              from site/audio-worklet.js), cushion (latency the worklet
+//              from site/engine/audio-worklet.js), cushion (latency the worklet
 //              grew to absorb them), produced (ring seconds rendered per
 //              wall second; < 1 while the guest renders slower than real
 //              time), minFillMs/maxFillMs (ring delay sampled once a

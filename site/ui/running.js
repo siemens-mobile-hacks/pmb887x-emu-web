@@ -8,7 +8,7 @@ import { screen, row, lab, txt, infoBox, greenBtn, iconBtn, icon, fw, crop, crop
 import { fmtRun, spokenRun, fmtData, fmtSize } from "./format.js";
 import * as P from "./prestart.js";
 import { copyDiagBtn } from "./help.js";
-import { gprsView } from "../gsm-badge.js";
+import { gprsView } from "../features/gsm-badge.js";
 import { hostWords } from "./words.js";
 
 const STALL_POPUP_AFTER = 15000;

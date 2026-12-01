@@ -31,7 +31,7 @@ and no toggle.
   - the emulator's nodes (`canvas`, `lcdWrap`, `keypad`, `auxLeft`,
     `auxRight`), which the UI places in its phone body. On the generic
     Siemens keypad they hold only the keys the phone's board has
-    (`boardKeys` in `site/boards.js`, from the boards pack): a missing side
+    (`boardKeys` in `site/features/boards.js`, from the boards pack): a missing side
     key is left out, a missing key in a row leaves its cell empty, and no
     PC key presses it. A phone's own keypad (S75, KE800, KE970) is drawn
     as it is;
@@ -47,7 +47,7 @@ and no toggle.
     `card`, `detect` (own-file detection), `cache` (a preset's cache
     changed), `serial` (the log grew), `note` (a file message), `error`,
     and the run's life below.
-- **`site/settings.js`**: `bootSettings`, what the next Start boots with
+- **`site/features/settings.js`**: `bootSettings`, what the next Start boots with
   (SIM, operator, startup mode, GSM, relay, Show my number, nickname,
   IMEI, ESN). The UI keeps its own remembered copy (`ui-settings`)
   and copies it in at mount and before Start (`U.pushSettings()`); `boot()`

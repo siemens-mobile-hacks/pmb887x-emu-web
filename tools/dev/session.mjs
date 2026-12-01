@@ -235,7 +235,7 @@ const commands = {
   key: async (args) => {
     if (!page) throw new Error("no page");
     const btn = await page.$(`[data-key="${args[0]}"]`);
-    if (!btn) throw new Error(`no key '${args[0]}' (see the keypad's button[data-key] in site/keyboards.js)`);
+    if (!btn) throw new Error(`no key '${args[0]}' (see the keypad's button[data-key] in site/features/keyboards.js)`);
     // hold the button: an instant down/up is dropped by the firmware's
     // keypad scan often enough to derail a scripted navigation
     // key <name> [holdMs]: a hold >~100 ms is a long-press to the firmware

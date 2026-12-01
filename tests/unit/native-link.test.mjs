@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decoder, encode, linkPort } from "../../site/native-link.js";
+import { decoder, encode, linkPort } from "../../site/engine/native-link.js";
 
 const roundTrip = (m) => {
   const out = [];

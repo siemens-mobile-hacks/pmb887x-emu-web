@@ -4,14 +4,14 @@ Status (2026-11-29): built, and working on two phones; its speed is still to
 measure (section 7). It extends
 [native-ui.md](native-ui.md) (the page over a native qemu, built and working
 on Linux) to Android, with the same UI, the same native engine
-(`site/engine-native.js`) and the same qemu: `-display page` on the qemu
+(`site/engine/engine-native.js`) and the same qemu: `-display page` on the qemu
 branch `ui`, the `qemu-native/` submodule (native-ui.md, section 4), without
 the fork's features. Decisions the owner has taken are in section 11.
 
 | Part | State |
 |---|---|
 | qemu for Android (section 3) | `scripts/build-android-qemu.sh` builds arm64-v8a and x86_64. On Android 10's own bionic in this container (`scripts/android-bionic.sh`), both pass all 21 checks of `tools/platform/page-proto-check.mjs`, `PAUSE` and `END` included (arm64 under qemu-user). |
-| The page (section 6) | `site/native-link.js`, the worklet's feed mode, `pageAudio`, the `open()` and `save()` seams; unit tests. No-ops on the web and on desktop. |
+| The page (section 6) | `site/engine/native-link.js`, the worklet's feed mode, `pageAudio`, the `open()` and `save()` seams; unit tests. No-ops on the web and on desktop. |
 | The app (section 5) | `android/` (Gradle, Kotlin) and `scripts/build-android.sh` build the debug and release APKs of both ABIs; the JVM tests pass, `Bridge.kt` on the test vectors `desktop/bridge.mjs` is tested against. |
 | On a phone (section 7) | On a Motorola One 5G Ace (Android 11, 2026-11-29) `tools/platform/android-smoke.mjs` passes all 26 checks, the R8 release build's included, and `page-proto-check --adb` its 21; GPRS works end to end. The Pixel 8 Pro runs it with sound. With qemu on the fast cores the app runs stopwatch and towerblox 1.4x as fast as the page in Chrome, and bobby in real time (x0.807 in Chrome). |
 
@@ -84,7 +84,7 @@ qemu), stays: it is part of the UI, as on desktop.
 | Size | about 100 MB per package | about 7 MB per APK and ABI (section 8) |
 
 **What carries over unchanged:**
-- the native engine (`site/engine-native.js`), the page protocol
+- the native engine (`site/engine/engine-native.js`), the page protocol
   ([page-protocol.md](page-protocol.md)) and the caps-driven removal of rows
   (native-ui.md § 8);
 - the phone layout and touch handling (`pointer: coarse` paths,
@@ -197,7 +197,7 @@ once the link is up).
 - **The tap already works without a backend:** `tools/platform/page-proto-check.mjs`
   checks `REC_AUDIO` on a run with `-audio none`.
 
-**The worklet gets a second producer.** `site/audio-worklet.js` reads a ring
+**The worklet gets a second producer.** `site/engine/audio-worklet.js` reads a ring
 in the SharedArrayBuffer heap: a header of int32 words (cursors, `active`,
 `streaming`, stats), then int16 frames. In feed mode (`{ type: "feed" }`):
 - the worklet allocates the same layout in its own plain buffer, as large as
@@ -274,7 +274,7 @@ All of it is `android/app/src/main/java/.../MainActivity.kt`.
   `shell`, which the UI's words for the app go by (section 6).
 - `open()` → a promise of a `MessagePort`. The host creates the channel
   (`createWebMessageChannel`), keeps one end and posts the other to the
-  window (`postWebMessage`, tagged `pmbPort:<id>`); `site/native-link.js`
+  window (`postWebMessage`, tagged `pmbPort:<id>`); `site/engine/native-link.js`
   makes it the port `engine-native.js` expects.
 - `save(blob, name)` → the host asks where to save (`ACTION_CREATE_DOCUMENT`)
   first, so a cancel costs nothing, then takes the bytes in 4 MiB pieces. It
@@ -390,11 +390,11 @@ Each change is a no-op on the web and on desktop.
 
 | Where | Change |
 |---|---|
-| `site/native-link.js` (new) | The codec between `engine-native.js`'s object messages and a `WebMessagePort`, which carries only strings and ArrayBuffers. An ArrayBuffer alone is a `q` message (the hot path: frames, `STATUS`, keys, sound; no JSON). A string is a JSON object, and one with a binary field (`put`, `piece`) names it in `bin`; its bytes are the ArrayBuffer that follows (one port keeps order). |
+| `site/engine/native-link.js` (new) | The codec between `engine-native.js`'s object messages and a `WebMessagePort`, which carries only strings and ArrayBuffers. An ArrayBuffer alone is a `q` message (the hot path: frames, `STATUS`, keys, sound; no JSON). A string is a JSON object, and one with a binary field (`put`, `piece`) names it in `bin`; its bytes are the ArrayBuffer that follows (one port keeps order). |
 | `engine-native.js` `openPort` | With `link: "webmessage"`, the port is `native-link.js`'s wrapper around what `nativeHost.open()` resolves to. Electron's preload instead posts a `MessagePort` to the window, which the `e.source` check expects. |
 | `engine-native.js` | `REC` (`setRec`, sent again after `HELLO`) and `REC_AUDIO` to an audio sink (`setAudioSink`, `onAudio`). With `pageAudio`, the page mutes, so `setMuted` (qemu's `MUTE`) is left out. |
 | `app.js` audio | `attachFeed` makes the feed node: with `pageAudio` at `attachAudio`, wired to the speaker; on desktop only while a recording runs, wired to `recSound` alone. `startRun` makes the AudioContext and `soundSupported` is true with `pageAudio`. |
-| `site/audio-worklet.js` | The feed mode (section 4). |
+| `site/engine/audio-worklet.js` | The feed mode (section 4). |
 | `downloadBlob` (`site/app.js:2228`) | `pmbNative.save(blob, name)` when the host has it. A WebView's `DownloadListener` gets a `blob:` URL it cannot fetch. Export, the serial log, screenshots and recordings all go through this one function. |
 | `site/ui/running.js:237` | The GPRS row names the host as the shell does (`B.s.hostName`): "this device" on Android, "this computer" on desktop. |
 | `site/ui/words.js` | The UI's words where the web's are false in the app: "on this device", "Cached in this app", "Restart the app.", Android's settings for a refused mic (`B.s.shell`). Help ▸ Calls and SMS is left out with no relay. |

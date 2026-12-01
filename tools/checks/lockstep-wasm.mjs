@@ -37,7 +37,7 @@ import { ppmFileToPng } from "../lib/ppm2png.mjs";
 import { ROOT } from "../lib/root.mjs";
 
 fs.mkdirSync(path.join(ROOT, "tests", "results"), { recursive: true });
-const { inferDevice } = await import(pathToFileURL(path.join(ROOT, "site", "fullflashes.js")).href);
+const { inferDevice } = await import(pathToFileURL(path.join(ROOT, "site", "features", "fullflashes.js")).href);
 
 // scripts/run-native.sh's choice: BOARD, else the page's filename rules
 const nativeBoard = (flash) =>

@@ -29,12 +29,12 @@ function entry(id) {
 // the image's absolute path
 export const flashPath = (id) => path.join(FULLFLASH_DIR, entry(id).file);
 
-// The board the page's own tables (site/fullflashes.js) give a fullflash's
+// The board the page's own tables (site/features/fullflashes.js) give a fullflash's
 // real name: DEVICE_RULES, as the page applies them to a picked file's name,
 // else the stand-in for a model token in it (S66 -> siemens-s65). null when
 // the name names no model.
 export async function expectedBoard(name) {
-  const { inferDevice, variantFor } = await import(pathToFileURL(path.join(ROOT, "site/fullflashes.js")).href);
+  const { inferDevice, variantFor } = await import(pathToFileURL(path.join(ROOT, "site/features/fullflashes.js")).href);
   const base = path.basename(name);
   const byRule = inferDevice(base);
   if (byRule) return byRule;

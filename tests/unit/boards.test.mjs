@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   untar, boardText, boardChain, readPanel, readBoardName, readAccessories, boardCpu, gsmBoardHasRadio, boardHasDisplay, boardHasSimSlot,
   boardKeys, boardFlashSize, FLASH_MIN,
-} from "../../site/boards.js";
+} from "../../site/features/boards.js";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 // a minimal ustar archive: one 512-byte header per file, data padded to 512

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { esnToOtp0, imeiToOtp1 } from "../../site/otp.js";
+import { esnToOtp0, imeiToOtp1 } from "../../site/features/otp.js";
 
 test("esnToOtp0: byte-reversed ESN xor the key, then the empty half", () => {
   assert.equal(esnToOtp0("12345678"), "4AB3C31100000000");

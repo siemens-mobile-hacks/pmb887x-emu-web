@@ -1,4 +1,4 @@
-// site/audio-worklet.js in feed mode (a native run whose page plays qemu's
+// site/engine/audio-worklet.js in feed mode (a native run whose page plays qemu's
 // mix): the worklet is the ring's producer too, fed REC_AUDIO payloads.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -10,7 +10,7 @@ globalThis.AudioWorkletProcessor = class {
   constructor() { this.port = { onmessage: null, postMessage() {} }; }
 };
 globalThis.registerProcessor = (name, cls) => { Processor = cls; };
-await import("../../site/audio-worklet.js");
+await import("../../site/engine/audio-worklet.js");
 
 const N = 128;
 function node() {

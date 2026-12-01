@@ -25,18 +25,15 @@ link shows it before the scripts are in; `PRERENDER=0` bundles without it.
 The bundler also stops when the module list in `index.html`'s loader is
 stale (`node tools/build/page-preloads.mjs` rewrites it).
 
-Ships exactly what the page loads. The list is `page`, `ui` and `images` at
+Ships exactly what the page loads. The list is `page`, the tracked files of `mods` and `images` at
 the top of `scripts/bundle-dist.sh`, which refuses to bundle while a
 tracked file under `site/` (outside `site/dist*`) is missing from it:
-`index.html`, `style.css` (the page's only stylesheet), `app.js` and the
-modules it imports (`boards.js`, `exit-report.js`, `otp.js`, `ua.js`,
-`keyboards.js`, `fullflashes.js`, `siemensfw.js`, `recalc.js`,
-`gprs-net.js`, `gsm-badge.js`, `gsm-relay.js`, `mic.js`, `sdcard.js`,
-`settings.js`), every file under `ui/` (the UI's modules, and under
-`ui/assets/` its fonts and pictures),
-`recalc-worker.js` (the ESN sweep's workers), `audio-worklet.js`
-(drained by the AudioWorklet — leave it out and the page is silent) and
-`img/ke970-wheel.webp`; then `dist/boards.tar` and the Siemens key module
+`index.html`, `style.css` (the page's only stylesheet), `app.js`, every
+file under `engine/` (the engines' glue, with `audio-worklet.js`, drained
+by the AudioWorklet — leave it out and the page is silent), `features/`
+(the modules app.js imports, with `recalc-worker.js`, the ESN sweep's
+workers) and `ui/` (the UI's modules, and under `ui/assets/` its fonts
+and pictures), and `img/ke970-wheel.webp`; then `dist/boards.tar` and the Siemens key module
 `dist/siemens-recalc.{js,wasm}` (always fetched from `dist/`) and the
 engine `dist/qemu-system-arm.{js,wasm}`. Every text and wasm file
 gets a `.gz` sidecar (the ~12 MB wasm ships as ~4 MB), and

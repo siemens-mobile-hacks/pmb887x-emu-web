@@ -2,7 +2,7 @@
 
 Status: working on Linux, packaged as a .deb and an AppImage; Windows and
 macOS packages built from Linux, not yet run on either (2026-11-29).
-In this repo: the page's native engine (`site/engine-native.js`), the
+In this repo: the page's native engine (`site/engine/engine-native.js`), the
 desktop shell (`desktop/`), its packaging (`scripts/build-desktop.sh`,
 section 10) and the protocol both sides speak
 ([page-protocol.md](page-protocol.md)). In this fork's qemu: `-display page`
@@ -83,9 +83,9 @@ second:
 
 1. **qemu gets a display backend, `-display page`.** It speaks the page's
    engine API over a socket instead of through wasm exports.
-2. **The page gets a second engine, `site/engine-native.js`.** `app.js`
+2. **The page gets a second engine, `site/engine/engine-native.js`.** `app.js`
    drives an engine by its members ([architecture.md](architecture.md), The
-   engine): `site/engine-wasm.js` makes them of the wasm build's exports,
+   engine): `site/engine/engine-wasm.js` makes them of the wasm build's exports,
    `engine-native.js` of `-display page`'s messages, so `app.js` drives a
    native qemu with the code that drives the wasm one.
 3. **Electron hosts it.** Its main process spawns qemu and relays the socket
@@ -124,17 +124,17 @@ The UI (`site/ui/*`) never touches the engine. It reads one snapshot
 events on `uiBus` (`site/app.js:100`); see [ui.md](ui.md). Everything
 engine-facing is in four places:
 - `site/app.js`
-- `site/gprs-net.js`
-- `site/gsm-relay.js`
-- `site/mic.js`
+- `site/features/gprs-net.js`
+- `site/features/gsm-relay.js`
+- `site/features/mic.js`
 
 They drive an engine by its members ([architecture.md](architecture.md),
 The engine), and the argv and environment `boot()` builds. The wasm
-engine (`site/engine-wasm.js`) makes the members of:
+engine (`site/engine/engine-wasm.js`) makes the members of:
 - 38 exports: 37 in `qemu-wasm/ui/page-wasm.c` and `wasm_audio_ring_ptr` in
   `qemu-wasm/audio/wasmaudio.c`
 - the MEMFS paths
-- the heap: the framebuffer, the audio ring (`site/audio-worklet.js` reads
+- the heap: the framebuffer, the audio ring (`site/engine/audio-worklet.js` reads
   it), and the buffers it fills before a call: the accessory name, the
   card path, GPRS frames, relay bytes and mic samples
 
@@ -158,7 +158,7 @@ older `3403936c99`.
 | Microphone | `getUserMedia` → `wasm_mic_put` → afe-mic | `MIC` | no (afe-mic is this fork's; upstream has no mic input) |
 | GPRS | frames over `wasm_net_*`, relayed by the page to the gateway at `/gprs` | slirp inside qemu: `-netdev user`, as pmb887x-emu (`src/main.cpp:539-540`) and `tools/checks/gprscheck.mjs` do | yes |
 | Network state in the status bar | `wasm_gsm_state` → gsm-bts `ms-state` | `STATUS.gsm` | no (`ms-state` is this fork's) |
-| GSM relay (SMS, USSD, calls between people) | the `wasm-gsm` chardev's byte rings, relayed by `gsm-relay.js` over a WebSocket | not yet: `CHAN{relay}` is specified, but the page looks for a relay on its own origin (`relayOffered`, `site/gsm-relay.js`), and `app://` has none, so the desktop offers no relay | no (gsm-relay is this fork's) |
+| GSM relay (SMS, USSD, calls between people) | the `wasm-gsm` chardev's byte rings, relayed by `gsm-relay.js` over a WebSocket | not yet: `CHAN{relay}` is specified, but the page looks for a relay on its own origin (`relayOffered`, `site/features/gsm-relay.js`), and `app://` has none, so the desktop offers no relay | no (gsm-relay is this fork's) |
 | Sound | `-audio wasm`: a ring in the shared heap read by `audio-worklet.js` | qemu's own backend | yes |
 | Mute | the ring's `active` word | `MUTE` | with the output mute (section 6) |
 | Recording with sound | MediaRecorder on the canvas and the AudioContext | the canvas and qemu's mix: the page turns `REC` on while it records and feeds the `REC_AUDIO` frames to a node wired only to the recording | with `-display page` |
@@ -293,7 +293,7 @@ no new audio path. Three things need care:
   of a recording over the power-on jingle.
 - **The mic still comes from the page** (`getUserMedia` → `MIC`) where the
   qemu has afe-mic. qemu's coreaudio backend has no capture, and the page
-  already resamples to the 8 kHz the AFE takes (`site/mic.js`).
+  already resamples to the 8 kHz the AFE takes (`site/features/mic.js`).
 
 **What goes away natively:** the worklet's time stretching, and the
 stretched, cut and drained figures it reports to the audio tools (the HUD
@@ -306,14 +306,14 @@ start, as for the wasm engine.
 
 ## 7. The page: the native engine
 
-**`site/engine-native.js` is the native engine.** When the shell is there
+**`site/engine/engine-native.js` is the native engine.** When the shell is there
 (`globalThis.pmbNative`, from Electron's preload or the Android app's
 `pmb-native.js`), `app.js` loads it in place of the emscripten factory and
 calls it as it calls the wasm one: `factory({ arguments, preRun, onExit,
 print, printErr })`. `preRun` gets the engine, to write the run's files and
 environment into, and the factory resolves to it once qemu has started. It
 has the members `app.js` drives either engine by
-([architecture.md](architecture.md), The engine); `site/engine-wasm.js`
+([architecture.md](architecture.md), The engine); `site/engine/engine-wasm.js`
 makes the other engine of the emscripten Module.
 
 **From a facade to an engine interface.** The first `engine-native.js`
@@ -413,7 +413,7 @@ run directory. The user's files are never written, as on the web.
 **A feature the qemu lacks is absent from the UI, not greyed out.** The page
 checks for an engine's member before it uses a feature or shows its row
 (`netAttach`, `relayReady`, `cardWrites`, the key-queue trio,
-`accessoryPlug`, `micPut` in `site/mic.js`). Each engine defines only the
+`accessoryPlug`, `micPut` in `site/features/mic.js`). Each engine defines only the
 members its qemu can do: the wasm engine those whose export the dist has,
 the native engine those its qemu's caps allow. So those checks do the
 removing. Where the UI drew a row whatever the engine, `B.s`
@@ -444,7 +444,7 @@ so the probe needs no board or firmware.
 **`desktop/bridge.mjs`** is plain Node (no Electron), so tests and tools can
 drive it too.
 - **It takes the argv and environment the page builds for a native run**
-  (`boot()` in `site/app.js`, with `site/engine-native.js`'s
+  (`boot()` in `site/app.js`, with `site/engine/engine-native.js`'s
   `nativeOptions`) and makes them this run's. Every option and variable
   must be one `boot()` builds; anything else is refused, the wasm engine's
   options and `W64_` variables among them, so a renderer cannot run
@@ -540,7 +540,7 @@ drive it too.
   - **The download.** The page is `crossOriginIsolated` on `app://`.
     git.siepatch.dev answers `Access-Control-Allow-Origin: *` with a
     `Content-Length`, so the page's `mode: "cors"` fetch
-    (`site/fullflashes.js:315`) passes COEP `require-corp`, with progress.
+    (`site/features/fullflashes.js:315`) passes COEP `require-corp`, with progress.
     CX70v56 (32 MiB) came in 7.5–8 s.
   - **The cache.** The Cache API works on the privileged scheme. The cache
     lives in the profile (`~/.config/pmb887x emulator/Service
@@ -551,7 +551,7 @@ drive it too.
     31 GB.
   - Nothing in `desktop/` had to change for either.
 - **No relay, by the page's own probe.** `relayOffered`
-  (`site/gsm-relay.js`) asks `app://localhost/gsmrelay`, which the shell
+  (`site/features/gsm-relay.js`) asks `app://localhost/gsmrelay`, which the shell
   answers 404: the desktop offers no relay, and the console shows that one
   404.
 

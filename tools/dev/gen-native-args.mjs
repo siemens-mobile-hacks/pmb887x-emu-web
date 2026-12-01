@@ -1,5 +1,5 @@
 // Writes tests/fixtures/native-args.json: the command line the page builds
-// for a native run (site/app.js boot(), site/engine-native.js nativeOptions)
+// for a native run (site/app.js boot(), site/engine/engine-native.js nativeOptions)
 // made the run's by desktop/bridge.mjs, and the messages the page may send
 // qemu as they are (pageMessage), in the cases both of its implementations
 // are held to. tests/unit/native-args-vectors.test.mjs runs
@@ -126,7 +126,7 @@ for (const [name, b] of [
   msgs.push({ name, hex: b.toString("hex"), ok });
 }
 const doc = {
-  about: "The command line the page builds for a native run (site/app.js boot(), site/engine-native.js nativeOptions) made the run's, and the messages the page may send qemu as they are: desktop/bridge.mjs nativeArgs, runPath and pageMessage, and android/.../Bridge.kt, which tests/unit/native-args-vectors.test.mjs and android/app/src/test check against these. Written by tools/dev/gen-native-args.mjs from bridge.mjs, then read through.",
+  about: "The command line the page builds for a native run (site/app.js boot(), site/engine/engine-native.js nativeOptions) made the run's, and the messages the page may send qemu as they are: desktop/bridge.mjs nativeArgs, runPath and pageMessage, and android/.../Bridge.kt, which tests/unit/native-args-vectors.test.mjs and android/app/src/test check against these. Written by tools/dev/gen-native-args.mjs from bridge.mjs, then read through.",
   runDir: RUN,
   link: LINK,
   caps: CAPS,

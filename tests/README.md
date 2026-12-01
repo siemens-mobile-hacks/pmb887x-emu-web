@@ -20,17 +20,17 @@ also the gate's `unit` job.
 | file | covers |
 |---|---|
 | `argv.test.mjs` | `tools/lib/argv.mjs`: known options, flags and bare arguments; an unknown option, a missing value or a stray argument exits 2 |
-| `boards.test.mjs` | `site/boards.js`: `untar` (ustar prefix, pax/GNU long names), the `extends` chain and the readers on it (panel, SIM slot, accessories) |
+| `boards.test.mjs` | `site/features/boards.js`: `untar` (ustar prefix, pax/GNU long names), the `extends` chain and the readers on it (panel, SIM slot, accessories) |
 | `build-dirs.test.mjs` | `tools/lib/build-dirs.mjs` resolves the same build directories as `scripts/build-dirs.sh` (defaults, `WEB_BUILD`, relative paths) |
-| `exit-report.test.mjs` | `site/exit-report.js`: serial messages and the firmware EXIT dump (x75/x85, x65, none) |
-| `fullflashes.test.mjs` | `site/fullflashes.js`: device inference from file names, one rule per bsp phone board, detection, the Cache API entries |
-| `gprs-net.test.mjs` | `site/gprs-net.js` on a fake WebSocket: when it dials and redials, close reasons, traffic counts, the cell's `ms-state` |
-| `gsm-badge.test.mjs` | `site/gsm-badge.js`: the GPRS state, the GPRS row and status-bar picture for each state, the short close reasons |
-| `gsm-relay.test.mjs` | `site/gsm-relay.js` on a fake WebSocket: presence, the online list in parts, nickname cleaning, frame boundaries |
-| `keyboards.test.mjs` | `site/keyboards.js`: the typing tables and symbol pickers, the case key, key legends, the Siemens soft-key bar |
-| `otp.test.mjs` | `site/otp.js`: the OTP words from ESN and IMEI, and that `scripts/run-native.sh` derives the same |
-| `sdcard.test.mjs` | `site/sdcard.js`: the FAT image round trip and folder sync (capitals, deletions, case clashes, broken chains, conflict copies) |
-| `ua.test.mjs` | `site/ua.js`: the short user agent on the HUD's second line and in Copy diagnostics (desktop, Android with UA-CH, Safari, iOS) |
+| `exit-report.test.mjs` | `site/features/exit-report.js`: serial messages and the firmware EXIT dump (x75/x85, x65, none) |
+| `fullflashes.test.mjs` | `site/features/fullflashes.js`: device inference from file names, one rule per bsp phone board, detection, the Cache API entries |
+| `gprs-net.test.mjs` | `site/features/gprs-net.js` on a fake WebSocket: when it dials and redials, close reasons, traffic counts, the cell's `ms-state` |
+| `gsm-badge.test.mjs` | `site/features/gsm-badge.js`: the GPRS state, the GPRS row and status-bar picture for each state, the short close reasons |
+| `gsm-relay.test.mjs` | `site/features/gsm-relay.js` on a fake WebSocket: presence, the online list in parts, nickname cleaning, frame boundaries |
+| `keyboards.test.mjs` | `site/features/keyboards.js`: the typing tables and symbol pickers, the case key, key legends, the Siemens soft-key bar |
+| `otp.test.mjs` | `site/features/otp.js`: the OTP words from ESN and IMEI, and that `scripts/run-native.sh` derives the same |
+| `sdcard.test.mjs` | `site/features/sdcard.js`: the FAT image round trip and folder sync (capitals, deletions, case clashes, broken chains, conflict copies) |
+| `ua.test.mjs` | `site/features/ua.js`: the short user agent on the HUD's second line and in Copy diagnostics (desktop, Android with UA-CH, Safari, iOS) |
 
 The lockstep harness is documented below.
 

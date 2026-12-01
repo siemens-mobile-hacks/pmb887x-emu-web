@@ -530,9 +530,9 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   rmSync(fakeDir, { recursive: true, force: true });
 }
 
-/* ---------------- typing: the tables (site/keyboards.js) ---------------- */
+/* ---------------- typing: the tables (site/features/keyboards.js) ---------------- */
 {
-  const { typingTable, forDevice } = await import("../../site/keyboards.js");
+  const { typingTable, forDevice } = await import("../../site/features/keyboards.js");
   // multi-tap: a character is the key it is on, pressed as often as the
   // firmware cycles to it; English and Russian on every keyboard, each
   // script counting from its own input language

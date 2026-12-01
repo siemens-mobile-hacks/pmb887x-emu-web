@@ -109,13 +109,13 @@ the authoritative list; in outline:
     hub 0 (the page boots the cell on `-netdev hubport,id=net0,hubid=0`);
     frames go out through `wasm_net_take()` and in through `wasm_net_put()`,
     both via `wasm_net_buf()` and SPSC rings, the inbound one drained by a
-    bottom half. `site/gprs-net.js` relays those frames over a WebSocket to
+    bottom half. `site/features/gprs-net.js` relays those frames over a WebSocket to
     the GPRS gateway at `/gprs` ([gsm-network.md](gsm-network.md));
   - the relay link: the `wasm-gsm` chardev the cell's `relay=` uses, byte
-    rings the page moves over a WebSocket (`site/gsm-relay.js`);
-  - the microphone: `wasm_mic_put()` (`site/mic.js`);
+    rings the page moves over a WebSocket (`site/features/gsm-relay.js`);
+  - the microphone: `wasm_mic_put()` (`site/features/mic.js`);
   - the memory card: `wasm_card_eject/insert/unmount/state/writes/done`
-    (`site/sdcard.js` and the card code in `site/app.js`);
+    (`site/features/sdcard.js` and the card code in `site/app.js`);
   - the counters the page reads: `wasm_vclock`, `wasm_fb_updates`,
     `wasm_insns`, `wasm_halts`, `wasm_clock_banked`.
 - **`ui/page-ipc.c`** (`-display page,chardev=<id>`, native builds): the same
@@ -194,7 +194,7 @@ region, and the UI places them in the phone body it draws. All the CSS is
   `fullflashes.js` inventory and live in Cache API storage; own files are
   picked or dropped, `.bin` plus an optional `.cfi-efa` for LG. The bytes
   are written into the emscripten MEMFS. What the next Start boots with is
-  `bootSettings` (`site/settings.js`), which the UI fills from its SIM &
+  `bootSettings` (`site/features/settings.js`), which the UI fills from its SIM &
   network and Advanced screens: they become `PMB887X_*` env vars
   (`PMB887X_BOARD`, `_STARTUP`, `_FLASH0_OTP0/1` from IMEI/ESN), except the
   SIM: a virtual SIM is `-device gsm-sim,operator=…`, plugged into the
@@ -208,7 +208,7 @@ region, and the UI places them in the phone body it draws. All the CSS is
     "a fullflash I can't identify".
   - Siemens phones are the library's business: `probeFullflash()` in
     pmb887x-emu's siemensfw (`src/siemens`), whose browser build the page
-    loads through `site/siemensfw.js` (entry point `sr_probe` in
+    loads through `site/features/siemensfw.js` (entry point `sr_probe` in
     `site-src/recalc/recalc_wasm.cpp`), reads the vendor/model records
     straight out of the image and derives the board name — the same code
     path the emulator itself takes when `--device` is not given, so what
@@ -251,7 +251,7 @@ region, and the UI places them in the phone body it draws. All the CSS is
     C65 `10010`) that firmware can read. Deliberately not mapped: `CL61A` is a
     different part from CL61 (flash `0x880D` vs `0x8819`), and `C70` has no
     source putting it on the same silicon as a board here.
-- Own fullflash ▸ Siemens keys (`site/recalc.js`, `site/recalc-worker.js`):
+- Own fullflash ▸ Siemens keys (`site/features/recalc.js`, `site/features/recalc-worker.js`):
   for a `siemens-*` device in own-file mode only — the presets are
   published already recalculated — the three ways pmb887x-emu reconciles a
   fullflash with the ESN it is handed. **Recalculate keys** (the default)
@@ -363,9 +363,9 @@ region, and the UI places them in the phone body it draws. All the CSS is
 #### The engine
 
 `app.js` (with `mic.js`, `gprs-net.js` and `gsm-relay.js`) drives qemu
-through an engine: an object with the members below. `site/engine-wasm.js`
+through an engine: an object with the members below. `site/engine/engine-wasm.js`
 makes it of the emscripten Module: the `_wasm_*` exports, the heap and
-MEMFS. `site/engine-native.js` is the native qemu run by the desktop or
+MEMFS. `site/engine/engine-native.js` is the native qemu run by the desktop or
 Android app, over [page-protocol.md](page-protocol.md)'s messages
 ([native-ui.md](native-ui.md), section 7). A member the engine cannot do is
 not there (an export the dist lacks, a cap the binary lacks), and the UI

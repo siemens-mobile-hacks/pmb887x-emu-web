@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import {
   inferDevice, variantFor, detectDevice, downloadEntry, readCachedEntry, entryCacheState,
-} from "../../site/fullflashes.js";
+} from "../../site/features/fullflashes.js";
 
 const BOARD_DIR = new URL("../../bsp/lib/data/board/", import.meta.url);
 const RECALC = new URL("../../site/dist/siemens-recalc.js", import.meta.url);

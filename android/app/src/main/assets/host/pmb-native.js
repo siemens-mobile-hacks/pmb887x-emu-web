@@ -1,9 +1,9 @@
-// The Android app's pmbNative (doc/android.md § 5): what site/engine-native.js
+// The Android app's pmbNative (doc/android.md § 5): what site/engine/engine-native.js
 // and site/app.js get from the host, as desktop/preload.cjs gives it on the
 // desktop. Runs at document start, for the app's origin only, over pmbHost:
 // the object MainActivity injects with addWebMessageListener.
 //   caps()            { version, caps, link, pageAudio, host, shell }
-//   open()            a WebMessagePort to a new run (site/native-link.js)
+//   open()            a WebMessagePort to a new run (site/engine/native-link.js)
 //   save(blob, name)  the host asks where, then takes the bytes in pieces;
 //                     the name it was saved under, false when the user
 //                     cancelled

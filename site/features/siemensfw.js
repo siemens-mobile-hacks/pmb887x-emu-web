@@ -5,8 +5,8 @@
 //
 // This module owns the wasm: everything the page does with Siemens
 // fullflashes goes through it — the key recalculation and ESN recovery the
-// "Siemens keys" radio drives (site/recalc.js), and the device detection
-// that asks the library which phone an image came off (site/fullflashes.js,
+// "Siemens keys" radio drives (site/features/recalc.js), and the device detection
+// that asks the library which phone an image came off (site/features/fullflashes.js,
 // probeFullflash here).
 //
 // The module is fetched from dist/ whatever ?dist= selects, the same rule
@@ -14,7 +14,7 @@
 // the page spreads the ESN sweep over its own Web Workers with one module
 // instance each.
 
-const MODULE_URL = "./dist/siemens-recalc.js";
+const MODULE_URL = "../dist/siemens-recalc.js";
 
 let modPromise = null;
 let failures = 0;
@@ -45,7 +45,7 @@ const field = (bytes) =>
  *
  * `headBytes` is the start of the image — the farthest record the library
  * looks at is the vendor at 0x8FC80 (+16), which PROBE_HEAD in
- * site/fullflashes.js covers.
+ * site/features/fullflashes.js covers.
  *
  * Returns { vendor, model, device }, or null when the image carries no
  * Siemens record (LG and the rest are not this function's business).

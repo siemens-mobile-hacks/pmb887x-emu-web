@@ -70,11 +70,11 @@ gateway, `gprs-gw` (branch `gprs-gw` of
   -object gsm-bts,id=gsm0,netdev=net0`); once the guest runs, the page adds
   itself as the hub's other port (`ui/page-wasm.c`, `wasm_net_*`, marked
   `WASM PORT (removable)`).
-- **The page.** `site/gprs-net.js` relays the cell's Ethernet frames over a
+- **The page.** `site/features/gprs-net.js` relays the cell's Ethernet frames over a
   WebSocket to the page's own `/gprs`, one frame a message, both ways. It
   looks at none of them. While the phone runs, the GPRS row of the Controls
   screen says why there is no Internet when the gateway refuses or cannot
-  be reached (`shortReason` in `site/gsm-badge.js`). A
+  be reached (`shortReason` in `site/features/gsm-badge.js`). A
   link that closes (the gateway's 15-minute idle close, a restart) is
   dialled again when the phone next sends a frame, after a backoff of 1 s
   doubling to 30 s; after a refusal that may clear (4001, 4002, 4029) it
@@ -191,7 +191,7 @@ desktop) holds a signal picture, the phone's number when the relay gave
 one, and a GPRS picture; the Network box of the Controls screen (the left
 panel on desktop) says the same in rows (`netState` in
 `site/ui/running.js`, the GPRS part from `gprsView` in
-`site/gsm-badge.js`; doc/ui.md has the rest). The signal picture is the
+`site/features/gsm-badge.js`; doc/ui.md has the rest). The signal picture is the
 cell, read from the bits below for the whole run: the firmware's
 searching picture until the phone is registered, full signal after, and
 its no-network picture if the phone loses the cell, also while a GPRS link

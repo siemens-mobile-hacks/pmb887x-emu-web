@@ -17,7 +17,7 @@ export const U = {
   phase() { return "idle"; },
 };
 
-import { store } from "../settings.js";
+import { store } from "../features/settings.js";
 import { MEDIUM_CPS, SMALL_CPS } from "./fontcps.js";
 export { store };
 

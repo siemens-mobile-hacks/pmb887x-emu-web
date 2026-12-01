@@ -3,7 +3,7 @@
 // page's going ends it.
 //
 // The port is a WebMessagePort, which carries strings and ArrayBuffers only;
-// site/native-link.js is the page's half of the codec: an ArrayBuffer alone
+// site/engine/native-link.js is the page's half of the codec: an ArrayBuffer alone
 // is a qemu message, a string is a JSON object, and one whose `bin` names a
 // field has that field's bytes in the ArrayBuffer after it.
 package io.github.siemens_mobile_hacks.pmb887x

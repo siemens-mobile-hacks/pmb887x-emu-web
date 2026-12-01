@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { serialMessages, parseExit } from "../../site/exit-report.js";
+import { serialMessages, parseExit } from "../../site/features/exit-report.js";
 
 const frame = (t) => "\xff\xfe" + String.fromCharCode(t.length >> 8, t.length & 255, (t.length ^ 1) >> 8, (t.length ^ 1) & 255) + t;
 

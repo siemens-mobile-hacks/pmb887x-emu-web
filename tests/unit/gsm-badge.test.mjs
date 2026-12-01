@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gprsShown, gprsBadge, gprsView, shortReason } from "../../site/gsm-badge.js";
+import { gprsShown, gprsBadge, gprsView, shortReason } from "../../site/features/gsm-badge.js";
 
 // a GprsNet as the UI reads it: the link's state, the cell's bits and the last close
 const net = (state, ms, { code = 0, retryAt = 0 } = {}) => ({

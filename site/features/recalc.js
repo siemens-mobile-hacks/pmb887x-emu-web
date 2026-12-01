@@ -1,7 +1,7 @@
 // Siemens fullflash key handling for the page: the three modes the
 // "Siemens keys" radio offers, on top of the browser build of pmb887x-emu's
 // siemensfw library (dist/siemens-recalc.{js,wasm}, loaded by
-// site/siemensfw.js).
+// site/features/siemensfw.js).
 //
 // Siemens firmware binds itself to the NOR flash ESN: the keys stored in the
 // bootcore and EEPROM must match the ESN the phone is given, or it refuses to

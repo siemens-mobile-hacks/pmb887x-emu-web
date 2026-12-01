@@ -1,7 +1,7 @@
 // The host half of doc/page-protocol.md: one native qemu-system-arm per run,
 // started with the command line the page builds for it (site/app.js boot(),
-// site/engine-native.js nativeOptions), talking to the page's engine
-// (site/engine-native.js) over -display page. Plain Node, no Electron, so
+// site/engine/engine-native.js nativeOptions), talking to the page's engine
+// (site/engine/engine-native.js) over -display page. Plain Node, no Electron, so
 // node tools and tests drive it too; desktop/main.mjs relays a session to
 // the page over a MessagePort.
 

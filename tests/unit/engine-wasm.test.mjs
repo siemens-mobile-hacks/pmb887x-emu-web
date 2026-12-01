@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { wasmEngine } from "../../site/engine-wasm.js";
+import { wasmEngine } from "../../site/engine/engine-wasm.js";
 
 // MEMFS as far as engine-wasm.js reaches into it
 function fakeFS() {

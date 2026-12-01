@@ -357,7 +357,7 @@ function audioPeak(file) {
   return { peak: /max_volume: (-?[\d.]+|-inf) dB/.exec(r.stderr)?.[1] ?? null, dur: /Duration: ([\d:.]+)/.exec(r.stderr)?.[1] ?? null };
 }
 
-// The feed worklet's header (site/audio-worklet.js), through its stats
+// The feed worklet's header (site/engine/audio-worklet.js), through its stats
 // request: the node is the one the page made, caught at its construction
 const CATCH_WORKLET = `(() => {
   if (window.__awnCatch) return;

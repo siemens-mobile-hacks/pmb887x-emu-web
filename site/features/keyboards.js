@@ -97,7 +97,7 @@ const DIGIT_ROW = { cls: "krow krow-digits", cols: "repeat(3, 1fr)", keys: [
 
 // page key -> the name a board's data gives it (keys.NAME of a key-matrix,
 // key = "NAME" of a key-switch), as qemu maps the page's keycodes onto them
-// (hw/arm/pmb887x/board/keyboard.c); site/boards.js boardKeys() reads which
+// (hw/arm/pmb887x/board/keyboard.c); site/features/boards.js boardKeys() reads which
 // of them a board has
 export const BOARD_KEY = {
   up: "NAV_UP", down: "NAV_DOWN", left: "NAV_LEFT", right: "NAV_RIGHT", center: "NAV_CENTER",
