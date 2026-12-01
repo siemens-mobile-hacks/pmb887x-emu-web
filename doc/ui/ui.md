@@ -4,6 +4,100 @@ The page has one UI: the screens of a Siemens phone's firmware (the S75's
 fonts, pictures and green), drawn by the modules in `site/ui/`.
 There is no other UI, no flag and no toggle.
 
+## Using it
+
+- **Phone emulator**, the start screen, picks a phone. The **Phones** list,
+  by brand, has the presets of `site/features/fullflashes.js`: Siemens
+  CX70 v56, EL71 v41, SL65 v49 (TIM) and S75 v40, LG KE800 v11b and KE970
+  v10d with their `.cfi-efa`, from the fullflashes repository on
+  `git.siepatch.dev`. **Start phone** downloads a preset on first use
+  (progress on Please wait) and keeps it in the browser's Cache API
+  storage, so later boots read it from there. The Phones list's
+  **Options** menu has **Clear cache** and **Clear all cached**.
+- **Own fullflash…** takes a `.bin` of your own, picked or dropped on the
+  page. The device is inferred from the file name and the image; **Own
+  fullflash ▸ Device** changes it. An LG fullflash needs its `.cfi-efa`
+  sidecar, the EFA block that holds the LG EEPROM: without it the
+  firmware factory-resets. Pick both files in one go, or use the sidecar
+  picker the screen offers once an LG device is selected. A Siemens one
+  has **Siemens keys** (below).
+- Before Start, **SIM & network** sets the SIM and operator, and
+  **Advanced** the IMEI and ESN (written into the flash's OTP) and the
+  startup mode.
+- While the phone runs, the status bar above it opens **Controls**. On
+  the desktop layout the same controls sit in two panels beside the phone,
+  under a top bar. They hold Stop, the network, sound and the memory card,
+  and under Setup the keyboard, **Export** (the flash, an LG phone's EFA,
+  the card image) and **Diagnostics** (a two-line performance strip on the
+  screen's top edge, off by default, and **Copy diagnostics**). The title
+  reads `Running 3:12 · slow` once the guest has run under 0.80× real time
+  for three seconds.
+- When a run ends, **Phone stopped** shows why, the last screen and the
+  downloads.
+
+### Siemens keys
+
+Siemens firmware binds itself to the NOR flash serial number: the keys in
+the bootcore and the confidential EEPROM blocks must match the ESN the
+phone is handed, or it refuses to boot. A dump read off a real phone
+answers to that phone's ESN, not to the page's. **Own fullflash ▸ Siemens
+keys** offers the three ways pmb887x-emu settles this, for a `siemens-*`
+device with an own fullflash. The presets are published already
+recalculated, so the modes have nothing to do there.
+
+| Mode | What happens |
+|---|---|
+| **Recalculate keys** (default) | The bootcore HASH/IMEI and the confidential EEPROM blocks in this run's copy are rewritten for the IMEI and ESN set under Advanced. Your file is not touched; **Export ▸ Flash** hands back the patched copy. A flash that already matches is left alone. |
+| **Brute-force ESN** | The IMEI, SKEY and stored key are read out of the image, and the 2³² ESN space is swept for the one they were built from; the flash then boots byte for byte with its own identity. About 25 M candidates a second per core over `min(hardwareConcurrency, 8)` workers, so single-digit minutes at worst, with progress on Please wait ("Recovering ESN") and Cancel. The answer is remembered, keyed on the IMEI and stored key (so it follows the image, not the file name), and checked again on every reuse; **Clear ESN cache** drops it. It needs intact keys: a cleared bootcore leaves nothing to recover. |
+| **Run as is** | The fullflash goes to the phone unchanged. |
+
+The arithmetic is pmb887x-emu's own siemensfw library compiled to wasm
+([architecture.md](../architecture.md), Page).
+
+### Keys
+
+Every phone key is a button on the keypad. The computer's keyboard presses
+them too; **Keyboard ▸ Show shortcuts on keys** draws the bindings on the
+keypad (`CODE_TO_KEY` in `site/app.js`):
+
+| Computer | Phone |
+|---|---|
+| arrows, Enter | the joystick, its press |
+| F1, F2 | left and right soft keys |
+| F3; F4 or Esc | call; end (Esc only when no screen, menu or popup is open: otherwise it closes the topmost) |
+| F6, F7, F8, F9 | play, push-to-talk, camera, browser, where the phone has them. F5 stays the browser's reload, so the music key is on the screen only |
+| Backspace | clear (the LGs' C key) |
+| 0–9 | the digits. The numpad goes by position: its 7-8-9 row presses 1-2-3, and 1-2-3 press 7-8-9 |
+| Numpad `*` or `` ` ``; Numpad `/` or `/` | `*`; `#` |
+| Numpad `+` and `−`, `=` and `-` | volume up and down |
+
+With **Keyboard ▸ Type letters**, a letter, space or punctuation mark
+typed on the computer presses its digit key as many times as that phone's
+multi-tap needs. It is on by default where there is a mouse or trackpad,
+remembered once changed, and greyed out for a keyboard without a
+multi-tap table. The phone's editor has to be in multi-tap, not T9. Shift
+reaches the characters on keys that are phone keys of their own (Shift+1
+for "!"). A character no key cycles through, such as `$`, `;` or `{`, is
+picked from the phone's `*` symbol picker; a capital is typed with the
+phone's `#` case key, and Backspace presses the erase key. While typing is
+on, `-`, `=`, `/` and `` ` `` type their characters; volume, `#` and `*`
+stay on the numpad.
+
+The tables and pickers are read off the firmware and kept with the keypads
+in `site/features/keyboards.js`, per keyboard and language, along with how
+fast each phone takes taps: the PMB8875 Siemens and the LGs a tap every
+60 ms, the PMB8876 Siemens every 100 ms, with a multi-tap timeout of
+0.7–1 s ([lessons.md](../lessons.md), pmb887x facts). The generic Siemens
+keyboard goes by the board's chip for this and for the erase key. The taps
+are spaced in the phone's own time: qemu hands each edge to the guest on
+its virtual clock (`wasm_send_key_after`), so a slow or busy host types
+slower, never too fast for the phone. A capital assumes the phone is in
+lower case; where the phone capitalises by itself (the start of a new
+message, and on the KE970 after "! "), type that letter in lower case.
+
+The screen keeps the board's own aspect ratio and the keypad scales with
+it, the same on a phone and a desktop; [Layouts](#layouts) has the sizes.
+
 ## How it is built
 
 - **`site/index.html`** holds only the emulator's own nodes, in

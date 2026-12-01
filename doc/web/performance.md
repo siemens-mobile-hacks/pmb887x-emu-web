@@ -1362,7 +1362,7 @@ instruction per TB, where nothing unwinds mid-TB, so it never saw this.
 ## 2026-11-05 audio worklet phase vocoder
 
 The slow-down in `site/engine/audio-worklet.js` went from splices to a phase vocoder
-(README, Sound). It runs on the audio render thread, where a 128-frame
+([architecture.md](../architecture.md#sound), Sound). It runs on the audio render thread, where a 128-frame
 quantum has 2.7–2.9 ms.
 
 - **Exactness:** every step of the port (plain port, `atan2` only at peaks,

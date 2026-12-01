@@ -152,7 +152,7 @@ fi
 
 # -n: no filename/timestamp in the header → byte-deterministic bundles.
 # Level 9 is build-time-only cost, worth it for the wasm (the wire
-# bottleneck per README: dist ~12 MB → ~4 MB).
+# bottleneck: ~12 MB → ~4 MB, doc/architecture.md).
 gz_re='\.(html?|css|m?js|json|wasm|tar|bin|svg|txt|symbols)$'
 while IFS= read -r -d '' f; do
   [[ $f =~ $gz_re ]] || continue

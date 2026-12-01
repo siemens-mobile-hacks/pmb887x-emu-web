@@ -132,7 +132,7 @@ the authoritative list; in outline:
   [page-protocol.md](page-protocol.md). Its `MUTE` is a global output mute
   in `audio/audio-mixeng-be.c` (`audio_set_output_muted`).
 - **`audio/wasmaudio.c`** (`-audio wasm`): a mixeng backend that publishes
-  frames into a ring in the shared heap (README, Sound).
+  frames into a ring in the shared heap ([Sound](#sound), below).
 - **Emscripten threading:** futex-based `QemuCond`/`QemuEvent`
   (`include/qemu/futex.h`, `util/qemu-thread-posix.c`), the main loop's
   futex wait (`util/main-loop.c`), event notifiers without eventfd
@@ -187,6 +187,94 @@ vCPU thread, from inside the ARM device access that needs them. That
 nesting is why `tcg_qemu_tb_exec` on wasm64 is re-entrant (a call frame
 per nesting depth, and interpreter records freed only once no run on the
 thread is using them).
+
+### Sound
+
+`audio/wasmaudio.c` (`host_os == 'emscripten'` only) is a mixeng backend,
+selected with `-audio wasm`. It writes S16 frames into a fixed ring in the
+wasm heap. The heap is a `SharedArrayBuffer`, so
+`site/engine/audio-worklet.js` reads the same bytes on the audio render
+thread: nothing is copied per buffer, and the main thread is never on the
+path. The page passes `out.frequency=<AudioContext.sampleRate>,out.channels=2`,
+so the guest's mixer resamples the DSP's 8/16 kHz output straight to the
+output device, and the worklet copies frames rather than interpolating them.
+
+The sound comes from the real DSP firmware: upstream's DSP LLE
+(`hw/arm/pmb887x/dsp/`) runs the Teak (mask ROM plus the code the ARM
+downloads) through a TCG JIT (`dsp/tcg.c`) on the vCPU thread, in step with
+the guest's virtual clock. Two host voices carry it: the AFE DAC ring
+(PMB8876 boards: S75, EL71, C81, CX70, the LGs) and the I2S2 link to the
+PASIC codec in the d1094xx PMIC (PMB8875 boards such as the SL65, whose
+mask ROM renders melodies there).
+
+Nothing back-pressures the guest. The DSP produces samples at the speed of
+the guest's clock, which during a Siemens boot is about 0.25× real time in
+the browser. These keep that from coming out as stutter:
+
+- Upstream's PCM output (`hw/audio/pcm-out.c`, `SPEAKER_PREFILL_MS` in
+  `hw/audio/speaker.c`) holds a voice back until 60 ms of samples are
+  queued, then plays until the queue runs dry. A mid-stream underrun stays
+  a gap and waits for the next 60 ms; it is not padded with silence.
+- `wasmaudio.c` paces its writes on the host clock, so a guest running
+  ahead of real time cannot fill the ring ahead of it (about 70 ms queued
+  at steady state). It also publishes `streaming` in the ring header. That
+  drops when the mixer disables the voice, which it does only after the
+  last device stopped and its frames were written, so it marks the end of
+  every sound.
+- `audio-worklet.js` banks a cushion before playing and after every
+  dropout. It starts at 80 ms. A dropout grows it to cover a 5 s sound
+  rendered at the measured producer speed and stretched as far as the
+  worklet stretches (at least doubling, at most 400 ms). The speed is
+  measured only while a sound is in progress. When a sound ends, whatever
+  it banked plays at once and the cushion goes back to 80 ms; a second of
+  silence inside a stream does the same and skips the silent backlog.
+- The worklet keeps the delay low inside a long stream such as game
+  music. After every 2 s in which the producer kept up and nothing dropped
+  out, the cushion halves, and the lowest the bank went above 80 ms is
+  played out 10 % faster at the same pitch: the worklet splices out 4–20 ms
+  stretches where the sound repeats itself, with a 12 ms crossfade
+  (time-domain WSOLA, as WebRTC's NetEQ does). The delay never stays above
+  500 ms: past it the bank is cut back to the cushion in one crossfaded
+  jump.
+- While the guest renders slower than real time (below 95 %), the sound
+  slows down with it at the same pitch. It follows the producer's speed,
+  smoothed over 250 ms and corrected by how far the bank is from the
+  cushion. A phase vocoder does the slow-down: 2048-frame Hann windows
+  (43–46 ms) every quarter window, with identity phase locking (Laroche
+  and Dolson), so a note is held longer rather than repeated. Attacks go
+  through at full speed, and entering and leaving it are sample-exact. It
+  slows down to 0.15×, below the 0.25× the cushion is sized for, so the
+  bank refills and pays back the attacks. Until a window and a hop
+  (~55 ms) are banked, the same splices as above jump back instead of
+  ahead, down to a quarter speed; below that the sound is choppy rather
+  than late. The vocoder runs once on made-up input when the first ring is
+  attached (30–40 ms on a desktop), so V8 has compiled it before a real
+  stream needs it ([performance.md](web/performance.md), 2026-11-05 audio
+  worklet phase vocoder). The ring header counts the frames skipped or
+  replayed (`drainedMs`, `cutMs` and `stretchedMs` in
+  `tools/bench/scenebench.mjs`).
+
+Muting is not the same as having no audiodev: the backend keeps consuming
+at the nominal rate when nobody listens, so a mute drops audio instead of
+stalling the phone. `?sound=off` leaves the machine without an audiodev at
+all, which is what the benchmarks use.
+
+To check it, `tools/probes/audioprobe.mjs` plays the sound path
+(`TOGGLE_AT=` exercises mute and unmute):
+
+```sh
+TESTFLASH=fullflashes/KE800-v11b.bin node tools/probes/audioprobe.mjs
+```
+
+A video capture records the sound too, also while the speaker is muted
+(the mute then only closes the speaker's gain). `tools/checks/recprobe.mjs`
+plays a MIDI on the SL65, records it with the page's button and checks the
+file with ffprobe and ffmpeg (`--unmuted` for the other case).
+
+Boot chimes in the browser (ring peak, matching a native `-audio wav`
+capture): C81 23317, EL71 13059, SL65 6841, KE800 13262, KE970 8571. The
+S75 v40 has no boot chime, only a short blip. A native capture is
+`scripts/run-native.sh <fullflash> -audio wav,path=<file>`.
 
 ### Page (site/)
 
@@ -275,6 +363,13 @@ region, and the UI places them in the phone body it draws. All the CSS is
   reimplementation — see `site-src/recalc/recalc_wasm.cpp` for how the
   sweep is re-expressed over the library's batched MD5 without its
   std::thread pool.
+- The engine is fetched in the background once the page is up: the wasm,
+  and the small Siemens key module, downloaded and compiled ahead of time,
+  so Start only instantiates it. The page shows nothing of it. A Start
+  that beats the download waits on the same fetch (Please wait says
+  "Downloading emulator", Cancel aborts it), and a prefetch that failed
+  leaves the fetch to the boot. `tools/checks/engine-prefetch-web.mjs`
+  covers the flow; `tools/bench/loadbench.mjs` measures the startup path.
 - `window.__ui` mirrors the run state for the drivers in `tools/` (idle,
   downloading, recovering, booting until the phone first draws, running);
   [ui.md](ui/ui.md) lists it and the rest of the test hooks.
