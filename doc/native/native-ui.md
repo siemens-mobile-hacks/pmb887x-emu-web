@@ -697,6 +697,15 @@ are downloads pinned by URL and SHA-256 (`platforms/desktop/scripts/desktop-cros
     AppArmor profile Ubuntu 24.04+ needs.
   - The .desktop entry, `StartupWMClass` and the app id all read
     `pmb887x-desktop` (`desktopName`).
+  - Section `otherosfs`, as Debian files qemu-system; the copyright file
+    (`platforms/desktop/debian-copyright`, which `build.deb.fpm` adds and
+    the build checks for) names the app's copyright holder and the
+    licenses of what it bundles (qemu, libslirp, libfdt, Electron). The
+    app's own license is not set yet: the repository has none, so the
+    control file still says `License: unknown`.
+  - On Windows `build.copyright` is the exe's LegalCopyright, and the
+    shortcut's description is `package.json`'s "Siemens and LG phone
+    emulator".
   - The icon is still electron-builder's default.
 
 **Sizes (2026-11-29; the page is 1.5 MB in each):**

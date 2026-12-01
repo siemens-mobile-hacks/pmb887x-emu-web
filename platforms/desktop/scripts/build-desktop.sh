@@ -556,6 +556,9 @@ pack() {
         [[ ", $shl, " == *", $d, "* ]] || die "the .deb does not depend on $d"
       done
       note "Depends: $shl"
+      # package.json's deb.fpm adds it, by a path fpm reads from this folder
+      dpkg-deb -c "$out"/*-"$NOBLE_DEB".deb | grep -q '/usr/share/doc/pmb887x-desktop/copyright$' ||
+        die "the .deb has no copyright file"
       note "packages: $(cd "$out" && ls -1 ./*-"$NOBLE_DEB".deb ./*-"$appimage".AppImage | xargs du -h | tr '\n' ' ')"
       ;;
     win)

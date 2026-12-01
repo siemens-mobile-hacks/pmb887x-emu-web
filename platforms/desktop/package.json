@@ -3,7 +3,7 @@
   "productName": "pmb887x emulator",
   "version": "0.1.0",
   "private": true,
-  "description": "The emulator's page (site/) as a desktop app, running a native qemu-system-arm (doc/native/native-ui.md)",
+  "description": "Siemens and LG phone emulator",
   "homepage": "https://github.com/siemens-mobile-hacks/pmb887x-emu-web",
   "author": "siemens-mobile-hacks",
   "desktopName": "pmb887x-desktop.desktop",
@@ -20,6 +20,7 @@
   "build": {
     "appId": "io.github.siemens-mobile-hacks.pmb887x-desktop",
     "productName": "pmb887x emulator",
+    "copyright": "Copyright 2026 siemens-mobile-hacks",
     "artifactName": "${name}-${version}-${arch}.${ext}",
     "directories": { "output": "../../build/desktop-dist" },
     "toolsets": { "appimage": "1.0.3" },
@@ -43,6 +44,8 @@
       "description": "Emulates Siemens and LG phones of the PMB887x family on a native qemu-pmb887x"
     },
     "deb": {
+      "packageCategory": "otherosfs",
+      "fpm": ["debian-copyright=/usr/share/doc/pmb887x-desktop/copyright"],
       "depends": [
         "libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libuuid1", "libsecret-1-0",
         "libasound2t64 | libasound2", "libgbm1"

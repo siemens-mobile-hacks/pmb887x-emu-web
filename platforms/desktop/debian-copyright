@@ -1,0 +1,14 @@
+pmb887x emulator (pmb887x-desktop)
+https://github.com/siemens-mobile-hacks/pmb887x-emu-web
+
+Copyright 2026 siemens-mobile-hacks
+
+Bundled with it, under their own licenses:
+
+- qemu-system-arm, in resources/qemu: qemu-pmb887x, built from QEMU, which
+  as a whole is released under the GNU General Public License, version 2
+  (/usr/share/common-licenses/GPL-2).
+- resources/qemu/lib/libslirp.so.0: libslirp, BSD-3-Clause and MIT.
+- resources/qemu/lib/libfdt.so.1: libfdt, GPL-2.0-or-later or BSD-2-Clause.
+- Electron and Chromium: LICENSE.electron.txt and LICENSES.chromium.html,
+  beside the app in /opt/pmb887x emulator.
