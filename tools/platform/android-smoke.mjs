@@ -63,7 +63,7 @@ const CHECKS = [
   ["run", "LCD, guest clock, the UI by the caps, timed keys, the serial tap"],
   ["keypad", "taps on the page's keypad reach the guest; typed text goes out as multi-tap presses"],
   ["accessory", "plugging an accessory reaches qemu"],
-  ["gsm", "--card-preset's phone registers on the built-in cell; the run's resolv.conf has the phone's DNS servers"],
+  ["gsm", "--card-preset's phone registers on the built-in cell (without GSM_STATE: the UI drops the network state); the run's resolv.conf has the phone's DNS servers"],
   ["sound", "qemu's mix reaches the worklet and plays; END; the Sound switch; the ring's latency"],
   ["pause", "Home and the recents switcher pause the run (qemu idle, the guest clock with it); back, it runs; the jingle across a pause"],
   ["capture", "a recording with sound, a screenshot, Export ▸ Flash, the serial log: each through the save dialog; none left by a page that reloaded under it"],
@@ -589,12 +589,20 @@ const steps = {
     await page.waitForFunction((id) => window.__ui.mode === "preset" && window.__ui.preset === id && window.__ui.ready, CARD_PRESET, { timeout: 30000 });
     await pressStart(page);
     if (!(await firstFrame(600000))) return check(`gsm: ${CARD_PRESET} boots`, false);
-    const got = await until(() => page.evaluate(() => {
-      const g = window.__ui.gprs;
-      return g && ["registered", "attached", "online", "connecting"].includes(g.badge) ? g.badge : null;
-    }), SECS * 1000, 1000);
-    const badge = await page.evaluate(() => JSON.stringify(window.__ui.gprs ?? null));
-    check("gsm: the phone registers on the cell", !!got, `${CARD_PRESET}: ${badge}, guest ${((await vclock()) / 1e9).toFixed(0)} s`);
+    const caps = (await page.evaluate(() => window.pmbNative.caps())).caps;
+    if (caps & 0x20) {
+      const got = await until(() => page.evaluate(() => {
+        const g = window.__ui.gprs;
+        return g && ["registered", "attached", "online", "connecting"].includes(g.badge) ? g.badge : null;
+      }), SECS * 1000, 1000);
+      const badge = await page.evaluate(() => JSON.stringify(window.__ui.gprs ?? null));
+      check("gsm: the phone registers on the cell", !!got, `${CARD_PRESET}: ${badge}, guest ${((await vclock()) / 1e9).toFixed(0)} s`);
+    } else {
+      // ui's qemu runs the cell but cannot report how the phone stands with it
+      const unknown = await page.evaluate(() => window.__uiCtx.B.s.netUnknown);
+      check("gsm: the UI drops the network state", unknown === true,
+        `netUnknown=${unknown}; registration not visible without GSM_STATE (caps 0x${caps.toString(16)})`);
+    }
     // slirp's DNS servers: the phone's, written per run (Host.runEnv)
     const resolv = runDirs().map((d) => runAs(`cat no_backup/${d}/resolv.conf`)).join(" ").replace(/\s+/g, " ").trim();
     check("gsm: the run's resolv.conf names the phone's DNS servers", /nameserver \S+/.test(resolv), resolv);
