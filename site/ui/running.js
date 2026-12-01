@@ -127,7 +127,9 @@ export function bodyGeom() {
     g.shrinkX = g.padX; g.shrinkBottom = g.padBottom;   // as at Max, in landscape
     g.availH = H - 46 - g.padTop - g.padBottom - g.footGap;
     const roomW = W - margin - 2 * g.padX - g.gap - 2 * (g.side + 6);
-    if (g.framed) g.kh = Math.max(32, Math.min(g.kh, (roomW - lcd.w * g.availH / lcd.h) / 7.2));
+    // the frame's padding and foot also come off the keypad's height: in a
+    // wide window under ~510px tall it ran into the padding under it
+    if (g.framed) g.kh = Math.max(32, Math.min(g.kh, (g.availH - 36) / 7, (roomW - lcd.w * g.availH / lcd.h) / 7.2));
     g.availW = roomW - g.kh * 7.2;
   } else {
     const bw = Math.min(W, 480);
