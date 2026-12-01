@@ -203,7 +203,7 @@ it, the same on a phone and a desktop; [Layouts](#layouts) has the sizes.
 | `widgets.js` | the building blocks (title bar, soft keys, rows, buttons, info boxes, icons, pictures); every widget takes a `test` that becomes its `data-test` |
 | `ctx.js` | `U`, what every module shares (bridge, snapshot, state, navigation calls); the remembered settings; `fontSafe()` |
 | `format.js` | sizes, run times and data amounts as the UI writes them |
-| `words.js` | the words that differ between the page in a browser and in the desktop or Android app (`hostWords(U.s)`, by `native`, `hostName` and `shell`), and What works by what the engine can do (`worksWords(U.s)`: no mic without `micSupported`, as the Setup rows) |
+| `words.js` | the words that differ between the page in a browser and in the desktop or Android app (`hostWords(U.s)`, by `native`, `hostName` and `shell`), and What works by what the engine can do and the phone has (`worksWords(U.s, card)`: no mic without `micSupported`, as the Setup rows; no memory card where `cardSlot()` finds the running or picked phone without one, as the CX70) |
 | `icons.js` | the pixel icons, as data URIs for CSS masks |
 | `pictures.js` | every picture under `assets/`, preloaded once the start screen is up (the list is `tools/build/page-preloads.mjs`'s) |
 | `fontcps.js` | the code points the S75 Medium and Small fonts draw; `fontSafe()` swaps or replaces the rest with "?" |

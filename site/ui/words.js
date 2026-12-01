@@ -5,11 +5,19 @@
 // its own settings.
 
 // What works, as What to expect and Help ▸ What works say it: only what this
-// engine can do, as the Setup rows show it (no mic from a qemu without MIC)
-export function worksWords(s) {
+// engine can do, as the Setup rows show it (no mic from a qemu without MIC),
+// and this phone (no memory card for a CX70: card is cardSlot's answer)
+export function worksWords(s, card = true) {
   const have = ["GPRS", "Java", (s.soundSupported || s.capsPending) && "sound", s.micSupported && "mic",
-    "memory card", "typing on your keyboard"].filter(Boolean);
+    card && "memory card", "typing on your keyboard"].filter(Boolean);
   return have.join(", ") + "." + (s.relayAvail ? " Calls and SMS." : "");
+}
+
+// The phone running, else the one picked, has a memory card slot. A board
+// not read yet (boards.tar still on its way) is taken to have one.
+export function cardSlot(s, B) {
+  const dev = (s.running ? s.ranDevice : null) ?? s.currentDevice;
+  return !dev || !B.boardKnown(dev) || B.boardHasSdSlot(dev);
 }
 
 export function hostWords(s) {
