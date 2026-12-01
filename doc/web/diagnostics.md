@@ -225,6 +225,7 @@ knowing only for reproducing one failure:
 | `tests/run.mjs` | the native suite: five fullflashes (s75/el71/c81/ke800/ke970) booted with `run-native.sh`'s recipe, plus an insncount MIPS benchmark. Blind to every wasm-only path, which is why the browser gates exist |
 | `detect-check.mjs`, `detect-web.mjs`, `efa-web.mjs`, `preset-web.mjs`, `engine-prefetch-web.mjs`, `ui-acceptance.mjs` | page tests: device detection (headless and through the page: each file, under an opaque name, must land on the board the page's own filename rules give its real name, and a name with no model is skipped; detect-web also checks that a board without a display is refused with a note), LG fullflash + EFA sidecar, preset download → cache → boot, the engine's background download, the layout |
 | `doclinks.mjs` | `gate.sh lint`'s link check: every relative link in the tracked Markdown files reaches a tracked file or folder, and an `#anchor` a heading (GitHub's ids) or an `<a id>` of that file; links into the untracked `doc/s75-ui-handoff/` pass. `--root DIR` checks another git tree |
+| `boundaries.mjs` | `gate.sh lint`'s layer check: `site/` loads nothing from outside it, `site/engine/` and `site/features/` never load `site/ui/`, a platform's code never names another platform's folder, and a platform takes the page from its staged bundle; the few places that read `site/` directly (the stagers, desktop's development fallback, LAN mode's default webroot) are listed in the file with their reasons. `--root DIR` checks another git tree |
 
 Profiling:
 

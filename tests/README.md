@@ -21,6 +21,7 @@ also the gate's `unit` job.
 |---|---|
 | `argv.test.mjs` | `tools/lib/argv.mjs`: known options, flags and bare arguments; an unknown option, a missing value or a stray argument exits 2 |
 | `boards.test.mjs` | `site/features/boards.js`: `untar` (ustar prefix, pax/GNU long names), the `extends` chain and the readers on it (panel, SIM slot, accessories) |
+| `boundaries.test.mjs` | `tools/checks/boundaries.mjs` on a small git tree: a tree within its layers passes (comments and the desktop's development fallback included); a load from outside `site/`, the engine and a feature loading the UI, a platform naming another by path and by `../`, and a platform reading `site/` fail |
 | `build-dirs.test.mjs` | `tools/lib/build-dirs.mjs` resolves the same build directories as `scripts/build-dirs.sh` (defaults, `WEB_BUILD`, relative paths) |
 | `doclinks.test.mjs` | `tools/checks/doclinks.mjs` on a small git tree: files, folders, heading ids (repeated headings, inline code), `<a id>`, the handoff and external links pass; a missing file, heading or reference target fails |
 | `exit-report.test.mjs` | `site/features/exit-report.js`: serial messages and the firmware EXIT dump (x75/x85, x65, none) |
