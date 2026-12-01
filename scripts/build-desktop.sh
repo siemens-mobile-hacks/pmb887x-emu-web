@@ -32,6 +32,16 @@
 #              with desktop/entitlements.mac.plist (allow-jit) by rcodesign,
 #              and checked as Mach-O: its minimum macOS, the libraries it
 #              loads, no weak imports (a function newer than that macOS)
+#       PGO=1 (the default) builds linux-* with a profile and ThinLTO
+#       instead of full LTO: an instrumented Linux x64 build in
+#       $WEB_BUILD/desktop-qemu-build-pgo-gen boots the page's presets on
+#       this host, on the 24.04 root's libraries (scripts/pgo-train.sh), into
+#       $WEB_BUILD/desktop-pgo/qemu.profdata, which arm64 takes as well.  The
+#       profile is kept until qemu's tree, the functions here that build and
+#       train it, the training or the host's clang changes; training takes an
+#       x86_64 host, node and the presets' 470 MB.  Windows and macOS build
+#       without it (why: below the target's setup).  PGO=0 builds Linux
+#       without it too, with full LTO.
 # site  site/ without its build outputs, plus what the page loads from dist/
 #       on the desktop: boards.tar (packed here from the bsp, as
 #       scripts/pack-boards.sh packs it) and site/dist/siemens-recalc.{js,wasm}
@@ -63,7 +73,11 @@ set -euo pipefail
 WEB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$WEB_DIR/scripts/build-dirs.sh"
 source "$WEB_DIR/scripts/desktop-cross.sh"
+source "$WEB_DIR/scripts/pgo-train.sh"
 SRC="$QEMU_SRC_DIR"
+# 1, 0, or gen: the instrumented build desktop_pgo runs this script for
+PGO="${PGO:-1}"
+PGO_DIR="$BUILD/desktop-pgo"
 SSTAGE="$BUILD/desktop-site"
 ENTITLEMENTS="$WEB_DIR/desktop/entitlements.mac.plist"
 export WINEPREFIX="${WINEPREFIX:-$BUILD/desktop-wine/prefix}" WINEDEBUG="${WINEDEBUG:--all}"
@@ -94,6 +108,20 @@ case "$TARGET" in
     ;;
   *) die "no target $TARGET (linux, linux-x64, linux-arm64, win-x64, win-arm64, mac-arm64, mac-x64)" ;;
 esac
+case "$PGO" in
+  0 | 1) ;;
+  gen)
+    [ "$TARGET" = linux-x64 ] || die "PGO=gen builds linux-x64 only"
+    QBUILD="$BUILD/desktop-qemu-build-pgo-gen"
+    ;;
+  *) die "PGO is 1, 0 or gen, not $PGO" ;;
+esac
+# The profile is clang 21's, the host's, which builds Linux.  llvm-mingw's
+# clang 23 and zig's clang 22 shape the IR of the hot TCG files otherwise
+# (tcg.c, cputlb.c, cpu-exec.c, optimize.c), so its hashes miss them there,
+# and Windows' ThinLTO with it left qemu_build_not_reached() calls in tcg/
+# that the link refused: Windows and macOS build without it
+[ "$PGO" != 1 ] || [ "$OS" = linux ] || PGO=0
 EXE=qemu-system-arm
 [ "$OS" = win ] && EXE=qemu-system-arm.exe
 
@@ -160,17 +188,29 @@ run_checks() {
 build_qemu() {
   [ -e "$SRC/.git" ] || git -C "$WEB_DIR" submodule update --init qemu
   mkdir -p "$BUILD"
+  [ "$PGO" != 1 ] || desktop_pgo
   exec 8>"$QBUILD.lock"
   flock 8
 
   local args=() want=(CONFIG_PAGE_DISPLAY CONFIG_SLIRP) target=qemu-system-arm env=() triple deps="" tc=""
+  local lto=(--enable-lto) pgo=()
+  case "$PGO" in
+    1)
+      lto+=(-Db_lto_mode=thin)
+      pgo=("--extra-cflags=-fprofile-use=$PGO_DIR/qemu.profdata -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date -Wno-backend-plugin")
+      ;;
+    gen)
+      lto=()
+      pgo=("--extra-cflags=-fprofile-generate=$PGO_DIR/raw" --extra-ldflags=-fprofile-generate)
+      ;;
+  esac
   case "$OS" in
     linux)
       cross_noble "$ARCH"
       tc="$NOBLE/bin"
       # by name: configure would take the host's x86_64-linux-gnu-gcc
       args=(--cross-prefix="$NOBLE_TRIPLE-" --cc="$NOBLE_TRIPLE-cc" --cxx="$NOBLE_TRIPLE-c++"
-        --objcc="$NOBLE_TRIPLE-cc" --enable-lto --enable-pa)
+        --objcc="$NOBLE_TRIPLE-cc" "${lto[@]}" --enable-pa)
       want+=(CONFIG_AUDIO_PA)
       deps="$(cat "$NOBLE/.built") | $(clang --version | head -1)"
       ;;
@@ -181,7 +221,7 @@ build_qemu() {
       [ "$ARCH" = arm64 ] && triple=aarch64-w64-mingw32
       tc="$MINGW_TC/bin"
       env=(PKG_CONFIG=pkg-config PKG_CONFIG_LIBDIR="$MSYS2_PREFIX/lib/pkgconfig" PKG_CONFIG_SYSROOT_DIR="$MSYS2_SYSROOT")
-      args=(--cross-prefix="$triple-" --enable-lto --enable-dsound)
+      args=(--cross-prefix="$triple-" "${lto[@]}" --enable-dsound)
       want+=(CONFIG_AUDIO_DSOUND)
       target=qemu-system-arm.exe
       deps="llvm-mingw $LLVM_MINGW_VER $(cat "$MSYS2_SYSROOT/.pkgs")"
@@ -201,7 +241,9 @@ build_qemu() {
   args=(--target-list=arm-softmmu --without-default-features -Dbuildtype=release
     --disable-werror --disable-docs --disable-install-blobs --disable-tests
     --disable-user --disable-qom-cast-debug --enable-trace-backends=nop
-    --enable-tcg --enable-pixman --enable-slirp "${args[@]}")
+    --enable-tcg --enable-pixman --enable-slirp "${args[@]}" "${pgo[@]}")
+  # ninja does not see the profile: a new one is a new configuration
+  [ "$PGO" != 1 ] || deps+=" | pgo $(cat "$PGO_DIR/qemu.profdata.key")"
   # A build directory is configured once, for one source tree, these options
   # and these cross libraries and toolchain (meson cannot move one to another
   # tree): one configured otherwise is made afresh.  The rest of PATH (another
@@ -225,6 +267,10 @@ build_qemu() {
     # a generated-header race can fail the first pass (scripts/build-native.sh)
     ninja -j"$(nproc)" "$target" || ninja -j"$(nproc)" "$target"
   )
+  if [ "$PGO" = gen ]; then
+    noble_wrapper "$QBUILD" "$QBUILD/qemu-system-arm"
+    return
+  fi
 
   # staged beside the last good stage, which it replaces once its checks pass
   local final="$QSTAGE"
@@ -236,7 +282,34 @@ build_qemu() {
   rm -rf "$final"
   mv "$QSTAGE" "$final"
   QSTAGE="$final"
-  [ "$OS" != linux ] || noble_wrapper
+  [ "$OS" != linux ] || noble_wrapper "$QSTAGE" "$QSTAGE/qemu-system-arm"
+}
+
+# The profile every Linux target's qemu is built with (PGO=1), trained again
+# when its key changes.  The instrumented build is linux-x64's without LTO,
+# made by this script with PGO=gen in a directory as deep as each target's,
+# so that the source paths in the profile's names are those every build
+# compiles.
+desktop_pgo() {
+  [ "$(uname -m)" = x86_64 ] || die "PGO trains on an x86_64 host (clang's profile runtime): PGO=0 builds without it"
+  local key gen="$BUILD/desktop-qemu-build-pgo-gen"
+  key="$(realpath -- "$SRC") $(git -C "$SRC" rev-parse HEAD 2>/dev/null) $(git -C "$SRC" diff HEAD 2>/dev/null | sha256sum | cut -c1-12)"
+  key+=" $(declare -f build_qemu noble_run noble_wrapper desktop_pgo cross_noble | sha256sum | cut -c1-16)"
+  key+=" $(pgo_train_id) $(clang --version | head -1)"
+  mkdir -p "$PGO_DIR"
+  exec 7>"$PGO_DIR.lock"
+  flock 7
+  if [ "$(cat "$PGO_DIR/qemu.profdata.key" 2>/dev/null)" != "$key" ]; then
+    rm -f "$PGO_DIR/qemu.profdata.key"
+    PGO=gen "$0" --target linux-x64 qemu
+    rm -rf "$PGO_DIR/raw"
+    mkdir -p "$PGO_DIR/raw"
+    pgo_train "$gen/qemu-on-noble"
+    llvm-profdata merge -o "$PGO_DIR/qemu.profdata" "$PGO_DIR"/raw/*.profraw
+    echo "$key" > "$PGO_DIR/qemu.profdata.key"
+    note "PGO: $PGO_DIR/qemu.profdata ($(du -h "$PGO_DIR/qemu.profdata" | cut -f1))"
+  fi
+  exec 7>&-
 }
 
 stage_linux() {
@@ -261,12 +334,12 @@ stage_linux() {
   note "qemu: $bin ($(du -h "$bin" | cut -f1); glibc $floor; lib/: $(ls "$QSTAGE/lib" | tr '\n' ' '))"
 }
 
-# a wrapper running the staged qemu as stage_linux checks it, for tools that
-# take a qemu (tools/page-proto-check.mjs --qemu)
+# noble_wrapper <dir> <bin>: $QBUILD/qemu-on-noble, running bin as
+# stage_linux checks the staged qemu (with dir/lib), for tools that take a
+# qemu (tools/page-proto-check.mjs --qemu, the PGO training)
 noble_wrapper() {
-  noble_run "$QSTAGE"
-  printf '#!/bin/sh\nexec %s%q "$@"\n' "$(printf '%q ' "${NOBLE_RUN[@]}")" "$QSTAGE/qemu-system-arm" \
-    > "$QBUILD/qemu-on-noble"
+  noble_run "$1"
+  printf '#!/bin/sh\nexec %s%q "$@"\n' "$(printf '%q ' "${NOBLE_RUN[@]}")" "$2" > "$QBUILD/qemu-on-noble"
   chmod +x "$QBUILD/qemu-on-noble"
 }
 

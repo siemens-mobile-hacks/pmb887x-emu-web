@@ -65,11 +65,18 @@ second:
   the scenes (two pairs an order) by −4 % (stopwatch) and −1 %
   (towerblox), se 0.6–5.6 %.
 - **The compiler.** clang with ThinLTO costs what gcc's LTO does (+0.4 %
-  and +0.8 % on the two boots, both orders). clang with ThinLTO and the
-  Android build's PGO (trained the same way, `tools/android-pgo-train.mjs`
-  on the six presets) takes 10–12 % less: −10.8 % and −9.8 % on the EL71
-  boot, −11.5 % and −11.9 % on the KE970's, se under 1.5, and passes
-  `page-proto-check` (23 of 23). Not in the build yet.
+  and +0.8 % on the two boots, both orders). clang with ThinLTO and a
+  profile trained as the Android build's is (`tools/pgo-train.mjs` on the
+  six presets) took 10–12 % less in a trial: −10.8 % and −9.8 % on the EL71
+  boot, −11.5 % and −11.9 % on the KE970's, se under 1.5.
+- **PGO in the build** (2026-11-30, section 10): the Linux qemu as
+  `build-desktop.sh` now makes it, against the one it made before (clang,
+  full LTO, no profile), both on the 24.04 root's libraries, paired runs in
+  both orders, three pairs an order, the vCPU's CPU per guest second over
+  guest 0–15 s: the EL71 boot −5.9 % and −8.6 % (mean −7.3 %, se 1.3 and
+  2.8), the KE970's −8.6 % and −11.5 % (mean −10.0 %, se 1.0 and 3.0). The
+  host was at load 12–17 from other work, which the trial's quieter runs
+  were not; the KE970 agrees with it, the EL71 reads a few points less.
 
 ## 2. The proposal in brief
 
@@ -598,7 +605,8 @@ are downloads pinned by URL and SHA-256 (`scripts/desktop-cross.sh`).
   -dev packages of glib, pcre2, libffi, pixman, libslirp, libfdt,
   libpulse and zlib, and what those libraries need at run time), and the
   host's clang and lld with `--target`/`--sysroot` and pkg-config aimed at
-  it. Built in `build/desktop-qemu-build-linux-<arch>`, stripped into
+  it, with PGO and ThinLTO (the next item). Built in
+  `build/desktop-qemu-build-linux-<arch>`, stripped into
   `build/desktop-qemu-linux-<arch>`; the other builds (the native
   reference build, `build/qemu-native-build`) are untouched. The libraries
   a desktop that runs Electron may lack (libslirp, libfdt) go into `lib/`
@@ -612,6 +620,30 @@ are downloads pinned by URL and SHA-256 (`scripts/desktop-cross.sh`).
   arm64's runs that way under qemu-aarch64.
   `build/desktop-qemu-build-linux-<arch>/qemu-on-noble` runs the staged
   qemu the same way, for `tools/page-proto-check.mjs --qemu`.
+- **PGO and ThinLTO** (`PGO=1`, the default; `PGO=0` builds as before,
+  with full LTO and no profile). An instrumented Linux x64 build,
+  configured as the target's but without LTO, in
+  `build/desktop-qemu-build-pgo-gen` (as deep as each target's directory,
+  so the source paths in the profile's names are the ones every build
+  compiles), boots the page's six presets on this host on the 24.04 root's
+  dynamic linker and libraries, 40 s of guest time each, as the Android
+  build trains (`scripts/pgo-train.sh`, `tools/pgo-train.mjs`;
+  [android.md](android.md) section 3). The merged profile,
+  `build/desktop-pgo/qemu.profdata`, builds x64 and arm64 with ThinLTO; it
+  is kept until qemu's tree, the functions of `build-desktop.sh` that build
+  and train it, the training or the host's clang change. Training takes an
+  x86_64 host (clang's profile runtime) and about 5 minutes. Of the 352
+  functions whose code does not match the profile in the x64 build
+  (`-Wbackend-plugin`'s hash mismatches), all but two are copies that do
+  not run: stubs named as the real functions, and the user-mode copies of
+  `cpu-exec.c` and `translate-all.c` (`libuser`, not linked); their
+  `libsystem` copies match. The two are the ARM translator's
+  `thumb_tr_translate_insn` and `disas_t32`. arm64 takes the x64 profile
+  as the Android build's arm64 does: 929 functions miss it (1158 in
+  Android's arm64 build), among them the TCG backend's in `tcg/tcg.c` (82)
+  and 15 of `cputlb.c`'s, the same on both; on the Motorola that profile
+  made the KE970 boot 14 % faster all the same. Linux arm64 is not
+  measured: there is no arm64 machine here. Speed: section 1.
 - **site.** `site/` without its build outputs. From `dist/` it takes only
   what the app loads: `boards.tar`, packed from the bsp, and
   `siemens-recalc.{js,wasm}`. It copies the working tree as it is; a
@@ -680,7 +712,15 @@ the noise.
   upstream's Docker image (`pmb887x-emu/CMakeLists.txt:67-98`), against
   MSYS2's CLANG64 and CLANGARM64 packages (glib, pixman, libslirp, zlib,
   pcre2, gettext, iconv). Configured as Linux's but `--enable-dsound` for
-  sound. The DLLs it imports, followed recursively, go beside
+  sound, and with full LTO and no profile. The Linux build's profile was
+  tried (2026-11-30): llvm-mingw's clang 23 reads clang 21's profile, but
+  shapes the IR of the hot files otherwise, so 2349 functions in 676 files
+  miss it, the hottest among them (`tcg/tcg.c`, `accel/tcg/cputlb.c`'s
+  loads and stores, `cpu-exec.c`, `tcg/optimize.c`, `dif_v2.c`); and with
+  ThinLTO the link failed on `qemu_build_not_reached()` calls left in
+  `tcg/`. A profile for Windows would have to come from llvm-mingw's own
+  instrumented build, run under wine. The DLLs it imports, followed
+  recursively, go beside
   `qemu-system-arm.exe` in `build/desktop-qemu-win-<arch>` (8 of them,
   5.0 MB): Windows looks in the exe's directory first, so no rpath is
   needed.
@@ -842,8 +882,10 @@ the noise.
   headers are the SDK's): qemu has no sound driver, so the page plays the
   sound (section 9). No IOKit, so no host block devices, which the app does
   not use; slirp reads `/etc/resolv.conf` instead of linking libresolv. No
-  LTO. zig defines `NDEBUG` when optimizing, which qemu refuses, so the
-  build undefines it.
+  LTO, and no profile: zig's clang 22 takes the Linux build's, but 2012
+  functions miss it, 83 of them in `tcg/tcg.c` and 19 in `cputlb.c`
+  (2026-11-30, mac-arm64). zig defines `NDEBUG` when optimizing, which
+  qemu refuses, so the build undefines it.
 - **The floor: macOS 13**, Electron 45's own (`minos` and
   `LSMinimumSystemVersion` 13.0). zig's `libSystem.tbd` also lists newer
   functions, so the wrappers make `-Wunguarded-availability-new` an error:

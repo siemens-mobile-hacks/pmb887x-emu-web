@@ -124,19 +124,21 @@ plain values from `B.s`.
 - **PGO and ThinLTO** (`PGO=1`, the default). An instrumented x86_64 build
   boots the page's six presets (CX70, EL71, SL65, S75, KE800, KE970) on
   Android 10's bionic on the build host (`scripts/android-bionic.sh
-  --wrap`, `tools/android-pgo-train.mjs`), each until its guest clock (the
-  `STATUS` record's) reaches 40 s: every preset's boot to its idle home
-  screen and 15 s or more there. A preset that takes over 300 s of wall time
-  for it fails the build. Guest time, not wall time, so that a loaded host
-  trains on the same span as a quiet one (section 7). It runs qemu as the
-  app does: `-display page`, the page's `-accel`, `-audio none` with `REC`
-  on, a credit per frame. Both ABIs are built with the merged profile: arm64's hot
-  files take it as x86_64's do (`cputlb.c` 27 of x86_64's 31 profiled
-  functions, `memory.c` 45 of 46, `cpu-exec.c` and `qemu-timer.c` all), the
-  TCG backend being what differs. The profile is kept until qemu's tree,
-  the script or the tool changes; a training costs about 6 minutes of the
-  build and needs node, debugfs, patchelf and the presets (470 MB, pinned
-  by SHA-256). `PGO=0` builds without it. Speed: section 7.
+  --wrap`, `scripts/pgo-train.sh`, `tools/pgo-train.mjs`), each until its
+  guest clock (the `STATUS` record's) reaches 40 s: every preset's boot to
+  its idle home screen and 15 s or more there. A preset that takes over
+  300 s of wall time for it fails the build. Guest time, not wall time, so
+  that a loaded host trains on the same span as a quiet one (section 7). It
+  runs qemu as the app does: `-display page`, the page's `-accel`, `-audio
+  none` with `REC` on, a credit per frame. The desktop build trains the same
+  way ([native-ui.md](native-ui.md) section 10). Both ABIs are built with
+  the merged profile: arm64's hot files take it as x86_64's do (`cputlb.c`
+  27 of x86_64's 31 profiled functions, `memory.c` 45 of 46, `cpu-exec.c`
+  and `qemu-timer.c` all), the TCG backend being what differs. The profile
+  is kept until qemu's tree, the scripts or the tool change; a training
+  costs about 6 minutes of the build and needs node, debugfs, patchelf and
+  the presets (470 MB, pinned by SHA-256, in `$WEB_BUILD/pgo-flashes`).
+  `PGO=0` builds without it. Speed: section 7.
 - **Result:** 29.5 MB stripped per ABI (30.6 MB without PGO), 5.9 MB
   gzipped (arm64); its `NEEDED` are `libc.so`, `libm.so` and `libdl.so`, its
   interpreter `/system/bin/linker64`.
@@ -818,7 +820,7 @@ guest clock). The phone at 72–75 %, on USB, saver off, thermal 0, cpu6 at
   Two profiles of the same tree, trained hours apart, differ by 3 % on the
   KE970 boot: the one trained here for this check, and the one in
   `build/android-deps/pgo` that the 14:42 APK carries.
-- **Why a profile varies:** `tools/android-pgo-train.mjs` ran each preset
+- **Why a profile varies:** the training (now `tools/pgo-train.mjs`) ran each preset
   for 40 s of wall time on a paced guest, so a busy host (this one runs
   other agents' builds) got less of each boot into the profile. It now
   stops each preset at 40 s of guest time (below).
@@ -837,9 +839,18 @@ on bionic, trained twice by the old rule, 40 s of wall time a preset:
   edge counts (`llvm-profdata overlap`), and the loaded one holds 15 % fewer.
 
 Each preset now runs until its `STATUS` clock reaches 40 s, and one that
-needs over 300 s of wall time for it fails the build. In the build's own
-training every preset stops at 40.0 guest seconds. Not measured yet: the
-two-host-load check on the new rule and the A/B of its APK on the Motorola.
+needs over 300 s of wall time for it fails the build. Two trainings of
+one instrumented build by the new rule, the build's own at load 13–20
+and one under the parallel build at load 35–73, where the KE800 took 63 s
+of wall time and the KE970 50 s for their 40 guest seconds: every preset
+got its 40 s, and the profiles overlap by 94.5 % of their edge counts, the
+loaded one 6.5 % lighter (91.9 % and 15 % by the old rule, against a
+quieter base). What remains is the guest itself: one that fell behind
+skips its idle time to catch up (x8–x22 for a few guest seconds after the
+boot), so a loaded boot runs some paths less.
+
+The A/B of the new profile's APK on the Motorola is still to run: the
+phone was not connected (the host's adb server listed no device).
 - The preset download (section 5) took 162 s and more on this Wi-Fi on the
   first starts after an install; the window opens at the first guest
   clock, so it does not count.

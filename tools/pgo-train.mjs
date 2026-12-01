@@ -6,7 +6,7 @@
 // exits. Guest time, not wall time: a loaded host runs the paced guest slower
 // and would train on less of each boot.
 //
-//   node tools/android-pgo-train.mjs --qemu PATH [--guest 40] [--max-wall 300] BOARD=FLASH...
+//   node tools/pgo-train.mjs --qemu PATH [--guest 40] [--max-wall 300] BOARD=FLASH...
 //
 // As the app runs it: -display page on a Unix socket, the page's -accel,
 // -audio none with REC on (the app plays the sound from REC_AUDIO), a frame
@@ -37,7 +37,7 @@ const { values: opt, positionals } = parseArgs({
 });
 const GUEST_NS = Number(opt.guest) * 1e9, MAX_WALL = Number(opt["max-wall"]);
 if (!opt.qemu || !positionals.length || !(GUEST_NS > 0) || !(MAX_WALL > 0)) {
-  console.error("usage: android-pgo-train.mjs --qemu PATH [--guest 40] [--max-wall 300] BOARD=FLASH...");
+  console.error("usage: pgo-train.mjs --qemu PATH [--guest 40] [--max-wall 300] BOARD=FLASH...");
   process.exit(2);
 }
 

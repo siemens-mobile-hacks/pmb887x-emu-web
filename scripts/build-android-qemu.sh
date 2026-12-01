@@ -23,19 +23,21 @@
 #
 # PGO=1 (the default) builds both ABIs with a profile and ThinLTO: an
 # instrumented x86_64 build boots the page's presets on Android's bionic on
-# this host (scripts/android-bionic.sh --wrap, tools/android-pgo-train.mjs),
-# each for PGO_GUEST seconds of guest time, so a loaded host trains on as
-# much of each boot as a quiet one, and the profile it writes serves arm64 as
-# well, whose hot files match it but for the TCG backend. On the Motorola One 5G Ace it ran stopwatch 6 % and
-# the KE970's boot 14 % faster (doc/android.md section 7). The profile is
-# kept until qemu's tree, this script or the training changes; it needs node,
-# debugfs, patchelf and the presets' 470 MB. PGO=0 builds without it.
+# this host (scripts/android-bionic.sh --wrap, scripts/pgo-train.sh), each
+# for PGO_GUEST seconds of guest time, so a loaded host trains on as much of
+# each boot as a quiet one, and the profile it writes serves arm64 as well,
+# whose hot files match it but for the TCG backend. On the Motorola One 5G
+# Ace it ran stopwatch 6 % and the KE970's boot 14 % faster
+# (doc/android.md section 7). The profile is kept until qemu's tree, this
+# script or the training changes; it needs node, debugfs, patchelf and the
+# presets' 470 MB. PGO=0 builds without it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WEB_DIR="$ROOT"
 source "$ROOT/scripts/build-dirs.sh"
 source "$ROOT/scripts/android-sdk.sh"
+source "$ROOT/scripts/pgo-train.sh"
 SRC="$QEMU_SRC_DIR"
 
 API=29   # minSdk (android/app/build.gradle.kts). From 29 on the NDK makes
@@ -88,18 +90,6 @@ TOOLCHAIN="NDK $NDK_VER $(cat "$ROOT/scripts/android-sdk.sh" "$ROOT"/scripts/and
   "$ROOT"/scripts/android/setjmp-aarch64/* | sha256sum | cut -c1-16)"
 PGO=${PGO:-1}
 PGO_DIR="$DEPS/pgo"
-# the page's presets (site/fullflashes.js): board, then each file and its SHA-256
-PRESETS_URL=https://git.siepatch.dev/api/v1/repos/siepatch/fullflashes/raw
-# every preset's boot to its idle home screen, and 15 s or more there
-PGO_GUEST=40
-PGO_TRAIN=(
-  "siemens-cx70 CX70v56lg3.bin c09757db1e7ee6c47bfc09bd8e1aa7a8264d71da0969921e7fa92271b57612ff"
-  "siemens-el71 EL71v41lg91.bin edd28e68f70071bbed4d25ee396a8d83cb54ee8f5cc2561a394695a68748abe0"
-  "siemens-sl65 SL65v49lg1_TIM.bin f12958e9500d0e2eb6c7d20750d956037f8022c72b8930e7191f5ae2bdf8a6ee"
-  "siemens-s75 S75v40lg1.bin ac28e7b1744c4413702f8be815f9d3fb0de51abb1ceb10b04b3f77530cd177d9"
-  "lg-ke800 KE800v11b.bin 8393d82336bb380efcba2037844633682af0d3fc88af44c5ced05421dbd16137 KE800v11b.bin.cfi-efa c1c79e8f006ad6ceb119ef28e703ca643e5d9ba76fa3c1fc067fcea0935aeb6f"
-  "lg-ke970 KE970v10d.bin 87ea47f6b1cf9dde68d34ad3567840fa53f4a06bf747ad5b77eb907b4e652e55 KE970v10d.bin.cfi-efa 55ba7207e818b6c30b2b3cdcc2d726a3baee76554fe98e56a88e5e85007df43f"
-)
 
 # deps_abi <abi>: glib, pixman and libslirp for it; sets cc, cxx, dir and
 # extra_ld for qemu_abi
@@ -210,24 +200,14 @@ qemu_abi() {
 pgo_profile() {
   local key
   key="$(git -C "$SRC" rev-parse HEAD 2>/dev/null || echo "$SRC") $(git -C "$SRC" diff HEAD 2>/dev/null | sha256sum | cut -c1-12)"
-  key+=" $(cat "$0" "$ROOT/tools/android-pgo-train.mjs" | sha256sum | cut -c1-16) $TOOLCHAIN"
+  key+=" $(sha256sum < "$0" | cut -c1-16) $(pgo_train_id) $TOOLCHAIN"
   [ "$(cat "$PGO_DIR/qemu.profdata.key" 2>/dev/null)" = "$key" ] && return 0
-  local train=() t
-  for t in "${PGO_TRAIN[@]}"; do
-    set -- $t
-    train+=("$1=$PGO_DIR/flashes/$2")
-    shift
-    while [ $# -gt 0 ]; do
-      android_fetch "$PRESETS_URL/$1" "$PGO_DIR/flashes/$1" "$2"
-      shift 2
-    done
-  done
   deps_abi x86_64
   rm -rf "$PGO_DIR/raw"
   mkdir -p "$PGO_DIR/raw"
   qemu_abi "$dir/qemu-build-pgo-gen" "-fprofile-generate=$PGO_DIR/raw" "-fprofile-generate" gen
   "$ROOT/scripts/android-bionic.sh" --wrap "$dir/qemu-build-pgo-gen/qemu-system-arm" "$PGO_DIR/qemu-gen"
-  node "$ROOT/tools/android-pgo-train.mjs" --qemu "$PGO_DIR/qemu-gen" --guest "$PGO_GUEST" "${train[@]}"
+  pgo_train "$PGO_DIR/qemu-gen"
   "$NDK_TC/bin/llvm-profdata" merge -o "$PGO_DIR/qemu.profdata" "$PGO_DIR"/raw/*.profraw
   echo "$key" > "$PGO_DIR/qemu.profdata.key"
 }
