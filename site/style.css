@@ -747,7 +747,7 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
 /* 049/104: over the last screen, 8px in from its sides, centred, at most
    as tall as the screen */
 .exitpop { position: absolute; left: 14px; right: 14px; top: 50%; transform: translateY(-50%); max-height: calc(100% - 12px); display: flex; flex-direction: column; text-align: left; }
-/* landscape (rule 6): the last screen is too narrow and too tall for it.
+/* landscape: the last screen is too narrow and too tall for it.
    340px, centred on it and allowed to overhang it; it starts at the last
    screen's top and fits the window's height under the title bar, the
    fields scrolling inside */

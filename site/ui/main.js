@@ -162,7 +162,7 @@ function draw() {
     U.S.focusAfter = null;
     refocus(f);
   }
-  // a menu opened from the keyboard: its first item (rule 1)
+  // a menu opened from the keyboard: its first item
   if (U.S.menu?.focusFirst) {
     U.S.menu.focusFirst = false;
     root.querySelector('.menu [role="menuitem"]:not([aria-disabled="true"])')?.focus({ preventScroll: true });
@@ -390,7 +390,7 @@ function prestartView() {
 
 /* ---------------- navigation ---------------- */
 
-// What had focus when something opened, for when it closes (rule 1); a
+// What had focus when something opened, for when it closes; a
 // pointer leaves nothing focused, so this is the keyboard's case. Kept as a
 // way to find the control again (its data-test, id or label), since a
 // redraw may replace it meanwhile (fullscreen, the recording bar).
@@ -456,7 +456,7 @@ function popup(spec) {
   // firmware's own do
   if (spec.closeAfter) setTimeout(() => closePopup(spec), spec.closeAfter);
   // closing returns focus where it was, or nowhere; one a field's own check
-  // opens as it loses focus (a bad value) goes back to that field (rule 1)
+  // opens as it loses focus (a bad value) goes back to that field
   spec.returnFocus = U.blurField ? focusRef(U.blurField) : focusRef();
   spec.key = "pop" + (++popupSeq);
   // one that opens on its own (a stall, a card or an error) has no history
@@ -513,7 +513,7 @@ function popupKeys(p) {
   }
 }
 
-// landscape (rule 6): a message popup whose text would scroll at 300px
+// landscape: a message popup whose text would scroll at 300px
 // widens to the 480px cap instead
 function widenInLand(el, p) {
   if (!U.land || p.landWide || p.cls) return;
@@ -850,7 +850,7 @@ const firstSentence = (msg) => {
   return d ? [d[1] + ".", d[2].charAt(0).toUpperCase() + d[2].slice(1)] : [msg, ""];
 };
 
-// the screen a message opens over, for its title (rule 3)
+// a message popup is titled after the screen it opens over
 function screenTitle() {
   const S = U.S;
   const ph = phase();
@@ -906,7 +906,7 @@ function onNote({ id, kind, text, small }) {
     return;
   }
   // a rejected pick stays on the screen it came from; any other note is
-  // about a taken file, and sits over Own fullflash, which opens with it (rule 3)
+  // about a taken file, and sits over Own fullflash, which opens with it
   const title = kind === "err" ? popupTitle : "Own fullflash";
   if (id === "bin" && kind === "err") popup({ kind: "x", title, text: fontSafe(text) });
   else if (id === "bin") popup({ kind: "i", title, text: fontSafe(text) });
