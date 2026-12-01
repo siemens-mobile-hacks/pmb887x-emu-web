@@ -126,8 +126,15 @@ export function bodyGeom() {
     g.side = 12;
     g.padTop = 13; g.padBottom = 8; g.padX = 6; g.gap = 8;
     g.shrinkX = 8; g.shrinkBottom = 14;
+    // On a phone the body runs down to the bottom edge. In a wider window
+    // (a desktop one under the desktop layout's size, a tablet) green shows
+    // beside it, and a body flush with the bottom looked cut off: it gets a
+    // rounded foot, as at a custom zoom, and air under it
+    g.framed = W > bw;
+    if (g.framed) g.padBottom = g.shrinkBottom;
+    g.footGap = g.framed ? 14 : 0;
     g.availW = bw - 2 * g.padX - 2 * (g.side + 6);
-    g.availH = H - 46 - g.padTop - g.padBottom - g.gap - (7 * g.kh + 36);
+    g.availH = H - 46 - g.padTop - g.padBottom - g.gap - (7 * g.kh + 36) - g.footGap;
   }
   // a side key that prints a word ("MP3" on the KE970) widens its columns
   // to the word; the LCD pays for it
@@ -234,11 +241,12 @@ function phoneBody({ fullscreen = false } = {}) {
     "--key-h": g.kh + "px", "--pad-h": g.padH + "px", "--pad-w": g.padW + "px",
     "--tab-w": g.tabW + "px", "--side": g.side + "px", "--lw": g.lw + "px", "--lh": g.lh + "px",
     "--pb-t": g.padTop + "px", "--pb-x": g.padX + "px", "--pb-b": g.padBottom + "px",
-    "--pb-sx": g.shrinkX + "px", "--pb-sb": g.shrinkBottom + "px",
+    "--pb-sx": g.shrinkX + "px", "--pb-sb": g.shrinkBottom + "px", "--pb-foot": (g.footGap ?? 0) + "px",
   };
   const shrink = g.custom && g.fits;
   const fill = g.desk && !shrink && !fullscreen;
-  return h("div", { class: ["pbody", shrink ? "shrink" : "", fill ? "fill" : ""],
+  const framed = g.framed && !shrink && !fullscreen;
+  return h("div", { class: ["pbody", shrink ? "shrink" : "", fill ? "fill" : "", framed ? "framed" : ""],
     key: "pbody", style, role: "group", "aria-label": "Phone" },
   h("i", { class: "slot", "aria-hidden": "true" }),
   h("div", { class: "srow" },

@@ -729,6 +729,7 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
 .pbody .keypad { flex: none; }
 .lay-phone .runv { display: flex; flex-direction: column; align-items: center; }
 .lay-phone .pbody { width: 100%; max-width: 480px; flex: 1; min-height: 0; border-radius: 30px 30px 0 0; }
+.lay-phone .pbody.framed { border-radius: 30px; margin-bottom: var(--pb-foot); }
 .lay-phone .pbody.shrink { flex: none; margin: auto 0; border-radius: 30px; width: auto; padding: var(--pb-t) var(--pb-sx) var(--pb-sb); }
 .lay-phone.land .pbody { max-width: none; flex-direction: row; justify-content: center; align-items: flex-start; gap: 12px; }
 .lay-desk .deskbody { position: absolute; top: 58px; bottom: 14px; left: 416px; right: 416px; display: flex; justify-content: center; align-items: flex-start; }
