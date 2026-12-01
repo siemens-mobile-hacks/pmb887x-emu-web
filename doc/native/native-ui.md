@@ -512,6 +512,11 @@ drive it too.
 - **Serving the page.** `site/` is served from a privileged `app://` scheme
   with the headers nginx sends (`platforms/web/deploy/nginx/site.conf`), COOP and COEP
   included, so the page behaves as it does on the web.
+- **No menu.** Electron's default menu, with its reload (which ended a
+  running phone) and DevTools shortcuts, is replaced: no menu on Linux and
+  Windows, where Ctrl+Q still quits (`before-input-event`), and on macOS
+  only the app, Edit and Window menus (Cmd+Q, copy and paste in the text
+  fields). `PMB_DEV=1` keeps the default menu.
 - **Renderer.** Sandboxed, with `contextIsolation` and no `nodeIntegration`.
   The preload exposes `pmbNative` through `contextBridge`: `caps()` and
   `open(id)`. A `MessagePort` cannot cross `contextBridge`, so the port main

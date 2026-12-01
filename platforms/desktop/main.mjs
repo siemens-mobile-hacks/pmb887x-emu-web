@@ -12,7 +12,7 @@
 // PMB_DOWNLOAD_DIR, which saves the page's downloads there without asking
 // (tools).
 
-import { app, BrowserWindow, ipcMain, MessageChannelMain, protocol, session, shell } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, MessageChannelMain, protocol, session, shell } from "electron";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
@@ -221,6 +221,17 @@ function createWindow() {
       if (/^https?:\/\//.test(url)) shell.openExternal(url);
     }
   });
+  // With no menu Ctrl+Q has no accelerator: it quits as Electron's menu
+  // had it do. macOS keeps its Cmd+Q in the app menu (appMenu below)
+  if (!DEV && process.platform !== "darwin") {
+    win.webContents.on("before-input-event", (e, input) => {
+      if (input.type === "keyDown" && input.control && !input.alt && !input.shift && !input.meta
+        && input.key.toLowerCase() === "q") {
+        e.preventDefault();
+        app.quit();
+      }
+    });
+  }
   if (DEV) win.webContents.openDevTools({ mode: "detach" });
   win.loadURL(`${ORIGIN}/index.html`);
   return win;
@@ -294,6 +305,15 @@ app.whenReady().then(() => {
     e.sender.postMessage("pmb:port", String(id), [port2]);
   });
   sweepRuns();
+  // Electron's default menu is a developer's: Alt shows it, and its
+  // Ctrl+R reloads the page and ends a running phone, Ctrl+Shift+I opens
+  // DevTools. macOS needs a menu for Cmd+Q and the text fields' copy and
+  // paste; elsewhere there is none. PMB_DEV keeps the default one
+  if (!DEV) {
+    Menu.setApplicationMenu(process.platform === "darwin"
+      ? Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "windowMenu" }])
+      : null);
+  }
   createWindow();
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
