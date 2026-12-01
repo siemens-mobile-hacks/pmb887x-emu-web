@@ -873,11 +873,16 @@ if (!process.env.SKIP_BOOT) {
   // the controls
   await page.click(sel("open-controls"));
   await page.waitForTimeout(300);
-  ok("4.7 the controls open from the status bar, Stop first", await ev(page, () => {
+  // the first row is Stop, with Pause before it where the engine can hold
+  // the guest (a wasm with wasm_pause)
+  const firstRow = await ev(page, () => {
     const c = document.getElementById("ui-controls");
     const first = c?.querySelector(".sbi > *");
-    return !!c && first?.dataset.test === "stop";
-  }));
+    const tests = first?.dataset.test ? [first.dataset.test] : [...(first?.children ?? [])].map((e) => e.dataset.test);
+    return c && { got: tests.join(), want: window.__uiCtx.B.s.pauseSupported ? "pause,stop" : "stop" };
+  });
+  ok("4.7 the controls open from the status bar, Stop first (after Pause where there is one)",
+    firstRow && firstRow.got === firstRow.want, JSON.stringify(firstRow));
   ok("4.7 the controls' close is labelled", await ev(page, () =>
     document.querySelector('#ui-controls [aria-label="Close the controls"]') != null));
   ok("4.11 the Screen zoom row reads Max", /Screen zoom\s*Max/.test(await rowLoc(page, "Screen zoom").innerText()));
