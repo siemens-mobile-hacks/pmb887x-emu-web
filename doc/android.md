@@ -445,9 +445,10 @@ the picked file's `content://` URI and copy it itself (Android's
   `run-as`): Playwright sends no file over 50 MB to a remote browser.
   Checks that need a debuggable build are skipped on a release build,
   which gets `release`, by taps alone.
-- **The device:** a real phone over adb. The container's Android emulator
-  is about 80 times too slow for this
-  ([android-emulator.md](android-emulator.md)). The container reaches the
+- **The device:** a real phone over adb. The container's arm64 Android
+  emulator is about 80 times too slow for this
+  ([android-emulator.md](android-emulator.md)); an x86_64 one with KVM is
+  not (below, "Testing without the phone"). The container reaches the
   phone through the host's adb server: on the host, `socat
   TCP-LISTEN:5037,bind=172.17.0.1,reuseaddr,fork TCP:127.0.0.1:5037` (the
   docker0 address only, not the LAN), and in the container
@@ -458,6 +459,38 @@ the picked file's `content://` URI and copy it itself (Android's
   its permission) and what they put in `/sdcard/Download`, and leave the
   app force-stopped: a run left going drains a phone that charges at about
   1 % in 6 minutes over USB with the screen on.
+
+### Testing without the phone
+
+`scripts/gate.sh apps` runs `android-smoke.mjs` on the first device it
+finds, in this order:
+
+1. **The phone**, when `adb devices` through the host's relay
+   (`ADB_SERVER_SOCKET=tcp:172.17.0.1:5037`) lists one. The gate
+   force-stops the app afterwards, so the phone charges.
+2. **An x86_64 emulator**, when `/dev/kvm` exists: Android 15 (API 35)
+   with Google APIs, headless, KVM-accelerated, SwiftShader as its GPU,
+   running the x86_64 APK. Unlike the arm64 emulator of
+   [android-emulator.md](android-emulator.md), it is not translated, so it
+   runs at the host's speed.
+3. **Otherwise the step is skipped**, shown as a yellow SKIP under the
+   verdict table. A skip never fails the gate.
+
+Every adb call the gate makes has a 5 s timeout, so a missing device never
+hangs it. The emulator by hand:
+
+```
+scripts/android-avd.sh setup    # the emulator, the image (about 2 GB) and the AVD
+scripts/android-avd.sh start    # boots it and prints its serial, emulator-5580
+node tools/android-smoke.mjs --device emulator-5580 \
+  --apk build/android-apk/pmb887x-<version>-x86_64-debug.apk
+scripts/android-avd.sh stop
+```
+
+The emulator uses this host's own adb server, not the relay, so these
+commands run without `ADB_SERVER_SOCKET`. In the container it needs KVM:
+start the container with `--device /dev/kvm`. Without it, `start` exits
+with an error saying so.
 
 ### The tests
 

@@ -289,6 +289,7 @@ gate_device_phone() {  # <adb> <serial> <abi>
 # the emulator has an adb server of its own, here, not the relay's
 gate_device_emulator() {
   local serial=SERIAL rc=0
+  gate_step bash "$ROOT/scripts/android-avd.sh" setup || return
   echo "+ bash $ROOT/scripts/android-avd.sh start"
   if [ "${GATE_DRY_RUN:-0}" = 0 ]; then
     serial="$(bash "$ROOT/scripts/android-avd.sh" start)" || return 1
