@@ -141,6 +141,7 @@ export function bodyGeom() {
       }
     }
   }
+  g.baseSide = g.side; g.baseTabW = g.tabW;
   g.padH = 7 * g.kh + 36;
   g.padW = U.land ? g.kh * 7.2 : g.kh * 7.6;
   g.maxScale = Math.max(0.05, Math.min(g.availW / lcd.w, g.availH / lcd.h));
@@ -167,7 +168,17 @@ export function bodyGeom() {
     if (!g.fits) g.kh = Math.min(g.kh * 1.3, Math.max(g.kh, (g.roomH - g.lh) / 7));
     g.padH = 7 * g.kh + 36;
   }
+  widenSides(g, g.availW - (g.fits ? 2 * (g.shrinkX - g.padX) : 0) - g.lw);
   return g;
+}
+
+// The side keys take the width the screen leaves unused when its height is
+// what limits it; the screen keeps its size.
+const SIDE_MAX = 56;
+function widenSides(g, spare) {
+  const extra = Math.max(0, Math.min(Math.floor(spare / 2), SIDE_MAX - g.baseSide));
+  g.side = g.baseSide + extra;
+  g.tabW = g.baseTabW + extra;
 }
 
 // the default custom step: 200% x devicePixelRatio, else the largest that fits
@@ -193,10 +204,10 @@ function phoneBody({ fullscreen = false } = {}) {
     const W = evenDown(innerWidth), H = evenDown(innerHeight);
     const band = fsBand();
     if (U.land) {
-      fs.availW = W - 2 * g.padX - g.padW - g.gap - 2 * (g.side + 6) - FSX_BAND;
+      fs.availW = W - 2 * g.padX - g.padW - g.gap - 2 * (g.baseSide + 6) - FSX_BAND;
       fs.availH = H - g.padTop - g.padBottom;
     } else {
-      fs.availW = W - 2 * g.padX - 2 * (g.side + 6);
+      fs.availW = W - 2 * g.padX - 2 * (g.baseSide + 6);
       fs.availH = g.desk
         ? tiedMax(g, H - g.padTop - g.padBottom - g.gap - 36, Math.max(0, fs.availW / g.lcd.w)) * g.lcd.h
         : H - g.padTop - g.padBottom - g.gap - g.padH - (band === "top" ? FSX_BAND : 0);
@@ -210,6 +221,7 @@ function phoneBody({ fullscreen = false } = {}) {
       g.padH = 7 * g.kh + 36;
       g.padW = g.kh * 7.6;
     }
+    widenSides(g, fs.availW - g.lw);
   }
   U.phoneDrawn = true;
   const model = B.boardLabel(U.s.ranDevice ?? U.s.currentDevice ?? "").replace(/^\S+\s+/, "");
