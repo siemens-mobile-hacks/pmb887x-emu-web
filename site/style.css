@@ -728,6 +728,8 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
 /* Paused: the screen dimmed, over its tap zones too (a tap does not resume) */
 .pbody .lcdbox.paused::after { content: "Paused"; position: absolute; inset: 0; z-index: 3; display: flex; align-items: center;
   justify-content: center; background: rgba(0,0,0,.55); color: #fff; font: 30px/34px "S75 Medium"; letter-spacing: 1px; }
+/* nor do the keys look pressed: a paused phone drops them */
+.pbody.held button { pointer-events: none; }
 .pbody .lcd-wrap { width: var(--lw); height: var(--lh); }
 .pbody .aux-keys-left { justify-self: end; }
 .pbody .aux-keys-right { justify-self: start; }

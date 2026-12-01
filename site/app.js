@@ -3578,6 +3578,8 @@ function bindKeypad() {
 function bindKey(btn, key) {
   const press = (ev) => {
     ev.preventDefault();
+    // a paused phone drops the key: no tick and no pressed look to say it went in
+    if (guestHeld()) return;
     // a touch has no travel and no click to feel — give it one
     if (ev.pointerType === "touch") navigator.vibrate?.(20);
     btn.classList.add("pressed");

@@ -46,7 +46,8 @@ There is no other UI, no flag and no toggle.
   held with the guest clock; on the phone layout the status bar does so
   while recording too. Only Resume
   resumes: a tap on the screen does not. Keys pressed while paused are
-  dropped, not kept for later; a key held at Pause goes up first, and
+  dropped, not kept for later, with no pressed look and no vibration; a key
+  held at Pause goes up first, and
   typing still to go is dropped. The stall check and the slow warning skip
   the held time, and the HUD's lag starts over at Resume (`setPaused` in
   app.js). A recording leaves the held time out: `MediaRecorder.pause()`

@@ -246,7 +246,7 @@ function phoneBody({ fullscreen = false } = {}) {
   const shrink = g.custom && g.fits;
   const fill = g.desk && !shrink && !fullscreen;
   const framed = g.framed && !shrink && !fullscreen;
-  return h("div", { class: ["pbody", shrink ? "shrink" : "", fill ? "fill" : "", framed ? "framed" : ""],
+  return h("div", { class: ["pbody", shrink ? "shrink" : "", fill ? "fill" : "", framed ? "framed" : "", U.s.paused ? "held" : ""],
     key: "pbody", style, role: "group", "aria-label": "Phone" },
   h("i", { class: "slot", "aria-hidden": "true" }),
   h("div", { class: "srow" },
