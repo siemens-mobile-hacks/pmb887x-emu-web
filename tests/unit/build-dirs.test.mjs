@@ -40,6 +40,30 @@ test("build-dirs: a relative directory is made absolute from the current directo
     [`${cwd}/rel`, `${cwd}/rel/qemu-native-build`, `${cwd}/rel/qemu-native-tci-build`, `${cwd}/rel/test-plugins`].join("|"));
 });
 
+function shellSources(set) {
+  const script = 'WEB_DIR="$1"; source "$1/scripts/build-dirs.sh"; echo "$QEMU_SRC_DIR|$NATIVE_QEMU_SRC_DIR"';
+  const env = withEnv(set);
+  if (!("QEMU_SRC" in set)) delete env.QEMU_SRC;
+  return execFileSync("bash", ["-c", script, "-", path.resolve(ROOT)], { env, encoding: "utf8" }).trim();
+}
+
+test("build-dirs: the wasm build and the references take qemu-wasm/, the apps qemu-native/; QEMU_SRC both", () => {
+  const r = path.resolve(ROOT);
+  assert.equal(shellSources({}), `${r}/qemu-wasm|${r}/qemu-native`);
+  assert.equal(shellSources({ QEMU_SRC: "/q" }), "/q|/q");
+});
+
+test("submodules: qemu_source_want is either submodule's gitlink, however the path is spelled", () => {
+  const r = path.resolve(ROOT);
+  const want = (src) => execFileSync("bash", ["-c", 'WEB_DIR="$1"; source "$1/scripts/submodules.sh"; qemu_source_want "$2"', "-", r, src],
+    { cwd: r, encoding: "utf8" }).trim();
+  for (const sub of ["qemu-wasm", "qemu-native"]) {
+    const pin = execFileSync("git", ["-C", r, "ls-tree", "HEAD", sub], { encoding: "utf8" }).split(/\s+/)[2];
+    assert.match(pin, /^[0-9a-f]{40}$/);
+    for (const src of [`${r}/${sub}`, `${sub}/`, `./scripts/../${sub}`]) assert.equal(want(src), pin, src);
+  }
+});
+
 test("build-dirs: tools/lib/build-dirs.mjs resolves what scripts/build-dirs.sh does", () => {
   for (const set of [
     {},
