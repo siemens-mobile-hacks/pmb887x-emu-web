@@ -10,9 +10,9 @@ the fork's features. Decisions the owner has taken are in section 11.
 
 | Part | State |
 |---|---|
-| qemu for Android (section 3) | `scripts/build-android-qemu.sh` builds arm64-v8a and x86_64. On Android 10's own bionic in this container (`scripts/android-bionic.sh`), both pass all 21 checks of `tools/platform/page-proto-check.mjs`, `PAUSE` and `END` included (arm64 under qemu-user). |
+| qemu for Android (section 3) | `platforms/android/scripts/build-android-qemu.sh` builds arm64-v8a and x86_64. On Android 10's own bionic in this container (`platforms/android/scripts/android-bionic.sh`), both pass all 21 checks of `tools/platform/page-proto-check.mjs`, `PAUSE` and `END` included (arm64 under qemu-user). |
 | The page (section 6) | `site/engine/native-link.js`, the worklet's feed mode, `pageAudio`, the `open()` and `save()` seams; unit tests. No-ops on the web and on desktop. |
-| The app (section 5) | `android/` (Gradle, Kotlin) and `scripts/build-android.sh` build the debug and release APKs of both ABIs; the JVM tests pass, `Bridge.kt` on the test vectors `desktop/bridge.mjs` is tested against. |
+| The app (section 5) | `platforms/android/` (Gradle, Kotlin) and `platforms/android/scripts/build-android.sh` build the debug and release APKs of both ABIs; the JVM tests pass, `Bridge.kt` on the test vectors `platforms/desktop/bridge.mjs` is tested against. |
 | On a phone (section 7) | On a Motorola One 5G Ace (Android 11, 2026-11-29) `tools/platform/android-smoke.mjs` passes all 26 checks, the R8 release build's included, and `page-proto-check --adb` its 21; GPRS works end to end. The Pixel 8 Pro runs it with sound. With qemu on the fast cores the app runs stopwatch and towerblox 1.4x as fast as the page in Chrome, and bobby in real time (x0.807 in Chrome). |
 
 ## 1. Why
@@ -44,12 +44,12 @@ qemu), stays: it is part of the UI, as on desktop.
 
 ## 2. The proposal in brief
 
-1. **An Android app in this repo (`android/`, next to `desktop/`).** One
+1. **An Android app in this repo (`platforms/android/`, next to `platforms/desktop/`).** One
    Activity with the system WebView. The page comes from the APK at
    `https://appassets.androidplatform.net/` (androidx.webkit's
    `WebViewAssetLoader`).
 2. **A Kotlin host in place of Electron's main process.** `Bridge.kt` ports
-   `desktop/bridge.mjs`: the same boot recipe allowlist, run directory,
+   `platforms/desktop/bridge.mjs`: the same boot recipe allowlist, run directory,
    spawn, exit code and file pieces.
 3. **The same qemu, cross-built with the NDK** for arm64-v8a and x86_64. It
    ships in the APK as `libqemu-system-arm.so` and is executed from the app's
@@ -76,7 +76,7 @@ qemu), stays: it is part of the UI, as on desktop.
 | Shell | Electron | the system WebView through androidx.webkit 1.18.0; a WebView without the features the app checks (ArrayBuffer messages among them) gets a message to update it |
 | The page's origin | `app://localhost`, with COOP/COEP | `https://appassets.androidplatform.net`, no isolation headers |
 | Page ↔ host | a `MessagePort` (structured clone) | a `WebMessagePort` (strings and ArrayBuffers only), plus a codec |
-| Host | `desktop/bridge.mjs` (Node) | `Bridge.kt`, checked against the same test vectors |
+| Host | `platforms/desktop/bridge.mjs` (Node) | `Bridge.kt`, checked against the same test vectors |
 | qemu | built per platform by upstream's CMake and Docker | NDK cross-build, executed from `nativeLibraryDir` |
 | Sound | qemu's backend (pa, dsound, coreaudio); `MUTE` | `-audio none`; the page plays `REC_AUDIO` |
 | Downloads | `<a download>`, Electron's save dialog | `pmbNative.save()`, Android's "create document" picker |
@@ -102,10 +102,10 @@ plain values from `B.s`.
 
 ## 3. qemu for Android
 
-**The build.** `scripts/build-android-qemu.sh`, a sibling of
+**The build.** `platforms/android/scripts/build-android-qemu.sh`, a sibling of
 `build-native.sh`, writes `$WEB_BUILD/android-qemu/<abi>/libqemu-system-arm.so`:
 - **Toolchain:** the Android NDK r30, pinned by URL and SHA-256 and fetched
-  without `sdkmanager` (`scripts/android-sdk.sh`), as
+  without `sdkmanager` (`platforms/android/scripts/android-sdk.sh`), as
   `scripts/setup-android-emu.sh` fetches its packages.
 - **Targets:** `aarch64-linux-android` and `x86_64-linux-android` at API 29,
   the minimum (section 8), through a meson cross file. From 29 on the NDK
@@ -124,7 +124,7 @@ plain values from `B.s`.
   run with 16 KB pages.
 - **PGO and ThinLTO** (`PGO=1`, the default). An instrumented x86_64 build
   boots the page's six presets (CX70, EL71, SL65, S75, KE800, KE970) on
-  Android 10's bionic on the build host (`scripts/android-bionic.sh
+  Android 10's bionic on the build host (`platforms/android/scripts/android-bionic.sh
   --wrap`, `scripts/pgo-train.sh`, `tools/build/pgo-train.mjs`), each until its
   guest clock (the `STATUS` record's) reaches 40 s: every preset's boot to
   its idle home screen and 15 s or more there. A preset that takes over
@@ -160,8 +160,8 @@ build needs four things:
 |---|---|---|
 | No POSIX shared memory | qemu `meson.build`, `util/oslib-posix.c` (`ui`) | Bionic has no `shm_open` and no librt. `qemu_shm_alloc()` fails with `ENOSYS` there; only a shared-RAM backend uses it. |
 | Heap pointer tags off | qemu `system/vl.c`, `system/android-heap-tags.c` (`ui`) | Android 11+ tags arm64 heap pointers; Termux's qemu turns that off first thing (its patch 0016), and so does this one. Untested here: Android 10 and qemu-user have no tagging. |
-| setjmp without bionic's checks | `scripts/android/setjmp-aarch64/` (AOSP's, from Termux), arm64 only | Bionic's `longjmp` checks a cookie and a checksum, which qemu's coroutines trip over: without `ucontext`, they switch stacks with `sigaltstack` and `longjmp`. |
-| libslirp's DNS | `scripts/android/libslirp-resolv-conf.patch` | libslirp reads the DNS servers from `/etc/resolv.conf` (`src/slirp.c`), which Android does not have. On Android it reads the file `SLIRP_RESOLV_CONF` names; the app writes it per run from the active network's `LinkProperties`. |
+| setjmp without bionic's checks | `platforms/android/scripts/patches/setjmp-aarch64/` (AOSP's, from Termux), arm64 only | Bionic's `longjmp` checks a cookie and a checksum, which qemu's coroutines trip over: without `ucontext`, they switch stacks with `sigaltstack` and `longjmp`. |
+| libslirp's DNS | `platforms/android/scripts/patches/libslirp-resolv-conf.patch` | libslirp reads the DNS servers from `/etc/resolv.conf` (`src/slirp.c`), which Android does not have. On Android it reads the file `SLIRP_RESOLV_CONF` names; the app writes it per run from the active network's `LinkProperties`. |
 
 Every syscall feature meson picks at API 29 (`signalfd4`, `eventfd2`,
 `epoll`, `timerfd`, `getrandom`) has a bionic wrapper, so the app seccomp
@@ -262,11 +262,11 @@ and `REC_AUDIO` then bypasses the main thread.
 - **Edge to edge** (enforced from Android 15): the page is inset from the
   system bars, the cutout and the keyboard.
 
-All of it is `android/app/src/main/java/.../MainActivity.kt`.
+All of it is `platforms/android/app/src/main/java/.../MainActivity.kt`.
 
 **`pmbNative` is injected at document start**
 (`WebViewCompat.addDocumentStartJavaScript`, for the app's origin only):
-`android/app/src/main/assets/host/pmb-native.js`, over a `pmbHost` object
+`platforms/android/app/src/main/assets/host/pmb-native.js`, over a `pmbHost` object
 (`addWebMessageListener`, the same origin only).
 - `caps()` → `{ version, caps, link: "webmessage", pageAudio: true, host:
   "this device", shell: "android" }`. The host's name replaces the GPRS
@@ -284,7 +284,7 @@ All of it is `android/app/src/main/java/.../MainActivity.kt`.
   name's extension maps to, else `application/octet-stream`: the provider
   appends its type's extension to a name that does not match it.
 
-**The host,** a port of `desktop/bridge.mjs` and `main.mjs`:
+**The host,** a port of `platforms/desktop/bridge.mjs` and `main.mjs`:
 - **`Bridge.kt`:** the framing (`frame`, `Deframer`), `runPath()` and
   `nativeArgs()`, the allowlist of `bridge.mjs`. No Android imports, so the
   JVM tests run it as it is.
@@ -358,7 +358,7 @@ of its seconds on cores 0–5 (section 7).
   the expected output (or refusal) for 24 cases and 15 run paths, written
   by `tools/dev/gen-native-args.mjs` from `bridge.mjs` and read through.
 - `tests/unit/native-args-vectors.test.mjs` and the JVM tests
-  (`android/app/src/test/.../BridgeTest.kt`) both run it, so the two cannot
+  (`platforms/android/app/src/test/.../BridgeTest.kt`) both run it, so the two cannot
   drift.
 
 **Leaving the screen.**
@@ -416,11 +416,11 @@ the picked file's `content://` URI and copy it itself (Android's
     ring starts from the newest frames;
   - `tests/unit/native-args-vectors.test.mjs`: the shared vectors through
     `bridge.mjs`.
-- **Unit (JVM, Gradle), in place:** `scripts/build-android.sh test`: the
+- **Unit (JVM, Gradle), in place:** `platforms/android/scripts/build-android.sh test`: the
   same vectors, `runPath`, the framing and the deframer through `Bridge.kt`,
   and the type a save asks for (`saveType`).
 - **qemu on Android's bionic, in this container, in place:**
-  `scripts/android-bionic.sh` takes Android 10's linker and libraries from
+  `platforms/android/scripts/android-bionic.sh` takes Android 10's linker and libraries from
   its system images (API 29, the minimum: the `system` dynamic partition and
   its flattened runtime APEX, where bionic lives) and writes a wrapper per ABI:
   x86_64 runs with its interpreter pointed at that linker, arm64 under
@@ -485,11 +485,11 @@ Every adb call the gate makes has a 5 s timeout, so a missing device never
 hangs it. The emulator by hand:
 
 ```
-scripts/android-avd.sh setup    # the emulator, the image (about 2 GB) and the AVD
-scripts/android-avd.sh start    # boots it and prints its serial, emulator-5580
+platforms/android/scripts/android-avd.sh setup    # the emulator, the image (about 2 GB) and the AVD
+platforms/android/scripts/android-avd.sh start    # boots it and prints its serial, emulator-5580
 node tools/platform/android-smoke.mjs --device emulator-5580 \
   --apk build/android-apk/pmb887x-<version>-x86_64-debug.apk
-scripts/android-avd.sh stop     # the emulator, its helpers and the adb server
+platforms/android/scripts/android-avd.sh stop     # the emulator, its helpers and the adb server
 ```
 
 The emulator uses this host's own adb server, not the relay, so these
@@ -793,7 +793,7 @@ the boot decides. It spreads ±4 % run to run.
   by default, and API 29's `crtbegin_dynamic.o` gives the 64-byte TLS
   alignment bionic wants; at 28 it needs both by hand, and Android 9's
   linker crashes on it. So the app's minSdk is 29 since 2026-11-30 and
-  `scripts/build-android-qemu.sh` builds at API 29. That build (qemu
+  `platforms/android/scripts/build-android-qemu.sh` builds at API 29. That build (qemu
   `81bf353aaa`, which differs from `9be6615d90` in comments, profile
   retrained), A/B'd at 04:28–04:40 against the same APK with the landed
   API-28 qemu, battery 45–46 %: the KE970 boot x0.790 and 0.860 against
@@ -907,12 +907,12 @@ id and the same key forever, or users must uninstall first.
 
 | What | Plan |
 |---|---|
-| Build | `scripts/build-android.sh [qemu\|site\|apk\|release\|test]`: the qemu cross-build, the page staged, then Gradle 9.9.3 (fetched by URL and SHA-256, no wrapper jar in the repo) with the Android Gradle plugin 9.5.3 and its built-in Kotlin, androidx.webkit 1.18.0. JDK 17 or newer. The SDK platform 37 and build-tools 37.0.0 come from `scripts/android-sdk.sh`, by URL and SHA-256. APKs land in `$WEB_BUILD/android-apk/`. |
+| Build | `platforms/android/scripts/build-android.sh [qemu\|site\|apk\|release\|test]`: the qemu cross-build, the page staged, then Gradle 9.9.3 (fetched by URL and SHA-256, no wrapper jar in the repo) with the Android Gradle plugin 9.5.3 and its built-in Kotlin, androidx.webkit 1.18.0. JDK 17 or newer. The SDK platform 37 and build-tools 37.0.0 come from `platforms/android/scripts/android-sdk.sh`, by URL and SHA-256. APKs land in `$WEB_BUILD/android-apk/`. |
 | Versions | minSdk 29 (Android 10), since 2026-11-30: qemu's ELF TLS needs bionic's from 29 on (section 7, Speed); before, 28, where bionic's `iconv`, which glib needs, begins. Older phones can use the web page in Chrome. targetSdk 37. `PMB_VERSION`/`PMB_VERSION_CODE` set the version. |
-| Contents | `assets/site/`: the page as `scripts/build-desktop.sh` stages it for desktop (site/ without its build outputs, so without the wasm engine), with `dist/boards.tar` and the key calculator. `assets/host/pmb-native.js`. `lib/<abi>/libqemu-system-arm.so`. |
+| Contents | `assets/site/`: the page as `platforms/desktop/scripts/build-desktop.sh` stages it for desktop (site/ without its build outputs, so without the wasm engine), with `dist/boards.tar` and the key calculator. `assets/host/pmb-native.js`. `lib/<abi>/libqemu-system-arm.so`. |
 | Size | qemu is 29.5 MB stripped per ABI and 5.9 MB gzipped (arm64) with PGO and ThinLTO, 30.6 and 6.1 MB without. The release APKs are 6.8 MB (arm64-v8a) and 7.1 MB (x86_64): R8 and resource shrinking take the dex from 3.6 MB to 128 KB (webkit's boundary interfaces are kept by the rules its AAR carries). The debug APKs, unshrunk, are 11 MB. Installed, about 35 MB, because the binary is extracted (measured 2026-11-29). |
 | Signing | A release build is signed when `PMB_KEYSTORE`, `PMB_KEYSTORE_PASSWORD`, `PMB_KEY_ALIAS` and `PMB_KEY_PASSWORD` name a key the owner holds outside the repo (later a CI secret), and left unsigned otherwise. Debug builds use the debug key. |
-| The SDK licence | Using the SDK is subject to the Android SDK licence; the owner accepted it for this checkout (`$WEB_BUILD/android-sdk/licenses/android-sdk-license`, 2026-11-29), and the scripts accept nothing themselves. The platform zip, unlike build-tools', carries no `package.xml`: without one the Android Gradle plugin takes the platform for missing and sets out to install it, so `scripts/android-sdk.sh` writes the one an install records. |
+| The SDK licence | Using the SDK is subject to the Android SDK licence; the owner accepted it for this checkout (`$WEB_BUILD/android-sdk/licenses/android-sdk-license`, 2026-11-29), and the scripts accept nothing themselves. The platform zip, unlike build-tools', carries no `package.xml`: without one the Android Gradle plugin takes the platform for missing and sets out to install it, so `platforms/android/scripts/android-sdk.sh` writes the one an install records. |
 
 ## 9. Alternatives considered
 
@@ -957,11 +957,11 @@ over adb.
    - Gate: unit tests, `gate.sh close`, `tools/checks/ui-acceptance.mjs`,
      `tools/platform/desktop-smoke.mjs` (which now checks a recording's sound), and
      `tools/probes/audioprobe.mjs` on the web's audio path.
-3. **The app:** `android/`, `Bridge.kt` on the shared vectors, the WebView
+3. **The app:** `platforms/android/`, `Bridge.kt` on the shared vectors, the WebView
    shell, pause on leaving. *Built.*
    - Gate: the JVM tests (they pass); `tools/platform/android-smoke.mjs` on a phone
      (all 26 checks pass on the Motorola, 2026-11-29), on every build.
-4. **Release:** `scripts/build-android.sh release` makes the per-ABI APKs
+4. **Release:** `platforms/android/scripts/build-android.sh release` makes the per-ABI APKs
    with R8, unsigned until the release key exists. The device gates run on
    the release APK too, since R8 has rewritten its code: signed with the
    debug key and installed over the debug build, it passes smoke's
@@ -979,7 +979,7 @@ over adb.
 - **Distribution:** signed APKs on releases, manual updates. Not F-Droid or
   Google Play for now; the 16 KB alignment keeps Play possible later.
 - **No relay** on Android, as on desktop (native-ui.md § 13).
-- **Home:** this repo (`android/`), as the UI part.
+- **Home:** this repo (`platforms/android/`), as the UI part.
 - **The qemu** (2026-11-30): `ui`'s, the `qemu-native/` submodule, as on
   desktop (native-ui.md § 13, question 3). The results in section 7 were
   measured on the fork's qemu (caps `0x77f`).

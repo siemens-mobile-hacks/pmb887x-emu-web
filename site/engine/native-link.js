@@ -7,7 +7,7 @@
 //                             field names it in `bin`, and the field's bytes
 //                             are the ArrayBuffer that follows (one port
 //                             keeps the order)
-// The host (android/.../Link.kt) speaks the same.
+// The host (platforms/android/.../Link.kt) speaks the same.
 
 const bytesOf = (v) => {
   if (v instanceof ArrayBuffer) return v;

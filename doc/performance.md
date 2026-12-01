@@ -125,10 +125,10 @@ emulator.
   commit of a session.
 - If the change did not ship, add a row to Closed ideas. Keep the patch under
   `build/experiments/` if it is worth keeping (local, untracked).
-- Iterate with `scripts/ninja-fast.sh` (incremental build and deploy).
-  `scripts/build-qemu-wasm64.sh` and `scripts/build-qemu.sh` also build
+- Iterate with `platforms/web/scripts/ninja-fast.sh` (incremental build and deploy).
+  `platforms/web/scripts/build-qemu-wasm64.sh` and `platforms/web/scripts/build-qemu.sh` also build
   `qemu-wasm/` as it is checked out and never move it (`build-qemu.sh` checks a
-  submodule out only when it is missing); only `scripts/build-release.sh`
+  submodule out only when it is missing); only `platforms/web/scripts/build-release.sh`
   insists on the pins.
 
 ## Timing model
@@ -363,9 +363,9 @@ real-time regime (2026-10-31). The method since 2026-11-01 is therefore:
 export PLAYWRIGHT_BROWSERS_PATH=$PWD/tools/chrome
 PORT=8080 node tools/dev/serve.mjs &          # page server, leave it running
 git -C qemu-wasm apply $PWD/tools/perf/freerun.diff
-WEB_DIST=$PWD/site/dist-fa bash scripts/ninja-fast.sh     # leg A (base)
+WEB_DIST=$PWD/site/dist-fa bash platforms/web/scripts/ninja-fast.sh     # leg A (base)
 # ... apply the change to qemu-wasm/ ...
-WEB_DIST=$PWD/site/dist-fb bash scripts/ninja-fast.sh     # leg B
+WEB_DIST=$PWD/site/dist-fb bash platforms/web/scripts/ninja-fast.sh     # leg B
 git -C qemu-wasm apply -R $PWD/tools/perf/freerun.diff         # never `git checkout` those files
 tools/perf/swab.sh stopwatch dist-fa dist-fb 4 20         # scene, A, B, pairs, seconds
 ```
@@ -1426,7 +1426,7 @@ rows there give the cost of removing each path that was priced and kept.
 
 All free-run (`tools/perf/swab.sh`, bounds checks, 4 pairs × 20 s per
 round), both dists built with `tools/perf/freerun.diff` from one build
-directory with `scripts/build-qemu-wasm64.sh`'s flags. Each value is one
+directory with `platforms/web/scripts/build-qemu-wasm64.sh`'s flags. Each value is one
 round's change of the candidate in vratio (video: MIPS), in percent,
 negative meaning slower than the base; rounds alternate which side runs
 which dist. The host's 32 threads were shared with other tenants; one

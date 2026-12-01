@@ -18,7 +18,7 @@
 // --web: the page on PORT (serve.mjs) boots the flash with its GSM option and
 // relays the phone's GPRS to /gprs, which serve.mjs passes to its GPRS_GW
 // (default 127.0.0.1:5751). There the tool runs bts-emulator's GPRS gateway
-// from --gateway (default ../bts-emulator/gprs-gw next to this repository)
+// from --gateway (default: tools/lib/gprs-gateway.mjs GATEWAY_DIR)
 // on --gateway-listen, which must be that GPRS_GW, with its slirp allowed
 // onto this host's loopback, which the real gateway never is.
 //
@@ -42,7 +42,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { startGateway } from "../lib/gprs-gateway.mjs";
+import { GATEWAY_DIR, startGateway } from "../lib/gprs-gateway.mjs";
 import { startHostPage } from "../lib/gprs-host.mjs";
 import { ppmFileToPng } from "../lib/ppm2png.mjs";
 import { NATIVE_JIT_BIN } from "../lib/build-dirs.mjs";
@@ -56,7 +56,7 @@ const opt = (n, d) => {
 };
 
 const WEB = argv.includes("--web");
-const GATEWAY = path.resolve(opt("gateway", path.join(ROOT, "..", "bts-emulator", "gprs-gw")));
+const GATEWAY = path.resolve(opt("gateway", GATEWAY_DIR));
 const GATEWAY_LISTEN = opt("gateway-listen", "127.0.0.1:5751");
 const HOST_PORT = Number(opt("host-port", 0));
 const FLASH = opt("flash", "");

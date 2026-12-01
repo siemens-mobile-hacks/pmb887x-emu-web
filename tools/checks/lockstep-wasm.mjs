@@ -10,7 +10,7 @@
 //   node tools/checks/lockstep-wasm.mjs --keep                 # keep the run dirs
 //
 // Requires: the wasm64 dist served on --port (see serve.mjs),
-// scripts/build-qemu-wasm64.sh output copied to site/dist/, and the
+// platforms/web/scripts/build-qemu-wasm64.sh output copied to site/dist/, and the
 // native reference build from scripts/build-native.sh, up to date with the
 // qemu source the dist was built from (checked through the
 // qemu-source.txt the server serves for the dist; --a-bin picks another
@@ -420,7 +420,7 @@ if (args.refCheck) {
   const servedUrl = `http://127.0.0.1:${args.port}/${args.dist}/qemu-source.txt`;
   const res = await fetch(servedUrl, { signal: AbortSignal.timeout(15000) })
     .catch((e) => refFail(`cannot read ${servedUrl}: ${e.cause?.code || e.message}`));
-  if (!res.ok) refFail(`${servedUrl}: HTTP ${res.status} — redeploy the dist (scripts/ninja-fast.sh)`);
+  if (!res.ok) refFail(`${servedUrl}: HTTP ${res.status} — redeploy the dist (platforms/web/scripts/ninja-fast.sh)`);
   const distSrc = (await res.text()).trim();
   const refSrc = stamp(path.join(path.dirname(args.aBin), "qemu-source.txt"),
     "rebuild the reference (scripts/build-native.sh)");

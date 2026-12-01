@@ -43,7 +43,7 @@ NATIVE_QEMU_SRC_DIR="${QEMU_SRC:-$WEB_DIR/qemu-native}"
 # the pinned emsdk's environment, quietly, or what to run to get it
 use_emsdk() {
   if [ ! -f "$DEPS_ROOT/emsdk/emsdk_env.sh" ]; then
-    echo "$(basename "$0"): no emsdk in $DEPS_ROOT/emsdk (scripts/build-deps.sh installs it)" >&2
+    echo "$(basename "$0"): no emsdk in $DEPS_ROOT/emsdk (platforms/web/scripts/build-deps.sh installs it)" >&2
     exit 1
   fi
   source "$DEPS_ROOT/emsdk/emsdk_env.sh" >/dev/null 2>&1 || {

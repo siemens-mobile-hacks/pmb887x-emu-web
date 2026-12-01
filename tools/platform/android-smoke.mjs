@@ -1,4 +1,4 @@
-// The Android app (android/, doc/android.md) on a phone over adb: the page
+// The Android app (platforms/android/, doc/android.md) on a phone over adb: the page
 // in the app's WebView driven over its DevTools as a user drives it
 // (tools/lib/page.mjs), and Android's own dialogs (the document picker, the
 // save dialog, the mic's permission) tapped from uiautomator dumps.
@@ -10,7 +10,7 @@
 // The adb server may be another machine's: ADB_SERVER_SOCKET=tcp:<host>:<port>
 // (tools/lib/adb.mjs; in the container, the Docker host's through its
 // relay, tcp:172.17.0.1:5037). Without it the server is this host's, as for
-// the emulator of scripts/android-avd.sh (--device emulator-5580). DevTools
+// the emulator of platforms/android/scripts/android-avd.sh (--device emulator-5580). DevTools
 // is reached through that server too, so no port is forwarded. --device (or
 // ANDROID_SERIAL) picks a device when adb lists several.
 // --apk installs a build first (adb install -r: over the app, keeping its

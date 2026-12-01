@@ -3,7 +3,7 @@
 How a native qemu-system-arm and the page talk.
 
 **What it is.** One byte stream, a qemu chardev on one end and the host bridge
-(`desktop/bridge.mjs`) on the other, carrying framed binary messages. The
+(`platforms/desktop/bridge.mjs`) on the other, carrying framed binary messages. The
 page itself never sees the stream: the bridge relays the messages over a
 `MessagePort`, and `site/engine/engine-native.js` makes the page's engine of them:
 the members `app.js` drives either engine by ([architecture.md](architecture.md),
@@ -41,7 +41,7 @@ qemu-system-arm … -display page,chardev=pg -chardev socket,id=pg,path=<sock>
 - **Android:** qemu serves the socket, in the run directory
   (`-chardev socket,id=pg,path=<sock>,server=on,wait=on`: the machine waits
   for the app), and the app connects to it
-  (`android/…/Session.kt`). A socket file in the app's private directory is
+  (`platforms/android/…/Session.kt`). A socket file in the app's private directory is
   reachable by the app's own uid only.
 
 On Linux and macOS only the bridge's own child can be on the other end, and
@@ -50,7 +50,7 @@ on Android only the app's.
 **What the page may send.** The page builds most host messages itself
 (`site/engine/engine-native.js`), and the host passes on, as they are, only whole
 messages of the types `KEY`, `FB_CREDIT`, `QUIT`, `ACCESSORY`, `MIC`,
-`MUTE`, `CHAN`, `CHAN_OPEN` and `REC` (`desktop/bridge.mjs` `pageMessage`,
+`MUTE`, `CHAN`, `CHAN_OPEN` and `REC` (`platforms/desktop/bridge.mjs` `pageMessage`,
 `Bridge.kt` `pageMessage`). `CARD` names a file qemu opens, so the host
 builds it from a run path it checked; `PAUSE` is the host's own.
 

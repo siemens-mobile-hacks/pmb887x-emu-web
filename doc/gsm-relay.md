@@ -15,10 +15,10 @@ centre and the services, and the cell gives the phone:
 
 Every emulator (and anything else that speaks the protocol below) connected
 to one relay is a phone of the same network: they text and call each other
-by number. The relay itself is a separate program, in the `gsmrelay/`
-submodule (github.com/siemens-mobile-hacks/gsmrelay): `gsmrelay/smsrelay/relay.py`
+by number. The relay itself is a separate program, in the `platforms/web/gsmrelay/`
+submodule (github.com/siemens-mobile-hacks/gsmrelay): `platforms/web/gsmrelay/smsrelay/relay.py`
 is the server (its options and wire protocol are in its docstring),
-`gsmrelay/clip/` the sound clips it plays. This repository has the cell's side
+`platforms/web/gsmrelay/clip/` the sound clips it plays. This repository has the cell's side
 and the page's link to it.
 
 Without the option nothing changes: every new path in `gsm-bts.c` is behind
@@ -29,8 +29,8 @@ Without the option nothing changes: every new path in `gsm-bts.c` is behind
 ### Natively
 
 ```
-git submodule update --init gsmrelay
-python3 gsmrelay/smsrelay/relay.py --port 4725   # --help for the options
+git submodule update --init platforms/web/gsmrelay
+python3 platforms/web/gsmrelay/smsrelay/relay.py --port 4725   # --help for the options
 ```
 
 ```
@@ -108,14 +108,14 @@ GSM_RELAY=127.0.0.1:4725 node tools/dev/serve.mjs
   as `-chardev page-relay` (`ui/page-ipc.c`, CHAN 1 of
   [page-protocol.md](page-protocol.md)). The
   cell is told OPENED / CLOSED when the WebSocket opens / closes.
-- The nginx deployment (`deploy/nginx`) has no `serve.mjs`: there the relay
+- The nginx deployment (`platforms/web/deploy/nginx`) has no `serve.mjs`: there the relay
   is the WebSocket server itself (`relay.py --ws-port`, in the
-  `pmb887x-gsmrelay` container, `deploy/gsmrelay/README.md`), and
+  `pmb887x-gsmrelay` container, `platforms/web/deploy/gsmrelay/README.md`), and
   `site.conf` passes `/gsmrelay` to it, plain GET and upgrade alike:
 
   ```
   site/features/gsm-relay.js --wss /gsmrelay--> nginx-proxy --> pmb887x-web (site.conf)
-     --> relay.py's WebSocket (deploy/gsmrelay)
+     --> relay.py's WebSocket (platforms/web/deploy/gsmrelay)
   ```
 
   The relay answers the plain GET with `{"relay": true}`, checks Origin,
@@ -267,7 +267,7 @@ starting everyone from scratch.
   aborts: every failed client connect with `reconnect-ms` killed qemu (a
   relay not up yet, or restarted). The unregister on that path is removed.
 - `scripts/run-native.sh`: `GSM=1` (the cell alone), `GSM_RELAY=host:port`.
-- `scripts/build-deps.sh`: glib with `-Dlibelf=disabled` (the host's libelf
+- `platforms/web/scripts/build-deps.sh`: glib with `-Dlibelf=disabled` (the host's libelf
   leaked into the cross build).
 
 ## Verified

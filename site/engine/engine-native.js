@@ -1,5 +1,5 @@
 // The emulator engine as a native qemu run by a shell: the desktop's
-// (desktop/) or the Android app's (android/). It has the members app.js
+// (platforms/desktop/) or the Android app's (platforms/android/). It has the members app.js
 // drives an engine by (doc/architecture.md, "The engine"; engine-wasm.js is
 // the other one), and turns them into doc/page-protocol.md's messages, which
 // the shell's bridge relays to qemu's -display page over a MessagePort

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import net from "node:net";
 import { spawnSync } from "node:child_process";
-import { CAP, Deframer, frame, H, nativeArgs, pageMessage, Q, runPath, Session, sweepRuns, tcpLink } from "../../desktop/bridge.mjs";
+import { CAP, Deframer, frame, H, nativeArgs, pageMessage, Q, runPath, Session, sweepRuns, tcpLink } from "../../platforms/desktop/bridge.mjs";
 
 const RUN = path.join(path.sep, "tmp", "run");
 const LINK = ["-chardev", "socket,id=pg,path=/tmp/run/pg.sock"];

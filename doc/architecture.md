@@ -13,7 +13,11 @@ The Siemens/LG phone emulator runs entirely in the browser. Repo layout:
                                             source of the siemensfw library the page compiles)
   bsp/                                      submodule: Azq2/pmb887x-dev @ master, the board
                                             configs (lib/data/board)
-  build.sh, scripts/                        build pipeline (WASM + native modes)
+  platforms/                                web/ (build.sh and scripts/ of the WASM build,
+                                            deploy/ containers, gsmrelay/ submodule),
+                                            desktop/ (Electron app), android/ (Android app)
+  scripts/                                  shared build helpers, native builds and runs,
+                                            gate.sh
   site-src/recalc/                          emcc glue around pmb887x-emu's siemensfw library
                                             (src/siemens) → site/dist/siemens-recalc.wasm
                                             (Advanced ▸ Siemens keys + device detection)
@@ -53,20 +57,20 @@ The Siemens/LG phone emulator runs entirely in the browser. Repo layout:
 
 ### Build pipeline
 
-1. `scripts/build-deps.sh` installs emsdk 4.0.10 into `build/deps/emsdk`
+1. `platforms/web/scripts/build-deps.sh` installs emsdk 4.0.10 into `build/deps/emsdk`
    and builds glib 2.84, pixman 0.44.2, zlib 1.3.2 and libffi headers with
    emcc for wasm64 (mirrors qemu's own
    `tests/docker/dockerfiles/emsdk-wasm64-cross.docker`; the versions
    are set in that script).
-2. `scripts/build-qemu.sh` checks the `qemu-wasm/`, `pmb887x-emu/` and `bsp/`
+2. `platforms/web/scripts/build-qemu.sh` checks the `qemu-wasm/`, `pmb887x-emu/` and `bsp/`
    submodules out the first time (`scripts/sync-bsp.sh` does bsp) and
    otherwise builds them as they are, with a warning for one that is not
-   at its gitlink; `scripts/build-release.sh` refuses that, and local
+   at its gitlink; `platforms/web/scripts/build-release.sh` refuses that, and local
    changes. It packs the board configs into
    `site/dist/boards.tar` (`scripts/pack-boards.sh`), builds the Siemens
    key module into `site/dist/siemens-recalc.wasm`
    (`scripts/build-recalc-wasm.sh`), then runs
-   `scripts/build-qemu-wasm64.sh`: configure like qemu's CI wasm64
+   `platforms/web/scripts/build-qemu-wasm64.sh`: configure like qemu's CI wasm64
    job (`--static --cpu=wasm64 --target-list=arm-softmmu
    --with-coroutine=wasm`) in `build/qemu-wasm64`, link at `-O3` with the
    Asyncify onlylist (`configs/meson/asyncify-only.txt`) and
@@ -81,9 +85,9 @@ The Siemens/LG phone emulator runs entirely in the browser. Repo layout:
    (SharedArrayBuffer), a gzip sidecar + ETag revalidation for the wasm,
    and an https port for phone/LAN access.
 
-Incremental iteration: `scripts/ninja-fast.sh` (wasm64 → `site/dist`;
+Incremental iteration: `platforms/web/scripts/ninja-fast.sh` (wasm64 → `site/dist`;
 rebuild + atomic deploy + `qemu-source.txt` + boards.tar refresh, no tree
-reset). One-shot: `./build.sh`.
+reset). One-shot: `platforms/web/build.sh`.
 
 ### What the fork adds
 
@@ -123,7 +127,7 @@ the authoritative list; in outline:
   - the counters the page reads: `wasm_vclock`, `wasm_fb_updates`,
     `wasm_insns`, `wasm_halts`, `wasm_clock_banked`.
 - **`ui/page-ipc.c`** (`-display page,chardev=<id>`, native builds): the same
-  core over a byte stream, for the desktop app (`desktop/`,
+  core over a byte stream, for the desktop app (`platforms/desktop/`,
   [native-ui.md](native-ui.md)); the protocol is
   [page-protocol.md](page-protocol.md). Its `MUTE` is a global output mute
   in `audio/audio-mixeng-be.c` (`audio_set_output_muted`).
@@ -162,7 +166,7 @@ as upstream's:
 
 | feature | fork files | hooks in upstream files | turned on by |
 |---|---|---|---|
-| relay: SMS, USSD and calls ([gsm-relay.md](gsm-relay.md)) | `hw/gsm/gsm-relay.c`; the relay server is the `gsmrelay/` submodule | `gsm-bts.c`/`.h` (a one-line hook at each channel, the `relay=` property's registration), `gsm-coding.c`/`.h` (TCH/F coding), `hw/gsm/meson.build`, `qapi/qom.json` (`relay`) | `-object gsm-bts,...,relay=<chardev>` |
+| relay: SMS, USSD and calls ([gsm-relay.md](gsm-relay.md)) | `hw/gsm/gsm-relay.c`; the relay server is the `platforms/web/gsmrelay/` submodule | `gsm-bts.c`/`.h` (a one-line hook at each channel, the `relay=` property's registration), `gsm-coding.c`/`.h` (TCH/F coding), `hw/gsm/meson.build`, `qapi/qom.json` (`relay`) | `-object gsm-bts,...,relay=<chardev>` |
 | mic: the phone's microphone | `hw/arm/pmb887x/dsp/peripheral/afe-mic.c`, `dsp/afe-mic.h` | `afe.c` (the mic ADC's sample), `meson.build` | `PMB887X_MIC_FILE`, or the page's samples (`page_mic_put`: `wasm_mic_put` on wasm, `MIC` natively) |
 | card assist: the firmware sees a card change ([sd-card.md](sd-card.md)) | `hw/arm/pmb887x/card-assist.c`/`.h` | `target/arm` (a one-shot PC hook: `cpu.h`, `helper-defs.h`, `translate.c`, `op_helper.c`), `hw/sd/core.c` + `sd.h` (a command observer), `qapi/qom.json` (the object type), `meson.build` | `-object pmb887x-card-assist,id=card` |
 | deterministic clock: two runs match instruction for instruction, for lockstep ([performance.md](performance.md), Timing model) | none | `system/cpu-timers.c` + `include/system/cpu-timers.h` (a host clock only the vCPU moves, budgets that end on the cycle a timer is due), `accel/tcg/tcg-all.c` (the property), `accel/tcg/memory-timing.c` (the I-cache fetch model off) | `-accel tcg,vcpu-timers=on,vcpu-timers-deterministic=on` |

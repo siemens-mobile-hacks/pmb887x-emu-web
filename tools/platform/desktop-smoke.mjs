@@ -1,17 +1,17 @@
-// The desktop shell end to end (desktop/, doc/native-ui.md): Electron with
+// The desktop shell end to end (platforms/desktop/, doc/native-ui.md): Electron with
 // the page and a native qemu, driven as a user drives the page
 // (tools/lib/page.mjs).
 //
 //   xvfb-run -a node tools/platform/desktop-smoke.mjs [--app PATH] [--qemu PATH]
 //       [--flash FILE] [--preset ID] [--secs 120] [--keep] [--wine WINE]
 //
-// --app runs a packaged app instead of desktop/ with the checkout's Electron:
+// --app runs a packaged app instead of platforms/desktop/ with the checkout's Electron:
 // its executable (build/desktop-dist/linux-unpacked/pmb887x-desktop) or its
 // AppImage (run with --appimage-extract-and-run, so no FUSE is needed). The
 // app then runs its own qemu and page (a packaged app takes no PMB_QEMU, so
 // --qemu goes with a checkout only).
 // --wine runs a Windows app's exe (build/desktop-dist/win-unpacked) through
-// that wine (scripts/desktop-wine.sh sets one up): the paths the app is
+// that wine (platforms/desktop/scripts/desktop-wine.sh sets one up): the paths the app is
 // handed are Z:\ ones, the run directories are looked for in the prefix's
 // own %TEMP% (wine sets TEMP from its registry), the downloads are saved by
 // the app (PMB_DOWNLOAD_DIR), not into Playwright's host folder, and the app
@@ -71,7 +71,7 @@ const FLASH = path.resolve(ROOT, a.opt("flash", (() => {
 })()));
 const PRESET = a.opt("preset", null);
 const SECS = Number(a.opt("secs", "120"));
-const ELECTRON = path.join(ROOT, "desktop", "node_modules", "electron", "dist", process.platform === "win32" ? "electron.exe" : "electron");
+const ELECTRON = path.join(ROOT, "platforms", "desktop", "node_modules", "electron", "dist", process.platform === "win32" ? "electron.exe" : "electron");
 const WINE = a.opt("wine", null);
 if (WINE && !APP) throw new Error("--wine runs a Windows app: give it --app");
 // what a wine process calls a host path: Z: is the host's root
@@ -91,7 +91,7 @@ const skip = (name, why) => {
   console.log(`SKIP  ${name}  ${why}`);
 };
 
-// The packaged app's Electron fuses (desktop/package.json electronFuses), as
+// The packaged app's Electron fuses (platforms/desktop/package.json electronFuses), as
 // @electron/fuses reads them: the wire after its sentinel, one byte a fuse,
 // "0" off and "1" on. Off: running as plain Node, NODE_OPTIONS and
 // --inspect (any local program could run its code as the app, with the
@@ -151,7 +151,7 @@ function qemuUnder(rootPid) {
 // Playwright's _electron.launch does) hangs it now and then.
 async function launchApp(env, profile) {
   const flags = ["--no-sandbox", "--remote-debugging-port=0", `--user-data-dir=${hostPath(profile)}`];
-  const [cmd, args] = !APP ? [ELECTRON, [...flags, path.join(ROOT, "desktop")]]
+  const [cmd, args] = !APP ? [ELECTRON, [...flags, path.join(ROOT, "platforms", "desktop")]]
     : /\.AppImage$/i.test(APP) ? [APP, ["--appimage-extract-and-run", ...flags]]
     : WINE ? [WINE, [APP, ...flags]]
     : [APP, flags];
@@ -467,7 +467,7 @@ const watch = (page) => {
   page.on("pageerror", (e) => console.log("[pageerror]", e.message));
   return page.waitForFunction(() => window.__uiCtx?.S, null, { timeout: 30000 });
 };
-console.log(`app: ${APP ?? "desktop/ on " + ELECTRON}; qemu: ${QEMU ?? "the app's own"}`);
+console.log(`app: ${APP ?? "platforms/desktop/ on " + ELECTRON}; qemu: ${QEMU ?? "the app's own"}`);
 
 let app = null;
 try {

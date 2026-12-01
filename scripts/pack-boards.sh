@@ -4,7 +4,7 @@
 # That is the ONLY copy the page reads: site/app.js fetches "dist/boards.tar"
 # unconditionally, whatever ?dist= selects, and feeds it both the device list
 # and preRun's untar.  Keeping the pack in one script lets every path that
-# deploys a build refresh it (scripts/build-qemu.sh, scripts/ninja-fast.sh),
+# deploys a build refresh it (platforms/web/scripts/build-qemu.sh, platforms/web/scripts/ninja-fast.sh),
 # so an incremental rebuild can no longer leave a board config behind — a
 # stale tar silently reverts board settings such as [rtc] format to their
 # defaults, which looks exactly like the qemu-side fix having regressed.

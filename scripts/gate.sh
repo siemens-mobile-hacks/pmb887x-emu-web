@@ -8,15 +8,15 @@
 #   scripts/gate.sh apps      # the page, the desktop app and the Android app
 #
 # apps builds and checks the three products side by side: web is the quick
-# gate; desktop builds Linux's package with PGO=0 (scripts/build-desktop.sh)
+# gate; desktop builds Linux's package with PGO=0 (platforms/desktop/scripts/build-desktop.sh)
 # and runs tools/platform/desktop-smoke.mjs on it; android builds both ABIs'
-# APKs with PGO=0 and the JVM tests (scripts/build-android.sh), runs
+# APKs with PGO=0 and the JVM tests (platforms/android/scripts/build-android.sh), runs
 # tools/platform/page-proto-check.mjs on the x86_64 qemu on bionic
-# (scripts/android-bionic.sh), then tools/platform/android-smoke.mjs on a
+# (platforms/android/scripts/android-bionic.sh), then tools/platform/android-smoke.mjs on a
 # device: the phone, when adb through the Docker host's relay (ADB_RELAY,
 # default tcp:172.17.0.1:5037) lists one, force-stopped afterwards so that
 # it charges; else, with a usable /dev/kvm, an emulator
-# (scripts/android-avd.sh), without the mic check (it has no audio
+# (platforms/android/scripts/android-avd.sh), without the mic check (it has no audio
 # devices), stopped however the job ends; else that step is a SKIP.
 # desktop-smoke and page-proto-check expect the HELLO caps APP_CAPS
 # (default 0x703, ui's qemu: the qemu-native/ submodule).
@@ -25,7 +25,7 @@
 # after apps does not start over.  The rest is shared with the release
 # builds: the Android qemu's dependencies, the stages (build/desktop-qemu-*,
 # build/desktop-site, build/android-qemu, build/android-site), the packages
-# (build/desktop-dist, build/android-apk) and android/app/build.  So apps
+# (build/desktop-dist, build/android-apk) and platforms/android/app/build.  So apps
 # never runs at the same time as a release build, and its PGO=0 packages
 # replace the release packages of the same target: build those after it.
 #
@@ -141,7 +141,7 @@ JOBS=(
   "js|lint|no|120|gate_lint_js"
   "py|lint|no|120|gate_lint_py"
   "preloads|lint|no|60|node '$ROOT/tools/build/page-preloads.mjs' --check"
-  "bundle|lint|no|60|bash '$ROOT/scripts/bundle-dist.sh' --check"
+  "bundle|lint|no|60|bash '$ROOT/platforms/web/scripts/bundle-dist.sh' --check"
   "handoff|lint|no|60|gate_lint_handoff"
   "compose|lint|no|120|gate_lint_compose"
   "opsuite|quick keep close|no|600|PORT_TCG=$PORT_TCG WASM=1 TCGISA_DIST=$DIST bash '$ROOT/scripts/run-tcg-isa.sh'"
@@ -274,13 +274,13 @@ gate_apps_web() {
 gate_apps_desktop() {
   local dir=linux-unpacked
   [ "$(uname -m)" != aarch64 ] || dir=linux-arm64-unpacked
-  gate_step env PGO=0 bash "$ROOT/scripts/build-desktop.sh" --target linux qemu site pack &&
+  gate_step env PGO=0 bash "$ROOT/platforms/desktop/scripts/build-desktop.sh" --target linux qemu site pack &&
     gate_step xvfb-run -a node "$ROOT/tools/platform/desktop-smoke.mjs" --app "$ROOT/build/desktop-dist/$dir/pmb887x-desktop" --caps "$APP_CAPS"
 }
 
 gate_apps_android() {
-  gate_step env PGO=0 bash "$ROOT/scripts/build-android.sh" qemu site apk test &&
-    gate_step bash "$ROOT/scripts/android-bionic.sh" x86_64 &&
+  gate_step env PGO=0 bash "$ROOT/platforms/android/scripts/build-android.sh" qemu site apk test &&
+    gate_step bash "$ROOT/platforms/android/scripts/android-bionic.sh" x86_64 &&
     gate_step node "$ROOT/tools/platform/page-proto-check.mjs" --qemu "$GATE_BUILD/android-bionic/x86_64/qemu" --caps "$APP_CAPS" &&
     gate_android_device
 }
@@ -310,12 +310,12 @@ gate_device_phone() {  # <adb> <serial> <abi>
 # the mic check, which needs an input device, is left out.
 gate_device_emulator() {
   local serial=SERIAL stop rc=0
-  stop="bash $(printf %q "$ROOT/scripts/android-avd.sh") stop"
-  gate_step bash "$ROOT/scripts/android-avd.sh" setup || return
-  echo "+ bash $ROOT/scripts/android-avd.sh start"
+  stop="bash $(printf %q "$ROOT/platforms/android/scripts/android-avd.sh") stop"
+  gate_step bash "$ROOT/platforms/android/scripts/android-avd.sh" setup || return
+  echo "+ bash $ROOT/platforms/android/scripts/android-avd.sh start"
   if [ "${GATE_DRY_RUN:-0}" = 0 ]; then
     trap "$stop" EXIT
-    serial="$(bash "$ROOT/scripts/android-avd.sh" start)" || return 1
+    serial="$(bash "$ROOT/platforms/android/scripts/android-avd.sh" start)" || return 1
     serial="${serial##*$'\n'}"
     echo "device step: the emulator, without the mic check" >"$GATE_NOTE"
   fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// desktop/bridge.mjs end to end without Electron: the caps probe, then one
+// platforms/desktop/bridge.mjs end to end without Electron: the caps probe, then one
 // run of the command line the page builds for an S75, through the bridge as
 // the app drives it.
 //
@@ -10,7 +10,7 @@
 // TCP, the token in HELLO) and its paths: the run directory sits under a
 // folder named in letters outside the ANSI code page, as many users'
 // C:\Users\<name>\AppData\Local\Temp is, and elsewhere also deeper than
-// sun_path's room.  --qemu defaults to scripts/build-desktop.sh's staged one
+// sun_path's room.  --qemu defaults to platforms/desktop/scripts/build-desktop.sh's staged one
 // for this platform, --flash to the S75 of tools/platform/page-proto-check.mjs (the
 // run boots a copy).
 //
@@ -26,7 +26,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { CAP, frame, H, probe, Q, Session } from "../../desktop/bridge.mjs";
+import { CAP, frame, H, probe, Q, Session } from "../../platforms/desktop/bridge.mjs";
 import { ROOT } from "../lib/root.mjs";
 
 const WIN = process.platform === "win32";

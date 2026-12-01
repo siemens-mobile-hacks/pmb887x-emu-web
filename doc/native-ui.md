@@ -3,7 +3,7 @@
 Status: working on Linux, packaged as a .deb and an AppImage; Windows and
 macOS packages built from Linux, not yet run on either (2026-11-29).
 In this repo: the page's native engine (`site/engine/engine-native.js`), the
-desktop shell (`desktop/`), its packaging (`scripts/build-desktop.sh`,
+desktop shell (`platforms/desktop/`), its packaging (`platforms/desktop/scripts/build-desktop.sh`,
 section 10) and the protocol both sides speak
 ([page-protocol.md](page-protocol.md)). In this fork's qemu: `-display page`
 and the output mute (section 4). The same ported onto upstream master, the
@@ -441,7 +441,7 @@ so the probe needs no board or firmware.
 
 ## 9. The host: bridge and Electron shell
 
-**`desktop/bridge.mjs`** is plain Node (no Electron), so tests and tools can
+**`platforms/desktop/bridge.mjs`** is plain Node (no Electron), so tests and tools can
 drive it too.
 - **It takes the argv and environment the page builds for a native run**
   (`boot()` in `site/app.js`, with `site/engine/engine-native.js`'s
@@ -476,7 +476,7 @@ drive it too.
     `127.0.0.1:0` and qemu connects (`nodelay=on`). Any local process can
     reach that port, so the run makes a 32-character token, hands it to qemu
     as a secret object (`-display page,…,token-secret=`), and takes the one
-    connection whose `HELLO` ends with it (`desktop/bridge.mjs` `tcpLink()`,
+    connection whose `HELLO` ends with it (`platforms/desktop/bridge.mjs` `tcpLink()`,
     [page-protocol.md](page-protocol.md)).
   - **Why not a named pipe.** Node can listen on one, but qemu's pipe
     chardev polls its reads and never sees the host go. Measured under wine
@@ -500,9 +500,9 @@ drive it too.
 - **Reports** each stderr line (the page's `printErr`, so the Phone stopped
   reasons work as on the web) and the exit code.
 
-**`desktop/main.mjs` and `desktop/preload.cjs` (Electron):**
+**`platforms/desktop/main.mjs` and `platforms/desktop/preload.cjs` (Electron):**
 - **Serving the page.** `site/` is served from a privileged `app://` scheme
-  with the headers nginx sends (`deploy/nginx/site.conf`), COOP and COEP
+  with the headers nginx sends (`platforms/web/deploy/nginx/site.conf`), COOP and COEP
   included, so the page behaves as it does on the web.
 - **Renderer.** Sandboxed, with `contextIsolation` and no `nodeIntegration`.
   The preload exposes `pmbNative` through `contextBridge`: `caps()` and
@@ -549,7 +549,7 @@ drive it too.
     best-effort storage (the page asks for no `navigator.storage.persist()`,
     on the web either), so only disk pressure evicts it; the quota here was
     31 GB.
-  - Nothing in `desktop/` had to change for either.
+  - Nothing in `platforms/desktop/` had to change for either.
 - **No relay, by the page's own probe.** `relayOffered`
   (`site/features/gsm-relay.js`) asks `app://localhost/gsmrelay`, which the shell
   answers 404: the desktop offers no relay, and the console shows that one
@@ -575,7 +575,7 @@ drive it too.
     binary.
   - **Isolation.** Each run gets a profile and a temp folder of its own.
 - `tools/platform/page-proto-check.mjs` checks qemu's side of the protocol alone
-  (section 5). `tools/platform/desktop-bridge-check.mjs` checks `desktop/bridge.mjs`
+  (section 5). `tools/platform/desktop-bridge-check.mjs` checks `platforms/desktop/bridge.mjs`
   with a qemu and no Electron: the probe, an S75 run of the page's recipe
   under a Cyrillic folder name, keys, the card ejected and inserted by its
   path, `QUIT`, the files back and the run directory gone. Both run under
@@ -587,14 +587,14 @@ drive it too.
 
 ## 10. Packaging
 
-**electron-builder, for x64 and arm64 each** (`desktop/package.json`):
+**electron-builder, for x64 and arm64 each** (`platforms/desktop/package.json`):
 Linux .deb and AppImage, Windows NSIS installer and zip, macOS .dmg and zip.
 The app takes its qemu from `resources/qemu` (`Contents/Resources/qemu` on
-macOS) and the page from `resources/site` (`desktop/main.mjs:21-25`). All of
-it builds on one Linux host: `scripts/build-desktop.sh --target T`, T one of
+macOS) and the page from `resources/site` (`platforms/desktop/main.mjs:21-25`). All of
+it builds on one Linux host: `platforms/desktop/scripts/build-desktop.sh --target T`, T one of
 `linux-x64`, `linux-arm64`, `linux` (the host's architecture), `win-x64`,
 `win-arm64`, `mac-arm64`, `mac-x64`; the toolchains, sysroots and libraries
-are downloads pinned by URL and SHA-256 (`scripts/desktop-cross.sh`).
+are downloads pinned by URL and SHA-256 (`platforms/desktop/scripts/desktop-cross.sh`).
 
 | | Linux | Windows | macOS |
 |---|---|---|---|
@@ -603,7 +603,7 @@ are downloads pinned by URL and SHA-256 (`scripts/desktop-cross.sh`).
 | checked | x64: `tools/platform/desktop-smoke.mjs --app` on all three forms, and its qemu on 24.04's glibc and libraries; arm64: its qemu's checks under qemu-aarch64 on 24.04's, the package by inspection | x64 under wine 11.0: `tools/platform/desktop-smoke.mjs --app --wine`, unpacked and installed | by inspection: Mach-O, imports, signatures, entitlements |
 | CI | none | none | none |
 
-**Linux: `scripts/build-desktop.sh [--target linux-x64|linux-arm64] [qemu|site|pack|all]`.**
+**Linux: `platforms/desktop/scripts/build-desktop.sh [--target linux-x64|linux-arm64] [qemu|site|pack|all]`.**
 - **qemu.** `QEMU_SRC` (default the `qemu-native/` submodule) is configured as pmb887x-emu
   configures its Linux qemu (`pmb887x-emu/CMakeLists.txt:151-200`:
   `--without-default-features`, release, LTO, tcg, pixman, slirp, pa) but
@@ -664,7 +664,7 @@ are downloads pinned by URL and SHA-256 (`scripts/desktop-cross.sh`).
   (arm64: `…-arm64.deb`, `…-arm64.AppImage`, `linux-arm64-unpacked/`).
   The app is unpacked first and the .deb made from it, so that its Depends
   comes from the binaries that ship: electron-builder's list for Electron
-  (`desktop/package.json`), `libc6 (>= <the newest GLIBC_ version any ELF
+  (`platforms/desktop/package.json`), `libc6 (>= <the newest GLIBC_ version any ELF
   file of the app needs>)`, and qemu's libraries as dpkg-shlibdeps finds
   them in the root's packages, as upstream's cpack does
   (`CPACK_DEBIAN_PACKAGE_SHLIBDEPS`). On 2026-11-30, both architectures:
@@ -748,7 +748,7 @@ the noise.
 - **Checked under wine, x64** (the arm64 build is only inspected: its exe
   and qemu are `coff-arm64`). The app needs wine 11.0 (below), and the
   Node checks run under it too:
-  - the packaged app, by `scripts/desktop-wine.sh smoke`: WineHQ's
+  - the packaged app, by `platforms/desktop/scripts/desktop-wine.sh smoke`: WineHQ's
     wine-stable 11.0 on Xvfb, a new prefix,
     `tools/platform/desktop-smoke.mjs --app "win-unpacked/pmb887x emulator.exe"
     --wine`: 15/15, the same checks as on Linux. The Electron fuses (no
@@ -763,7 +763,7 @@ the noise.
   - the app started as a user starts it (no flags, the sandbox on): its
     window shows the page;
   - `tools/platform/desktop-bridge-check.mjs` and `tools/platform/page-proto-check.mjs`, by
-    `scripts/desktop-wine.sh bridge`: Windows' Node (22.22.1, nodejs.org's
+    `platforms/desktop/scripts/desktop-wine.sh bridge`: Windows' Node (22.22.1, nodejs.org's
     win-x64 zip, pinned by SHA-256) against the packaged
     `qemu-system-arm.exe`. The bridge check 9/9 (caps `0x77f`, 20 s of
     guest time in 20.2 s, keys, the card ejected and inserted, a CARD the
@@ -789,7 +789,7 @@ the noise.
     `"IsWindowArranged" not found`.
   - Wine has had the function since 10.10; 11.0 is the first stable release
     with it.
-  - `scripts/desktop-wine.sh setup` installs WineHQ's `wine-stable`
+  - `platforms/desktop/scripts/desktop-wine.sh setup` installs WineHQ's `wine-stable`
     11.0.0.0 into `/opt/wine-stable`, beside the distribution's wine. The
     repository's key is checked against fingerprint
     `D43F 6401 4536 9C51 D786 DDEA 76F1 A20F F987 672F` first.
@@ -835,7 +835,7 @@ the noise.
     before stopped at `ui/gfx/win/hwnd_util.cc:65` (`CheckWindowCreated`,
     error 1400, `ERROR_INVALID_WINDOW_HANDLE`). The script now waits for
     `wineserver -w` after `wineboot -i`, and the crash has not come back.
-- **The installer under wine** (`scripts/desktop-wine.sh installer`, on a
+- **The installer under wine** (`platforms/desktop/scripts/desktop-wine.sh installer`, on a
   new prefix, 71 s):
   - `pmb887x-desktop-0.1.0-win-x64.exe /S` installs into
     `%LOCALAPPDATA%\Programs\pmb887x-desktop`. Its `app.asar` is
@@ -847,7 +847,7 @@ the noise.
     directories a terminated app left in `%TEMP%` (those with the bridge's
     `.owner` file; `customUnInstall`). Other `pmb887x-*` entries stay.
 - **Why the installer needs its own running-app check.** The check is
-  `desktop/installer.nsh`, wired in through `nsis.include`.
+  `platforms/desktop/installer.nsh`, wired in through `nsis.include`.
   - electron-builder's own check asks PowerShell (`Get-CimInstance
     Win32_Process`) for the processes under the install folder. Wine's
     `powershell.exe` is a stub that exits 0 to everything, so that check
@@ -883,7 +883,7 @@ the noise.
 **macOS (`--target mac-arm64`, `mac-x64`), without Apple's SDK.**
 - **The route.** zig 0.17.1's `zig cc` carries macOS's libc headers and a
   `libSystem.tbd`, so no Xcode or Command Line Tools is downloaded and no
-  Apple licence accepted. What zig lacks, `scripts/desktop-cross.sh` writes
+  Apple licence accepted. What zig lacks, `platforms/desktop/scripts/desktop-cross.sh` writes
   as text stubs: `CoreFoundation.tbd` with the one symbol qemu calls
   (`CFRunLoopRun`, its darwin main thread), `libiconv.tbd` (4 symbols),
   `util.h` (`openpty`, `forkpty`, `login_tty`). zlib, libffi, glib (without
@@ -906,9 +906,9 @@ the noise.
   has the same bug.
 - **Signing: ad hoc, with rcodesign 0.29.0.** qemu, the app, its four
   helpers and qemu again inside the bundle carry
-  `desktop/entitlements.mac.plist`: `com.apple.security.cs.allow-jit` (TCG's
+  `platforms/desktop/entitlements.mac.plist`: `com.apple.security.cs.allow-jit` (TCG's
   code buffer is `MAP_JIT`) and `device.audio-input` (the mic). rcodesign's
-  `verify` rejects every ad hoc signature, so `scripts/mac-sign-check.py`
+  `verify` rejects every ad hoc signature, so `platforms/desktop/scripts/mac-sign-check.py`
   checks them offline: each page hash, the special slots, each bundle's
   sealed resources and nested code's cdhash, and the entitlement.
 - **The dmg.** hfsprogs' `mkfs.hfsplus` and libdmg-hfsplus (a pinned
@@ -1002,7 +1002,7 @@ Each step ends on a gate; nothing moves on while a gate is red.
    The Linux packages are built against Ubuntu 24.04's packages, the
    floor upstream's own runners set (the glibc floor, section 10).
 3. **Which qemu the app ships.** Answered (2026-11-30): `ui`'s.
-   `scripts/build-desktop.sh` and `scripts/build-android-qemu.sh` build the
+   `platforms/desktop/scripts/build-desktop.sh` and `platforms/android/scripts/build-android-qemu.sh` build the
    `qemu-native/` submodule, siemens-mobile-hacks' branch `ui`, and the app
    leaves the fork's rows out (section 8). `QEMU_SRC=qemu-wasm` builds them
    from the fork, with every feature.

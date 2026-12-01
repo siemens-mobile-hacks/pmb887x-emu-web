@@ -2,9 +2,10 @@
 /site/dist/
 /build/
 
-# static deploy bundle (scripts/bundle-dist.sh → served by deploy/nginx/)
+# static deploy bundle (platforms/web/scripts/bundle-dist.sh → served by
+# platforms/web/deploy/nginx/)
 /dist/
-/deploy/nginx/.env
+/platforms/web/deploy/nginx/.env
 
 # IDE cruft
 /.idea/

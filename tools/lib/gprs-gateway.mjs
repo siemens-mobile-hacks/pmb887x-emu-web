@@ -6,7 +6,8 @@
 //   const gw = await startGateway({ run });   ...   await gw.close();
 //
 // dir is the gprs-gw checkout (default ../bts-emulator/gprs-gw next to this
-// repository), run a directory for the helper build, log and state, and
+// repository, else the one in the platforms/web/deploy/gprs-gw/bts-emulator
+// submodule), run a directory for the helper build, log and state, and
 // hostLoopback lets the phone's slirp reach this host's loopback, which the
 // real gateway never allows (gprscheck's host page lives there). A gateway
 // already listening on the address is used as it is and left running.
@@ -16,7 +17,10 @@ import net from "node:net";
 import path from "node:path";
 import { ROOT, TOOLS } from "./root.mjs";
 
-export const GATEWAY_DIR = path.join(ROOT, "..", "bts-emulator", "gprs-gw");
+const SIBLING_DIR = path.join(ROOT, "..", "bts-emulator", "gprs-gw");
+const SUBMODULE_DIR = path.join(ROOT, "platforms", "web", "deploy", "gprs-gw", "bts-emulator", "gprs-gw");
+export const GATEWAY_DIR = fs.existsSync(path.join(SIBLING_DIR, "server.mjs")) || !fs.existsSync(path.join(SUBMODULE_DIR, "server.mjs"))
+  ? SIBLING_DIR : SUBMODULE_DIR;
 
 const listening = (host, port) => new Promise((res) => {
   const s = net.connect(Number(port), host, () => { s.destroy(); res(true); });

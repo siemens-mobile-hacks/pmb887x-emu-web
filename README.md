@@ -1,7 +1,7 @@
 # qemu-pmb887x in the browser
 
 The Siemens/LG-phone emulator, running **entirely in the browser**:
-qemu-system-arm compiled to WebAssembly (`./build.sh` + `tools/dev/serve.mjs`) —
+qemu-system-arm compiled to WebAssembly (`platforms/web/build.sh` + `tools/dev/serve.mjs`) —
 splash draws, keypad/serial/sound work, every board reaches its idle
 screen (the timing model below gives the firmware its full timing budgets
 however slow the host is — a slow host merely boots slower). The engine is
@@ -70,7 +70,7 @@ Own fullflash. [doc/ui.md](doc/ui.md) describes the UI.
 ```bash
 git submodule update --init qemu-wasm   # build.sh does this too; the qemu
                                         # tree is ~1 GB with history
-./build.sh          # ~30-60 min first run: emsdk 4.0.10 + glib/pixman/zlib/libffi
+platforms/web/build.sh          # ~30-60 min first run: emsdk 4.0.10 + glib/pixman/zlib/libffi
                     # built for wasm64, then qemu → site/dist/
                     # qemu-system-arm.wasm, then the deploy bundle → dist/
 node tools/dev/serve.mjs  # http://127.0.0.1:8080 (COOP/COEP headers for pthreads)
@@ -235,10 +235,8 @@ still points one run at another binary.
   bsp/                  git submodule: Azq2/pmb887x-dev @ master, the
                         board configs (lib/data/board) that boards.tar,
                         run-native.sh and the native tests boot with
-  build.sh              one-shot WASM build (toolchain → deps → qemu →
-                        site/dist)
-  scripts/
-    build-deps.sh       emsdk + glib/pixman/zlib/libffi built with emcc (wasm64)
+  scripts/              shared and native dev/test scripts; the web, desktop and
+                        Android builds are in platforms/*/scripts/
     build-dirs.sh       the directories the build scripts share (WEB_BUILD,
                         WASM_DEPS, QEMU_NATIVE_BUILD, QEMU_NATIVE_TCI_BUILD,
                         TEST_PLUGINS_DIR, PMB887X_BSP_DIR), sourced by each
@@ -246,24 +244,12 @@ still points one run at another binary.
     submodules.sh       the gitlink helpers build-qemu.sh and
                         build-release.sh share (a submodule's pin is its
                         gitlink)
-    build-qemu.sh       check the qemu, pmb887x-emu and bsp submodules out
-                        when they are not yet, pack boards.tar, build
-                        siemensfw and the wasm dist (wasm64 backend →
-                        site/dist/), from the submodules as checked out
     sync-bsp.sh         checks the bsp/ submodule out the first time
     pack-boards.sh      bsp/ board configs → site/dist/boards.tar (run by
                         every deploy path)
     build-recalc-wasm.sh  pmb887x-emu's siemensfw library (src/siemens) +
                         the page's glue (site-src/recalc) →
                         site/dist/siemens-recalc.wasm (likewise)
-    build-qemu-wasm64.sh  the wasm64 backend build itself (build/qemu-wasm64;
-                        configure via qemu's configure, Asyncify onlylist,
-                        qom_cast_debug off, atomic deploy + symbol map)
-    deploy-dist.sh      the deploy into a page dist that build-qemu-wasm64.sh
-                        and ninja-fast.sh share (engine by temp name +
-                        rename, qemu-source.txt, boards.tar, key module)
-    check-wasm-eh.sh    stops a wasm64 build dir configured before wasm-EH
-                        setjmp (run by the two above)
     build-native.sh     native Linux JIT build of qemu-wasm/ as checked out (+ its
                         qemu-source.txt stamp)
     build-native-tci.sh native TCI build of the same tree (plugins on — the
@@ -275,16 +261,8 @@ still points one run at another binary.
                         hash of the uncommitted diff and untracked files);
                         the wasm builds and build-native.sh write it to
                         qemu-source.txt and lockstep-wasm.mjs compares the two
-    build-release.sh    release build: require every submodule on its
-                        gitlink and clean, rebuild the dists, bundle for
-                        static deployment
-    bundle-dist.sh      assemble the deployable static bundle in dist/ (what
-                        deploy/nginx/ serves; pre-gzip'd + manifest)
     run-native.sh       native launcher (the web page's boot recipe and
                         vcpu-timers clock)
-    ninja-fast.sh       incremental rebuild + deploy (wasm64 →
-                        site/dist) — the iteration loop
-    iterate.sh          one-command edit→rebuild→browser-verdict loop
     gate.sh             builds the native references, then every
                         correctness gate, run concurrently, one verdict
                         table: quick | keep | close
@@ -328,10 +306,43 @@ still points one run at another binary.
                         ui/ is the UI app.js mounts, see doc/ui.md)
                         plus dist/ — build artifacts (gitignored);
                         dist-*/ are A/B snapshots
-  desktop/              the page as a desktop app (Electron) over a native
+  platforms/
+    web/                the page's own build and hosting
+      build.sh          one-shot WASM build (toolchain → deps → qemu →
+                        site/dist)
+      scripts/
+        build-deps.sh   emsdk + glib/pixman/zlib/libffi built with emcc (wasm64)
+        build-qemu.sh   check the qemu, pmb887x-emu and bsp submodules out
+                        when they are not yet, pack boards.tar, build
+                        siemensfw and the wasm dist (wasm64 backend →
+                        site/dist/), from the submodules as checked out
+        build-qemu-wasm64.sh  the wasm64 backend build itself (build/qemu-wasm64;
+                        configure via qemu's configure, Asyncify onlylist,
+                        qom_cast_debug off, atomic deploy + symbol map)
+        deploy-dist.sh  the deploy into a page dist that build-qemu-wasm64.sh
+                        and ninja-fast.sh share (engine by temp name +
+                        rename, qemu-source.txt, boards.tar, key module)
+        check-wasm-eh.sh  stops a wasm64 build dir configured before wasm-EH
+                        setjmp (run by the two above)
+        build-release.sh  release build: require every submodule on its
+                        gitlink and clean, rebuild the dists, bundle for
+                        static deployment
+        bundle-dist.sh  assemble the deployable static bundle in dist/ (what
+                        platforms/web/deploy/nginx/ serves; pre-gzip'd + manifest)
+        ninja-fast.sh   incremental rebuild + deploy (wasm64 →
+                        site/dist) — the iteration loop
+        iterate.sh      one-command edit→rebuild→browser-verdict loop
+      deploy/           the containers: nginx (the page), gprs-gw (the GPRS
+                        gateway, bts-emulator submodule) and gsmrelay
+      gsmrelay/         git submodule: the virtual network's relay
+    desktop/            the page as a desktop app (Electron) over a native
                         qemu with -display page: main.mjs, preload.cjs,
                         bridge.mjs (doc/native-ui.md, doc/page-protocol.md);
-                        `cd desktop && npm install && npx electron .`
+                        `cd platforms/desktop && npm install && npx electron .`;
+                        scripts/ builds and packs it (build-desktop.sh)
+    android/            the page as an Android app (doc/android.md);
+                        scripts/ cross-builds its qemu and the APKs
+                        (build-android.sh), patches/ for the NDK build
   tools/                headless-browser test/bench/probe helpers (playwright),
                         in checks/ bench/ probes/ dev/ build/ platform/ lib/;
                         the ones that matter are listed in doc/diagnostics.md.
@@ -364,7 +375,7 @@ cell's state) are reached through `ui/page-fork.c`. Together they are:
 
 Select with `-display wasm` — the same way `-display none` works. A native
 build has the same core as `-display page,chardev=<id>` (`ui/page-ipc.c`),
-which the desktop app (`desktop/`) drives over a socket:
+which the desktop app (`platforms/desktop/`) drives over a socket:
 [doc/page-protocol.md](doc/page-protocol.md).
 
 ## Sound
@@ -499,7 +510,7 @@ outline:
   `-icount precise-clocks=on` and `PMB887X_SIM*` variables, which qemu no
   longer has.
 - emsdk, glib, pixman, zlib and libffi versions are set in
-  `scripts/build-deps.sh` and mirror qemu's `emsdk-wasm64-cross.docker`.
+  `platforms/web/scripts/build-deps.sh` and mirror qemu's `emsdk-wasm64-cross.docker`.
 
 Bumping: check the new revision out in the submodule, rebuild, and commit
 the gitlink; `tests/run.mjs` is the A/B harness — it boots
@@ -511,7 +522,7 @@ s75/el71/c81/ke800/ke970 natively and benchmarks before/after, and
 [doc/performance.md](doc/performance.md) is the entry point: the owner's
 rules, the measuring method, the cost model, closed ideas and history.
 
-- Fast iteration: `scripts/ninja-fast.sh` (incremental build and atomic
+- Fast iteration: `platforms/web/scripts/ninja-fast.sh` (incremental build and atomic
   deploy to `site/dist` or `$WEB_DIST`), then
   `tools/perf/swab.sh <scene> <distA> <distB>` (paired free-run A/B of two
   builds on pinned cores; both dists need `tools/perf/freerun.diff`) or

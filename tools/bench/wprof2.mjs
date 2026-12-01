@@ -16,7 +16,7 @@ import { ROOT } from "../lib/root.mjs";
 // wasm binary carries no name section). It has to be the map of the build
 // being served: ?dist=<d> (or PROF_DIST) reads site/<d>/ and nothing else;
 // without one, the page's default site/dist/, then the build tree it is
-// copied from ($WEB_BUILD/qemu-wasm64, scripts/ninja-fast.sh).
+// copied from ($WEB_BUILD/qemu-wasm64, platforms/web/scripts/ninja-fast.sh).
 const qDist = (/(?:^|&)dist=([^&]+)/.exec(process.argv[3] || "") || [])[1] || process.env.PROF_DIST;
 const SYMS = "qemu-system-arm.js.symbols";
 const symPaths = qDist ? [path.join(ROOT, "site", qDist, SYMS)]

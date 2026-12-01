@@ -31,8 +31,8 @@
 //
 // Run by a Windows node (on Windows, or under wine), the link and QMP are
 // loopback TCP, and HELLO ends with the run's token (-display
-// page,token-secret=), as desktop/bridge.mjs links there; --qemu defaults to
-// build/desktop-qemu-win-<arch>/qemu-system-arm.exe (scripts/build-desktop.sh).
+// page,token-secret=), as platforms/desktop/bridge.mjs links there; --qemu defaults to
+// build/desktop-qemu-win-<arch>/qemu-system-arm.exe (platforms/desktop/scripts/build-desktop.sh).
 //
 // The checks: HELLO comes first with the caps; a `-machine none` probe gets
 // the same HELLO and ends when the socket closes; FB frames arrive, the

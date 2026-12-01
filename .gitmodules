@@ -11,11 +11,11 @@
 	url = https://github.com/Azq2/pmb887x-dev
 	branch = master
 [submodule "deploy/gprs-gw/bts-emulator"]
-	path = deploy/gprs-gw/bts-emulator
+	path = platforms/web/deploy/gprs-gw/bts-emulator
 	url = https://github.com/siemens-mobile-hacks/bts-emulator
 	branch = gprs-gw
 [submodule "gsmrelay"]
-	path = gsmrelay
+	path = platforms/web/gsmrelay
 	url = https://github.com/siemens-mobile-hacks/gsmrelay
 	branch = main
 [submodule "qemu-native"]

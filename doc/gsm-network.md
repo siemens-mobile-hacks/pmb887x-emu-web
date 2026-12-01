@@ -92,12 +92,12 @@ gateway, `gprs-gw` (branch `gprs-gw` of
   10 s bans the address for 182 days (five times the GPRS figures, room for
   EDGE).
 - **Hosting.** In the deployment the page's nginx passes `/gprs` to the
-  gateway in its own container (`deploy/gprs-gw/README.md`), or nginx-proxy
+  gateway in its own container (`platforms/web/deploy/gprs-gw/README.md`), or nginx-proxy
   routes it to bts-emulator's full stack (its `compose.web.yaml`). The
   nginx-proxy front keeps an idle link for 960 s, past the gateway's own
   15-minute idle close: the page's container carries perk11/nginx-proxy's
   `com.github.perk11.nginx-proxy.proxy-timeout` label, which a stock
-  nginx-proxy ignores (`deploy/nginx/README.md`, "What the front is").
+  nginx-proxy ignores (`platforms/web/deploy/nginx/README.md`, "What the front is").
   There the gateway itself checks `Origin`, against the list
   in `GPRS_GW_ORIGINS`, and not against `Host`. `serve.mjs` passes `/gprs`
   to `GPRS_GW` (default 127.0.0.1:5751), and only from its

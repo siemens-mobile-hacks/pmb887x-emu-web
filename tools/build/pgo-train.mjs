@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Trains qemu's PGO profile (scripts/build-android-qemu.sh, doc/android.md
-// section 3; scripts/build-desktop.sh): boots each image on an instrumented
+// Trains qemu's PGO profile (platforms/android/scripts/build-android-qemu.sh, doc/android.md
+// section 3; platforms/desktop/scripts/build-desktop.sh): boots each image on an instrumented
 // build the way the app runs qemu until its guest clock (STATUS) reaches
 // --guest seconds, then QUIT, so the profile runtime writes its counts as qemu
 // exits. Guest time, not wall time: a loaded host runs the paced guest slower
@@ -11,7 +11,7 @@
 // As the app runs it: -display page on a Unix socket, the page's -accel,
 // -audio none with REC on (the app plays the sound from REC_AUDIO), a frame
 // credit for every frame. What the qemu's HELLO caps lack is left out, as the
-// apps' bridges leave it out (desktop/bridge.mjs nativeArgs): ui's qemu
+// apps' bridges leave it out (platforms/desktop/bridge.mjs nativeArgs): ui's qemu
 // (qemu-native/) runs the plain vcpu-timers clock and a cell without the
 // page's relay. A flash's .cfi-efa sidecar is found next to it, as qemu
 // finds it in a run directory. The fullflash is never writable.
@@ -24,7 +24,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { CAP, probe } from "../../desktop/bridge.mjs";
+import { CAP, probe } from "../../platforms/desktop/bridge.mjs";
 import { ROOT } from "../lib/root.mjs";
 
 const BOARDS = process.env.PMB887X_BSP_DIR

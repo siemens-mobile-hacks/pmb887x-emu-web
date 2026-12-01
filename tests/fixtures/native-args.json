@@ -1,5 +1,5 @@
 {
-  "about": "The command line the page builds for a native run (site/app.js boot(), site/engine/engine-native.js nativeOptions) made the run's, and the messages the page may send qemu as they are: desktop/bridge.mjs nativeArgs, runPath and pageMessage, and android/.../Bridge.kt, which tests/unit/native-args-vectors.test.mjs and android/app/src/test check against these. Written by tools/dev/gen-native-args.mjs from bridge.mjs, then read through.",
+  "about": "The command line the page builds for a native run (site/app.js boot(), site/engine/engine-native.js nativeOptions) made the run's, and the messages the page may send qemu as they are: platforms/desktop/bridge.mjs nativeArgs, runPath and pageMessage, and platforms/android/.../Bridge.kt, which tests/unit/native-args-vectors.test.mjs and platforms/android/app/src/test check against these. Written by tools/dev/gen-native-args.mjs from bridge.mjs, then read through.",
   "runDir": "/tmp/run",
   "link": [
     "-chardev",
