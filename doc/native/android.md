@@ -370,7 +370,8 @@ of its seconds on cores 0–5 (section 7).
   frozen clock. With its timers stopped the page runs no event, not even
   `visibilitychange`, hence the call first.
 - `onStart` does the reverse, in reverse order: the page's sound and a mic
-  that was on resume.
+  that was on resume, and the HUD's lag starts over, so the time away does
+  not count as lag.
 - A configuration change (rotation, font size) never recreates the
   activity, which would end the runs. An overlay switched on `android` (a
   theme's) still does on Android 11: the Motorola relaunched the activity

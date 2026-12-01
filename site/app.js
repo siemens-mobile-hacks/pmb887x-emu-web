@@ -3877,6 +3877,12 @@ globalThis.pmbNative?.onAway?.((away) => {
     return;
   }
   audioCtx?.resume().catch(() => {});
+  // the pause stopped the guest's clock and the page's: lag and the next
+  // sample start over from here, or the time away would count as lag
+  // (as the bank's end writes it off, hudTick)
+  lagT0 = performance.now();
+  lagV0 = null;
+  hudLast = null;
   if (!micAway) return;
   micAway = false;
   mic.start().then((on) => { if (on) mic.attach(running ? emu : null); render(); }, () => render());
