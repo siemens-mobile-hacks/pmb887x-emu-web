@@ -72,16 +72,16 @@ const ref = (name) => PNG.sync.read(fs.readFileSync(path.join(TOOLS, "test_targe
 // of the "MTS WAP" proxy; then Internet > Enter URL, where "www." is selected.
 const X75_SETUP = [
   // main menu, Settings, Connectivity, Online settings (second to last)
-  "ret", "kp_divide", "6", "up", "up", "ret",
+  "kp_enter", "kp_divide", "6", "up", "up", "kp_enter",
   // the active profile (MTS): Options > Edit, Applications tab, WAP browser
-  "f1", "ret", "right", "f1",
+  "f1", "kp_enter", "right", "f1",
   // its profile "MTS WAP": Options > Edit, Connect. list
-  "f1", "ret", "down", "ret",
+  "f1", "kp_enter", "down", "kp_enter",
   // entry 01, the "MTS WAP" proxy: Options > Select conn. > MTS Internet-GPRS
-  "f1", "down", "down", "ret", "down", "down", "down", "down", "down", "ret",
+  "f1", "down", "down", "kp_enter", "down", "down", "down", "down", "down", "kp_enter",
   // Options > Save the list, Options > Save the profile; a Back while
   // "Saved." still shows would only close that
-  "f1", "ret", "f1", "down", ["ret", 100, 4000],
+  "f1", "kp_enter", "f1", "down", ["kp_enter", 100, 4000],
   // back to the main menu, Internet > Enter URL
   "f2", "f2", "f2", "f2", "f2", "3", "2",
 ];
@@ -92,18 +92,18 @@ const X75_SETUP = [
 // it shows only closes it.
 const X65_BROWSER = [
   // main menu, Surf & fun, Internet: the browser's empty page
-  "ret", "3", ["5", 100, 6000],
+  "kp_enter", "3", ["5", 100, 6000],
   // Options (wraps up to Setup), Setup > Profiles
-  "f2", "up", "up", "up", "ret", "down", "ret",
+  "f2", "up", "up", "up", "kp_enter", "down", "kp_enter",
 ];
-const X65_GO_TO = ["f2", "down", "down", "ret"];
+const X65_GO_TO = ["f2", "down", "down", "kp_enter"];
 // CX70: its active profile, "UMC WAP" (WAP/WSP through 192.168.10.10:9201)
 const CX70_SETUP = [
   ...X65_BROWSER,
   // Options > Edit
-  "f2", "ret",
+  "f2", "kp_enter",
   // past the name (2) and the two-line homepage (3) to WAP/WSP, then HTTP
-  "down", "down", "down", "down", "down", "down", "ret",
+  "down", "down", "down", "down", "down", "down", "kp_enter",
   // past the server ID (3) to the address, selected: Delete it, Save
   "down", "down", "down", "down", "f1", ["f2", 100, 13000],
   // back to the browser's page, Options > Go to...
@@ -114,9 +114,9 @@ const CX70_SETUP = [
 const SL65_SETUP = [
   ...X65_BROWSER,
   // <Empty> 3, Options > Edit
-  "down", "down", "f2", ["ret", 100, 2500],
+  "down", "down", "f2", ["kp_enter", 100, 2500],
   // past the empty name (2) to WAP/WSP, then HTTP
-  "down", "down", "down", "ret",
+  "down", "down", "down", "kp_enter",
   // past the server ID (3: its cursor starts at the front of "Profile 3")
   // to the address (0.0.0.0), selected: Delete it, Save
   "down", "down", "down", "down", "f1", ["f2", 100, 13000],
@@ -124,8 +124,8 @@ const SL65_SETUP = [
   ["f1", 100, 2500], ...X65_GO_TO,
 ];
 // Confirming the URL: x75 Options > OK, x65 the joystick's OK.
-const X75_GO = ["ret", "ret"];
-const X65_GO = [["ret", 100, 4000]];
+const X75_GO = ["kp_enter", "kp_enter"];
+const X65_GO = [["kp_enter", 100, 4000]];
 
 // [reference, rows from, to, columns from, to] for: registered (EL71: the
 // status icons left of the clock; the others: the network name line), the
@@ -275,7 +275,7 @@ async function webBackend() {
   const PORT = process.env.PORT || "8080";
   const DIST = opt("dist", "dist");
   // HMP key names -> the linux keycodes the page's keypad sends
-  const KEYCODE = { ret: 28, f1: 59, f2: 60, f4: 62, up: 103, down: 108, right: 106, kp_divide: 98,
+  const KEYCODE = { kp_enter: 96, f1: 59, f2: 60, f4: 62, up: 103, down: 108, right: 106, kp_divide: 98,
     0: 11, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7, 7: 8, 8: 9, 9: 10 };
 
   // the gateway serve.mjs passes /gprs to, on loopback; its slirp may reach

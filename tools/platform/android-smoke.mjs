@@ -1262,7 +1262,7 @@ const steps = {
     const rev = await A.open(`reverse:forward:tcp:${host.port};tcp:${ip}:${host.port}`).catch((e) => e);
     if (rev instanceof Error) { await host.close(); return check("gprs: adb reverse", false, rev.message); }
     rev.destroy();
-    const CODE = { ret: 28, f1: 59, f2: 60, up: 103, down: 108, right: 106, kp_divide: 98,
+    const CODE = { kp_enter: 96, f1: 59, f2: 60, up: 103, down: 108, right: 106, kp_divide: 98,
       0: 11, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7, 7: 8, 8: 9, 9: 10 };
     // [key, hold ms, gap ms after]: the edges spaced in guest time, then the queue waited out
     const press = async (list) => {
@@ -1290,9 +1290,9 @@ const steps = {
       const idle = await until(async () => (await off(IDLE)) <= 2, SECS * 1000, 1000);
       if (!idle) return check("gprs: the S75v40 registers (its idle screen)", false, await page.evaluate(() => JSON.stringify(window.__ui.gprs)));
       note(`gprs: registered ${((Date.now() - t0) / 1000).toFixed(0)} s after Start`);
-      await press(["ret", "kp_divide", "6", "up", "up", "ret", "f1", "ret", "right", "f1",
-        "f1", "ret", "down", "ret", "f1", "down", "down", "ret", "down", "down", "down", "down", "down", "ret",
-        "f1", "ret", "f1", "down", ["ret", 100, 4000], "f2", "f2", "f2", "f2", "f2", "3", "2"]);
+      await press(["kp_enter", "kp_divide", "6", "up", "up", "kp_enter", "f1", "kp_enter", "right", "f1",
+        "f1", "kp_enter", "down", "kp_enter", "f1", "down", "down", "kp_enter", "down", "down", "down", "down", "down", "kp_enter",
+        "f1", "kp_enter", "f1", "down", ["kp_enter", 100, 4000], "f2", "f2", "f2", "f2", "f2", "3", "2"]);
       // a long press types a digit; "0" is ". / :" in that order, a short
       // press staying open for the next "0" for about 2 s
       const typed = [];
@@ -1305,7 +1305,7 @@ const steps = {
         }
       }
       await press(typed);
-      await press(["ret", "ret"]);
+      await press(["kp_enter", "kp_enter"]);
       let request = null, answered = false;
       for (const end = Date.now() + 120000; Date.now() < end && !request;) {
         request = host.requests.find((q) => q.method === "GET" && /UP\.Browser/.test(q.headers["user-agent"] ?? ""));
