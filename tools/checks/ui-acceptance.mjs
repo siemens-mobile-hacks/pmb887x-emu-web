@@ -760,7 +760,7 @@ async function fitChecks(page, board) {
     !fsBad.length, fsBad.join("; "));
 }
 
-// README rule 8: the keypad, the side keys (their hints too) and the HUD keep
+// the keypad, the side keys (their hints too) and the HUD keep
 // the page's own font; nothing in them may inherit the firmware's ("S75 …")
 // or its crisp rendering (no smoothing, no synthesis)
 const PAGE_FONT_PARTS = "#keypad, .aux-keys-left, .aux-keys-right, #hud";
