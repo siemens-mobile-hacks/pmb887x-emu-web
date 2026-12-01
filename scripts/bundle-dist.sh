@@ -11,6 +11,8 @@
 #   BUNDLE_SYMBOLS=1 ...             + qemu-system-arm.js.symbols (profiling)
 #   BUNDLE_OUT=dir GZIP_LEVEL=6 ...  alternate destination / faster gzip
 #   PRERENDER=0 ...                  no prerendered start screen (tools/prerender.mjs)
+#   scripts/bundle-dist.sh --check   the page lists below only, no build outputs
+#                                    needed (scripts/gate.sh lint)
 #
 # dist/manifest.sha256 covers every shipped file (sidecars included):
 # `cd dist && sha256sum -c manifest.sha256` verifies a copy or a deploy.
@@ -20,6 +22,12 @@ WEB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SITE="$WEB_DIR/site"
 OUT="${BUNDLE_OUT:-$WEB_DIR/dist}"
 GZIP_LEVEL="${GZIP_LEVEL:-9}"
+CHECK=0
+case "${1:-}" in
+  "") ;;
+  --check) CHECK=1 ;;
+  *) echo "bundle-dist: unknown argument $1" >&2; exit 2 ;;
+esac
 
 fail() { echo "bundle-dist: $*" >&2; exit 1; }
 note() { echo "bundle-dist: $*"; }
@@ -71,6 +79,7 @@ if [ "$in_git" = 1 ]; then
     esac
   done < <(git -C "$WEB_DIR" ls-files site | grep -v '^site/dist' | sed 's#^site/##')
 fi
+[ "$CHECK" = 0 ] || { note "the page lists name every tracked page file"; exit 0; }
 # app.js fetches "dist/boards.tar" unconditionally, whatever ?dist= selects
 [ -f "$SITE/dist/boards.tar" ] ||
   fail "site/dist/boards.tar missing — run scripts/build-qemu.sh (or scripts/pack-boards.sh)"
