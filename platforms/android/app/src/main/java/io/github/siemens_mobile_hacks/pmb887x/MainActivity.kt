@@ -84,6 +84,9 @@ class MainActivity : Activity(), LinkListener {
     private val saves = HashMap<Int, Pair<Uri, OutputStream>>()
     private var saveSeq = 0
     private var hostHeader: JSONObject? = null   // a host message whose bytes come next
+    // a run the system ended with the app (Host.removeStaleRuns), told to
+    // the page's first caps() and then forgotten; io's thread only
+    private var runLost = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -93,7 +96,7 @@ class MainActivity : Activity(), LinkListener {
         fitInsets()
         if (!FEATURES.all(WebViewFeature::isFeatureSupported)) return fail(R.string.no_webview)
         if (!host.qemu.exists()) return fail(R.string.no_abi)
-        io.execute { host.removeStaleRuns() }
+        io.execute { runLost = host.removeStaleRuns() }
         WebView.setWebContentsDebuggingEnabled(host.dev)
         createWebView()
         if (Build.VERSION.SDK_INT >= 33) {
@@ -222,7 +225,9 @@ class MainActivity : Activity(), LinkListener {
                     val h = host.hello()
                     answer(reply, id, JSONObject()
                         .put("version", h.version).put("caps", h.caps)
-                        .put("link", "webmessage").put("pageAudio", true).put("host", "this device"))
+                        .put("link", "webmessage").put("pageAudio", true).put("host", "this device")
+                        .put("runLost", runLost))
+                    runLost = false
                 } catch (e: Exception) {
                     answer(reply, id, error = e.message ?: e.toString())
                 }

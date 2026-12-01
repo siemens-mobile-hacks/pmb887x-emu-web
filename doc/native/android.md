@@ -272,7 +272,11 @@ All of it is `platforms/android/app/src/main/java/.../MainActivity.kt`.
 `platforms/android/app/src/main/assets/host/pmb-native.js`, over a `pmbHost` object
 (`addWebMessageListener`, the same origin only).
 - `caps()` → `{ version, caps, link: "webmessage", pageAudio: true, host:
-  "this device", shell: "android" }`. The host's name replaces the GPRS
+  "this device", runLost, shell: "android" }`. `runLost` is true in the
+  first answer after the system ended the app with a run going: the start
+  found that run's directory (`Host.removeStaleRuns`), which a run that
+  ends any other way removes itself. The UI then says "The last run has
+  ended." (`B.s.runLost`). The host's name replaces the GPRS
   row's "this computer" (`site/ui/running.js:237`); `pmb-native.js` adds
   `shell`, which the UI's words for the app go by (section 6).
 - `open()` → a promise of a `MessagePort`. The host creates the channel

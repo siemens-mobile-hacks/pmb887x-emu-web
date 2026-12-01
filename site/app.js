@@ -4106,6 +4106,8 @@ const uiBridge = {
       suite: !!SUITE, runStartedAt,
       native: NATIVE,
       version: pageVersion,
+      // the Android app was ended, its run with it, while off screen
+      runLost: !!nativeInfo?.runLost,
       // what the UI calls the machine a native qemu runs on
       hostName: nativeInfo?.host ?? "this computer",
       // the app the page is in, as its caps name it: "electron", "android"
