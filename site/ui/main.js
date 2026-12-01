@@ -1237,9 +1237,12 @@ function tick() {
   R.tickRun();
   R.watchBooting();
   // one beat a second: the run time's while a guest runs (the countdowns
-  // shown with it read their wall clock at that draw), else the wall clock's
+  // shown with it read their wall clock at that draw), else the wall clock's.
+  // A recording's time is its own: a slow guest would skip its seconds.
   const run = U.S.run;
-  const sec = run?.firstFrame && run.secs != null ? `r${run.secs}` : `w${Math.floor(Date.now() / 1000)}`;
+  const rec = U.B.recMs();
+  const sec = (run?.firstFrame && run.secs != null ? `r${run.secs}` : `w${Math.floor(Date.now() / 1000)}`)
+    + (rec != null ? `/${Math.floor(rec / 1000)}` : "");
   if (U.timed === "frame" || (U.timed === "sec" && sec !== lastSec)) invalidate();
   lastSec = sec;
 }

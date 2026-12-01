@@ -2421,6 +2421,14 @@ let recorder = null;
 let recDone = [];     // run after the file has been handed over
 let recStill = 0;     // the interval asking for a frame of a still screen
 const REC_STILL_MS = 250;
+// A recording leaves out the time the phone is held (Pause, the web's
+// hidden-tab pause, the Android app off screen): MediaRecorder's own pause
+// drops that span from the file in Chromium and Firefox alike, so the video
+// goes on from the frame it stopped at. Its clock holds meanwhile.
+let recT0 = 0;        // performance.now() at the start
+let recHeldMs = 0;    // the time spent held so far
+let recHeldAt = null; // when the hold under way began
+const recMs = () => (recorder ? (recHeldAt ?? performance.now()) - recT0 - recHeldMs : null);
 const recSupported = typeof MediaRecorder !== "undefined";
 
 function say(msg) { $("live-region").textContent = msg; }
@@ -2480,25 +2488,27 @@ function startRecording() {
     recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
   }
   const chunks = [];
-  let t0 = 0;
   recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
   recorder.onstop = async () => {
     clearInterval(recStill);
     for (const t of stream.getTracks()) t.stop();
     endRecordSound();
+    const ms = recMs();
     recorder = null;
     render();
     const name = captureName() + recExt(mimeType);
     if (chunks.length) {
       const blob = new Blob(chunks, { type: mimeType || "video/webm" });
-      downloadBlob(await webmDuration(blob, performance.now() - t0).catch(() => blob), name);
+      downloadBlob(await webmDuration(blob, ms).catch(() => blob), name);
     }
     say("Recording saved");
     for (const after of recDone.splice(0)) after();
   };
   try {
     recorder.start();
-    t0 = performance.now();
+    recT0 = performance.now();
+    recHeldMs = 0;
+    recHeldAt = null;
   } catch (e) {
     // a recorder that never started never fires onstop either
     for (const t of stream.getTracks()) t.stop();
@@ -2508,11 +2518,33 @@ function startRecording() {
     say("Recording could not start");
     return;
   }
+  recStillGo();
+  syncRecHold();
+  render();
+  say("Recording started");
+}
+
+function recStillGo() {
   const still = () => ctx.drawImage(canvas, 0, 0, 1, 1, 0, 0, 1, 1);
   still();
   recStill = setInterval(still, REC_STILL_MS);
-  render();
-  say("Recording started");
+}
+
+function syncRecHold() {
+  if (!recorder || recorder.state === "inactive") return;
+  const hold = guestHeld() || pageAway;
+  if (hold && recorder.state === "recording") {
+    recorder.pause();
+    clearInterval(recStill);
+    recHeldAt = performance.now();
+  } else if (!hold && recorder.state === "paused") {
+    recorder.resume();
+    recHeldMs += performance.now() - recHeldAt;
+    recHeldAt = null;
+    // a screen that stays still after Resume still needs a frame to open
+    // the resumed part
+    recStillGo();
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -3619,6 +3651,7 @@ function holdGuest(user, auto) {
   }
   userPaused = user;
   autoPaused = auto;
+  syncRecHold();
   render();
 }
 const setPaused = (on) => holdGuest(!!on, autoPaused);
@@ -3969,9 +4002,13 @@ window.addEventListener("blur", releaseHeldKeys);
 document.addEventListener("visibilitychange", () => { if (document.hidden) releaseHeldKeys(); });
 // Off screen the Android app pauses the run and then the page's timers
 // (MainActivity.onStop): the page's sound and the mic go quiet first, not
-// left open for a paused phone. Back on screen, both resume.
+// left open for a paused phone. Back on screen, both resume, and so does a
+// recording, which held meanwhile.
 let micAway = false;
+let pageAway = false;
 globalThis.pmbNative?.onAway?.((away) => {
+  pageAway = away;
+  syncRecHold();
   if (away) {
     micAway = mic.on || mic.pending;
     mic.stop();
@@ -4256,6 +4293,9 @@ const uiBridge = {
     canvas.toBlob((b) => b && downloadBlob(b, captureName() + ".png"), "image/png");
   },
   record() { if (recorder) finishRecording(); else startRecording(); },
+  // how long the recording under way is (ms), its held time left out; null
+  // with none
+  recMs,
   downloadBlob,
   captureName,
   setSound,

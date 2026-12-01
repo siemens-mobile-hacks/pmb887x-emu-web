@@ -43,12 +43,16 @@ There is no other UI, no flag and no toggle.
   refuses (`setPaused` false) leaves the run as it was. Paused, the
   button reads Resume, the screen dims under "Paused" (the firmware font),
   and the titles and the bars' run time read `Paused 3:12`, the run time
-  held with the guest clock. Only Resume
+  held with the guest clock; on the phone layout the status bar does so
+  while recording too. Only Resume
   resumes: a tap on the screen does not. Keys pressed while paused are
   dropped, not kept for later; a key held at Pause goes up first, and
   typing still to go is dropped. The stall check and the slow warning skip
   the held time, and the HUD's lag starts over at Resume (`setPaused` in
-  app.js). The web pauses on its own while its tab is hidden, but only on
+  app.js). A recording leaves the held time out: `MediaRecorder.pause()`
+  while the guest is held (by either pause, or the Android app off
+  screen), so the file goes on from the last frame at Resume, and its
+  counter (`B.recMs()`) holds meanwhile. The web pauses on its own while its tab is hidden, but only on
   a touch-first device (`(hover: none) and (pointer: coarse)`, read when
   the tab goes hidden: phones and tablets), only after the first frame and
   not once Stop was pressed; back in view it resumes only that pause.

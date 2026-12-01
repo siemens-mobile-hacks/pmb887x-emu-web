@@ -526,10 +526,11 @@ function toggleRecord() {
   const a = document.activeElement;
   if (s.recording && a?.closest?.(".recbar")) S.focusAfter = '[data-test="open-controls"]';
   else if (s.recording && a?.closest?.(".fsx")) S.focusAfter = 'button[aria-label="Leave fullscreen"]';
-  S.recAt = s.recording ? null : performance.now();
   B.record();
 }
-const recTime = () => fmtRun(Math.floor((performance.now() - (U.S.recAt ?? performance.now())) / 1000));
+// the recording's own length: it holds while the phone is paused
+const recSecs = () => Math.floor((U.B.recMs() ?? 0) / 1000);
+const recTime = () => fmtRun(recSecs());
 
 const fsApi = () => !!document.documentElement.requestFullscreen;
 function enterFullscreen() {
@@ -1033,10 +1034,11 @@ function statusBar() {
   const { s, S } = U;
   const n = netState();
   const open = () => U.open("controls");
-  if (s.recording) {
+  // paused, the recording holds with the phone and the bar says Paused
+  if (s.recording && !s.paused) {
     return h("div", { class: "stbar recbar", key: "stbar", onClick: open },
       h("i", { class: "rsq", "aria-hidden": "true" }),
-      h("b", { class: "rt", "aria-label": `Recording, ${spokenRun(Math.floor((performance.now() - (S.recAt ?? performance.now())) / 1000))}` }, recTime()),
+      h("b", { class: "rt", "aria-label": `Recording, ${spokenRun(recSecs())}` }, recTime()),
       h("span", { class: "grow" }),
       h("button", { class: "wbtn", type: "button", onClick: (e) => { e.stopPropagation(); toggleRecord(); } }, "Stop recording"),
       h("button", { class: "open", type: "button", "aria-label": "Open the controls", "data-test": "open-controls", onClick: (e) => { e.stopPropagation(); open(); } }, icon("px9-chevd")));
