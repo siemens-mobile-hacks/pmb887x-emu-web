@@ -89,7 +89,6 @@ export function mount(B) {
   // elsewhere follows with the run time's redraw
   B.bus.addEventListener("serial", () => { if (U.S.layers.some((l) => l.id === "serial")) invalidate(); });
   B.bus.addEventListener("render", watchRun);
-  B.bus.addEventListener("render", sayRunLost);
   B.bus.addEventListener("cache", () => P.refreshCache());
   B.bus.addEventListener("startended", (e) => onStartEnded(e.detail));
   B.bus.addEventListener("net", R.onNet);
@@ -118,7 +117,6 @@ export function mount(B) {
   P.refreshCache();
   // a page error that came before this module did
   if (B.s.errorMsg) onError({ msg: B.s.errorMsg, block: B.s.startBlocked, final: B.s.errorFinal, retry: B.s.errorRetry });
-  sayRunLost();
   // a reload over our own history entries: back to the base one first, so
   // Back isn't spent on entries no screen stands for
   const was = history.state?.ui;
@@ -1221,19 +1219,6 @@ function exitNext(keys) {
   if (keys === "as-is") return "Its keys may not match the IMEI and ESN. Launch another phone, pick Recalculate keys under Own fullflash and start it again. If it still stops, the fullflash may be damaged.";
   return null;
 }
-
-// The Android app comes back after it was ended with a phone running: the
-// run it had is gone, which the start screen alone would not say. Android
-// ending it in the background is one way; a swipe from Recents, a force
-// stop or a crash leave the same trace, so the words don't say who did it.
-// Once, whenever the probe that says so answers
-function sayRunLost() {
-  if (runLostSaid || !U.B.s.runLost) return;
-  runLostSaid = true;
-  popup({ kind: "i", text: "The last run has ended.",
-    small: "The app was closed while the phone was running. Changes to the flash that weren't exported are gone." });
-}
-let runLostSaid = false;
 
 // What a Start notes while it runs: when its guest launched (Please
 // wait's 60 s note) and whether it was downloading (a failure's popup).

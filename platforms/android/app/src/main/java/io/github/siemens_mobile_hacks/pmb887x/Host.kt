@@ -43,18 +43,12 @@ class Host(private val ctx: Context) {
     }
 
     // what the system killed with the app last time (and the cache's, where
-    // runs were before); true when that was a run, which the page then says
-    // has ended: a run that ends any other way removes its own directory
-    fun removeStaleRuns(): Boolean {
-        var run = false
+    // runs were before)
+    fun removeStaleRuns() {
         for (d in listOf(runs, ctx.cacheDir)) {
             d.listFiles()?.filter { it.name.startsWith("run-") || it.name.startsWith("probe-") }
-                ?.forEach {
-                    if (it.name.startsWith("run-")) run = true
-                    it.deleteRecursively()
-                }
+                ?.forEach { it.deleteRecursively() }
         }
-        return run
     }
 
     // What the binary can do: its HELLO, read off a run with no machine, once
