@@ -44,6 +44,7 @@
 import { chromium } from "playwright-core";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "../lib/argv.mjs";
@@ -71,7 +72,17 @@ const FLASH = path.resolve(ROOT, a.opt("flash", (() => {
 })()));
 const PRESET = a.opt("preset", null);
 const SECS = Number(a.opt("secs", "120"));
-const ELECTRON = path.join(ROOT, "platforms", "desktop", "node_modules", "electron", "dist", process.platform === "win32" ? "electron.exe" : "electron");
+// wherever npm put the desktop workspace's Electron: hoisted to the root
+// node_modules, or beside the app
+const ELECTRON = (() => {
+  const exe = process.platform === "win32" ? "electron.exe" : "electron";
+  try {
+    const pkg = createRequire(path.join(ROOT, "platforms", "desktop", "package.json")).resolve("electron/package.json");
+    return path.join(path.dirname(pkg), "dist", exe);
+  } catch {
+    return path.join(ROOT, "node_modules", "electron", "dist", exe);
+  }
+})();
 const WINE = a.opt("wine", null);
 if (WINE && !APP) throw new Error("--wine runs a Windows app: give it --app");
 // what a wine process calls a host path: Z: is the host's root

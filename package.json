@@ -1,0 +1,9 @@
+{
+  "name": "pmb887x-web",
+  "private": true,
+  "description": "The emulator's page and its desktop app; tools/ holds the node checks and benchmarks",
+  "workspaces": [
+    "tools",
+    "platforms/desktop"
+  ]
+}

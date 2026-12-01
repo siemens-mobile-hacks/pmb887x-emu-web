@@ -338,7 +338,7 @@ still points one run at another binary.
     desktop/            the page as a desktop app (Electron) over a native
                         qemu with -display page: main.mjs, preload.cjs,
                         bridge.mjs (doc/native-ui.md, doc/page-protocol.md);
-                        `cd platforms/desktop && npm install && npx electron .`;
+                        `npm ci && npm start -w platforms/desktop`;
                         scripts/ builds and packs it (build-desktop.sh)
     android/            the page as an Android app (doc/android.md);
                         scripts/ cross-builds its qemu and the APKs

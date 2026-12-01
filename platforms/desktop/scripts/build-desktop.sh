@@ -493,15 +493,17 @@ pack() {
     die "the staged qemu is built from ${have:-an unknown source}, not $want: run $0 --target $TARGET qemu first"
   site_check
   cd "$WEB_DIR/platforms/desktop"
-  # node_modules as package-lock.json has it, after any change to it (an
-  # Electron bump): electron-builder packs node_modules/electron's
-  local lock
-  lock="$(sha256sum package-lock.json | cut -d' ' -f1)"
-  if [ "$(cat node_modules/.pmb-lock 2>/dev/null)" != "$lock" ]; then
-    npm ci
-    echo "$lock" > node_modules/.pmb-lock
+  # node_modules as the root package-lock.json has it, after any change to
+  # it (an Electron bump): electron-builder packs node_modules/electron's.
+  # Every workspace, since npm ci empties the root node_modules: the desktop
+  # alone would take the tools' packages away
+  local lock nm="$WEB_DIR/node_modules"
+  lock="$(sha256sum "$WEB_DIR/package-lock.json" | cut -d' ' -f1)"
+  if [ "$(cat "$nm/.pmb-lock" 2>/dev/null)" != "$lock" ] || [ ! -x "$nm/.bin/electron-builder" ]; then
+    (cd "$WEB_DIR" && npm ci)
+    echo "$lock" > "$nm/.pmb-lock"
   fi
-  local out="$BUILD/desktop-dist" eb=node_modules/.bin/electron-builder version dir app
+  local out="$BUILD/desktop-dist" eb="$nm/.bin/electron-builder" version dir app
   version="$(node -p 'require("./package.json").version')"
   PRODUCT="$(node -p 'require("./package.json").build.productName')"
   mkdir -p "$out"

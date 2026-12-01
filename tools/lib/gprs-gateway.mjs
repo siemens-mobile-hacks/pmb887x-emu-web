@@ -15,7 +15,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
-import { ROOT, TOOLS } from "./root.mjs";
+import { ROOT } from "./root.mjs";
 
 const SIBLING_DIR = path.join(ROOT, "..", "bts-emulator", "gprs-gw");
 const SUBMODULE_DIR = path.join(ROOT, "platforms", "web", "deploy", "gprs-gw", "bts-emulator", "gprs-gw");
@@ -42,7 +42,7 @@ export async function startGateway({ dir = GATEWAY_DIR, run, listen = "127.0.0.1
     helper, path.join(dir, "slirp-pipe.c")], { stdio: "inherit" });
   if (cc.status !== 0) throw new Error("cannot build slirp-pipe (gcc and libslirp-dev needed)");
   const gw = spawn(process.execPath, [path.join(dir, "server.mjs")], {
-    env: { ...process.env, NODE_PATH: path.join(TOOLS, "node_modules"),
+    env: { ...process.env, NODE_PATH: path.join(ROOT, "node_modules"),
       GPRS_GW_LISTEN: listen, GPRS_GW_HELPER: helper,
       GPRS_GW_STATE: path.join(run, "gateway-state.json"),
       ...(hostLoopback ? { SLIRP_HOST_LOOPBACK: "1" } : {}) },
