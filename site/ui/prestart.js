@@ -274,7 +274,7 @@ export function emulatorBodyDesk() {
 }
 
 // Start's soft key as a button, the counterpart of the running controls'
-// Stop phone, with the firmware's play picture (1130)
+// Stop, with the firmware's play picture (1130)
 function startPhoneBtn() {
   const hidden = presetHidden();
   return greenBtn({ text: "Start phone", test: "start-phone", disabled: !U.s.ready || hidden,

@@ -50,7 +50,7 @@ export async function pressStart(page) {
   if (await confirm.isVisible().catch(() => false)) await confirm.click();
 }
 
-// Stop as a user does: Stop phone (from the controls on a phone layout) and
+// Stop as a user does: Stop (from the controls on a phone layout) and
 // Stop in the question that follows; Stop or Cancel on Please wait
 export async function pressStop(page) {
   const stop = page.locator(`${sel("stop")}:visible`).first();

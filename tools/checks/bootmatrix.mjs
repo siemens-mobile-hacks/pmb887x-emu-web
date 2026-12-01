@@ -79,7 +79,7 @@ const WATCH = `
 
 const pages = [];
 for (const r of runs) {
-  // the desktop layout (at least 1268x621): Start and Stop phone in view
+  // the desktop layout (at least 1268x621): Start phone and Stop in view
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.on("pageerror", (e) => {
     console.log(`[${r.label}] pageerror: ${String(e).slice(0, 200)}`);

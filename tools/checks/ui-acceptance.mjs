@@ -873,7 +873,7 @@ if (!process.env.SKIP_BOOT) {
   // the controls
   await page.click(sel("open-controls"));
   await page.waitForTimeout(300);
-  ok("4.7 the controls open from the status bar, Stop phone first", await ev(page, () => {
+  ok("4.7 the controls open from the status bar, Stop first", await ev(page, () => {
     const c = document.getElementById("ui-controls");
     const first = c?.querySelector(".sbi > *");
     return !!c && first?.dataset.test === "stop";

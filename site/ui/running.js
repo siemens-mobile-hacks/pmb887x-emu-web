@@ -552,7 +552,7 @@ document.addEventListener("fullscreenchange", () => {
 function stopBtn() {
   const run = U.S.run;
   const stopping = !!run?.stopAt;
-  return greenBtn({ text: stopping ? "Stopping…" : "Stop phone", disabled: stopping, test: "stop",
+  return greenBtn({ text: stopping ? "Stopping…" : "Stop", disabled: stopping, test: "stop",
     iconEl: stopping ? null : h("i", { class: "stq" }), onClick: askStop });
 }
 
