@@ -219,13 +219,14 @@ commit:
 | `f2f49b5019` | the wasm audiodev | `4f3bc15b3a`, `9b7f9c3398`, `6e821e08b6`, `ab1b086728`, `e1d27d837b`, `a357f7ab05` | |
 | `c51deb3222` | the CFI flash writeback BH | merge `d7fab9092f` | |
 | `e200ab4779` | the SD card's wasm I/O | `9280184fb8`, `c4c0a62371` | |
+| `54e1a65af8` | a fix on top: `PAUSE` on and off report at once, even unchanged | | `0x703` |
 
 It boots only with bsp `e0a5937`, the board data of upstream's keypad rework
 (`key-matrix`/`key-switch` devices in place of the `[keyboard]` tables);
 the fork merges the same pair. The commits from `7c73d7c1eb` on are the
 fork's changes that leave qemu's core alone and fix no bug
 ([wasm-fast-paths.md](../web/wasm-fast-paths.md), "Moved to ui"). The
-Asyncify onlylist stays on the fork. The fork merges `ui` (`c91ea3e655`).
+Asyncify onlylist stays on the fork. The fork merges `ui` (`c91ea3e655`, then `99ac15f5ab` for the `PAUSE` fix).
 
 - **The code is the fork's.** `ui/page.c`, `page.h` and `page-ipc.c` are
   the fork's (`41f1722973`) code as `ui`'s reviews left it; the fork has
