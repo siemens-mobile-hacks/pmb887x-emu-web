@@ -1,7 +1,7 @@
 // Every relative link in the tracked Markdown files goes somewhere: to a
-// tracked file or directory, and an #anchor to a heading or an <a id> of
-// the Markdown file it names (GitHub's heading ids).  External links are
-// not followed.
+// tracked file or directory, and an #anchor to a heading or an element's
+// id in the Markdown file it names (GitHub's heading ids).  External links
+// are not followed.
 //   node tools/checks/doclinks.mjs [--root DIR]   exit 1 on a broken link
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
