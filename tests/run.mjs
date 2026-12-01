@@ -66,7 +66,7 @@ const KEEP = has("keep");
 const OUT = opt("out", "");
 
 // --- flash inventory --------------------------------------------------------
-// The fullflashes that currently work (README: s75, el71, c81, ke800, ke970).
+// The fullflashes that currently work.
 // `efa` = .cfi-efa sidecar (LG EFA/EEPROM block); qemu derives its path from
 // the fullflash, so it just has to sit next to it in fullflashes/.
 const INVENTORY = [

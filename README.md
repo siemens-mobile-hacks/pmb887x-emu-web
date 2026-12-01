@@ -25,6 +25,7 @@ The page's UI is in `site/ui/`, the modules it builds on in
 ```sh
 git submodule update --init    # not --recurse-submodules: pmb887x-emu's own qemu is ~1 GB, unused
 npm ci                         # the tools' and the desktop app's node packages
+(cd tools && PLAYWRIGHT_BROWSERS_PATH=$PWD/chrome npx playwright-core install chromium-headless-shell)
 make                           # lists the targets
 make web                       # the page into dist/
 make serve                     # dist/ over https on the LAN, in docker
@@ -39,21 +40,24 @@ printed address are the container's.
 
 What each build needs on a Linux x86_64 host:
 
-- **Web:** git, curl, python3, meson, ninja, pkg-config and node.
+- **Web:** git, curl, node, and what qemu's
+  `tests/docker/dockerfiles/emsdk-wasm64-cross.docker` installs, which
+  the build mirrors: a C compiler and make, autoconf, libtool, bison,
+  flex, pkg-config, python3, meson and ninja.
   `platforms/web/scripts/build-deps.sh` fetches emsdk 4.0.10 and builds
   glib, pixman, zlib and libffi for wasm64 into `build/deps/`. The first
   `make web` takes 30–60 minutes; later ones reuse that. The bundle's
-  prerendered start screen needs Playwright's chromium (the install line
-  is at the top of [diagnostics.md](doc/web/diagnostics.md)); `PRERENDER=0`
-  bundles without it.
+  prerendered start screen needs the chromium of the third line above;
+  `PRERENDER=0` bundles without it.
 - **Desktop:** `make web` first, since the apps take the Siemens key
-  module from `site/dist/`, and the host's clang and lld. The Ubuntu
-  24.04 root, llvm-mingw, MSYS2's libraries and zig are downloaded,
-  pinned by SHA-256. Linux arm64 needs `qemu-user` for its
-  checks, the macOS targets `hfsprogs`, the Windows ones wine
-  (`platforms/desktop/scripts/desktop-wine.sh setup`). The Linux builds
-  train a PGO profile on the presets (470 MB, x86_64 only); `PGO=0` skips
-  it. Packages land in `build/desktop-dist/`.
+  module from `site/dist/`, and the host's clang, lld and LLVM tools,
+  patchelf and dpkg-dev. The Ubuntu 24.04 root, llvm-mingw, MSYS2's
+  libraries and zig are downloaded, pinned by SHA-256. Linux arm64 needs
+  `qemu-user` for its checks, the macOS targets `hfsprogs` and cmake, the
+  Windows ones wine (`platforms/desktop/scripts/desktop-wine.sh setup`).
+  The Linux builds train a PGO profile on the presets (470 MB of
+  downloads, on an x86_64 host only); `PGO=0` skips it. Packages land in
+  `build/desktop-dist/`.
 - **Android:** `make web` first, as for the desktop, and JDK 17 or newer.
   The NDK, SDK platform, build-tools and Gradle are downloaded, pinned by
   SHA-256; using them is subject to the Android SDK licence, which the
@@ -127,7 +131,7 @@ table:
 The rest of the loop:
 
 - `platforms/web/scripts/ninja-fast.sh` rebuilds the wasm engine
-  incrementally into `site/dist/`. After editing `site/`,
+  incrementally into `site/dist/`. After that, or after editing `site/`,
   `platforms/web/scripts/bundle-dist.sh` refreshes `dist/`, which
   `make serve` serves as it is.
 - `scripts/build-native.sh` builds a native qemu from `qemu-wasm/`, and
