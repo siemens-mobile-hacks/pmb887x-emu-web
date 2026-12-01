@@ -257,7 +257,8 @@ the browser. These keep that from coming out as stutter:
 Muting is not the same as having no audiodev: the backend keeps consuming
 at the nominal rate when nobody listens, so a mute drops audio instead of
 stalling the phone. `?sound=off` leaves the machine without an audiodev at
-all, which is what the benchmarks use.
+all. `lockstep-wasm.mjs` uses it, since the native leg it is compared with
+has none; the benchmarks keep the sound on and measure it.
 
 To check it, `tools/probes/audioprobe.mjs` plays the sound path
 (`TOGGLE_AT=` exercises mute and unmute):
