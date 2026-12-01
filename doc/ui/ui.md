@@ -287,7 +287,8 @@ recalculating the keys. Closing or reloading the tab never asks.
 
 - Every screen, menu and popup pushes a history entry, except a popup
   that opens without a gesture (a stall, a card failure, an error) and a
-  blocking error. The Android app's Back asks the UI first (the bus's
+  blocking error. Please wait has one too, so Back cancels a start made
+  from the start screen, where no entry lies under it. The Android app's Back asks the UI first (the bus's
   cancelable `back` event), which closes such a popup itself. Back closes the topmost; during Please wait it stops or
   cancels the start. The page has no entry of its own, so at the top Back
   leaves the page, whatever the phone is doing. Each entry carries its

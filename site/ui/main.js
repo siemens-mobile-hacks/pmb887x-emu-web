@@ -753,10 +753,12 @@ function onMouseDown(e) {
 let histDepth = 0, histIgnore = 0, histReady = true;
 // an entry per screen, menu and popup over the page, so Back closes them; the
 // page itself has none, so Back at the top always leaves it (owner), also
-// while a phone runs
+// while a phone runs. Please wait has one too: Back cancels the start, also
+// one made from the start screen, which has no entry under it to go back over.
 function wantedDepth() {
   const S = U.S;
-  return S.layers.length + S.popups.filter((p) => !p.noHist).length + (S.menu ? 1 : 0);
+  return S.layers.length + S.popups.filter((p) => !p.noHist).length + (S.menu ? 1 : 0)
+    + (phase() === "starting" ? 1 : 0);
 }
 function syncHistory() {
   if (!histReady) return;
