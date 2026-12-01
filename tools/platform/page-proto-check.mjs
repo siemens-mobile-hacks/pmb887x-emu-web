@@ -310,9 +310,12 @@ async function waitExit(q, ms) {
 // the boot of scripts/run-native.sh (vcpu-timers clock, SIM, ONLINE), with
 // the serial and the GSM cell's relay on the page's chardevs.  A qemu
 // without the fork's features (ui, qemu-native/: --caps 0x703) has neither the
-// banked clock nor the relay: it boots with icount (on plain multi-threaded
-// TCG the S75 plays no power-on jingle for REC to catch) and a cell of its
-// own.
+// bank nor the relay: it runs the plain vcpu-timers clock, the apps' own
+// (platforms/desktop/bridge.mjs nativeArgs, Bridge.kt FORK_CLOCK), and a cell
+// of its own.  Not icount: shift=auto gives a slow host's guest fewer
+// instructions per guest second, so the jingle comes late or not at all.
+const ACCEL = "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on"
+  .split(",").filter((p) => WANT_CAPS & 0x40 || !/^vcpu-timers-(bank|idle-lead)=/.test(p)).join(",");
 function bootArgs(extra = [], board = opt.board, flash = opt.flash) {
   const config = path.join(BOARDS, `${board}.toml`);
   if (!fs.existsSync(config)) throw new Error(`no board config ${config}`);
@@ -321,9 +324,7 @@ function bootArgs(extra = [], board = opt.board, flash = opt.flash) {
     env: { PMB887X_BOARD: phone ? `${PHONE_DIR}/board/${board}.toml` : config, PMB887X_STARTUP: "ONLINE", ...otpEnv() },
     args: [
       "-machine", "pmb887x,gsm-network=gsm0",
-      ...(WANT_CAPS & 0x40
-        ? ["-accel", "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on"]
-        : ["-accel", "tcg", "-icount", "shift=auto,sleep=on"]),
+      "-accel", ACCEL,
       // never writable: the firmware would rewrite the shared image's FFS
       "-drive", `if=pflash,format=raw,file=${onPhone(flash)},readonly=on`,
       "-chardev", "page-serial,id=ser", "-serial", "chardev:ser",
@@ -630,14 +631,25 @@ async function main() {
     L.send(T.ACCESSORY, Buffer.concat([u32(seq), Buffer.from(profile)]));
     await L.until(() => st.last.cmdSeqDone === seq, 5000);
     const vCmd = st.last.cmdSeqDone === seq ? st.last.vclock : null;
+    // Without the fork's fix (47afbc2b85, doc/README.md "Fork-only bug
+    // fixes" 6) a stopped vCPU releases the clock as in WFI: a read in the
+    // pause may be ahead by the guest's lag, at most
+    // CPU_CLOCK_OWNER_LAG_MAX_NS.
+    const slack = WANT_CAPS & 0x40 ? 0n : 100_000_000n;
+    // the guest runs again: STATUS after PAUSE off, past the command's,
+    // which was itself past v1
+    const from = vCmd ?? v1, nOff = st.status.length, tOff = Date.now();
     L.send(T.PAUSE, Buffer.from([0]));
-    await L.until(() => st.last.vclock > v1, 10000);
-    const v2 = st.last.vclock;
-    check("PAUSE: guest time holds, and goes on after", v1 === v0 && vCmd === v0 && v2 > v1,
+    const went = () => st.status.slice(nOff).find((s) => s.vclock >= from + 100_000_000n);
+    await L.until(() => went(), 10000);
+    const v2 = went()?.vclock ?? st.last.vclock;
+    check("PAUSE: guest time holds, and goes on after",
+      v1 === v0 && vCmd !== null && vCmd >= v0 && vCmd - v0 <= slack && v2 - from >= 100_000_000n,
       `${(Number(v1 - v0) / 1e6).toFixed(1)} ms of guest time in 2 s paused` +
       `${stall ? " (after a 300 ms stall)" : ""}, ` +
-      `${vCmd === null ? "no STATUS for a command" : `${(Number(vCmd - v0) / 1e3).toFixed(0)} us by a command's`}, ` +
-      `${(Number(v2 - v1) / 1e6).toFixed(1)} ms after PAUSE off`);
+      `${vCmd === null ? "no STATUS for a command" : `${(Number(vCmd - v0) / 1e3).toFixed(0)} us by a command's` +
+        `${slack ? " (<= 100 ms: ui)" : ""}`}, ` +
+      `${(Number(v2 - from) / 1e6).toFixed(1)} ms in ${Date.now() - tOff} ms after PAUSE off`);
     // the STATUS tick alone was 50 a second, the console poll up to 60
     const perSec = c0 !== null && c1 !== null ? (c1 - c0) / 2 : null;
     check("PAUSE: qemu sends no STATUS and stays quiet while paused", n1 === n0 && (perSec === null || perSec < 20),
