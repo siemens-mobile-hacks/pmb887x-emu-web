@@ -762,7 +762,9 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
 .lay-phone.land .exitpop .ehd img { height: 60px; margin-bottom: 0; object-fit: cover; }
 .lay-phone.land .exitpop .ehd p { padding-top: 0; }
 .lay-phone.land .exitpop .ehd small { margin-top: 2px; }
-.exitpop .tt { background: rgba(165,174,132,.8); border: 0; }
+/* opaque: the firmware's own heading sits right under it on the last
+   screen, and showed through its title */
+.exitpop .tt { background: #a5ae84; border: 0; }
 .exitpop .tt .tn { color: #e6ead8; text-shadow: none; }
 .exitpop .eb { background: rgba(255,255,247,.72); min-height: 0; display: flex; flex-direction: column; }
 .exitpop .ehd { display: flex; gap: 16px; align-items: center; padding: 14px 4px 12px; }
