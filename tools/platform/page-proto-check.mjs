@@ -374,7 +374,15 @@ async function qmpOpen(where) {
     }
   });
   sock.resume();
+  // a qemu that died never answers; left waiting, node runs out of work under
+  // the await and quits with exit 13 instead of reporting the death
+  let closed = false;
+  sock.on("close", () => {
+    closed = true;
+    for (const r of pending.splice(0)) r({ error: { desc: "QMP connection closed" } });
+  });
   const cmd = (execute, args) => new Promise((r) => {
+    if (closed) return r({ error: { desc: "QMP connection closed" } });
     pending.push(r);
     sock.write(JSON.stringify(args ? { execute, arguments: args } : { execute }) + "\n");
   });
@@ -590,6 +598,8 @@ async function main() {
       `${strange.sd0 ?? "empty"}${/not the card's image/.test(strange.said) ? " (refused)" : ""}, in: ${inserted && path.basename(inserted)}`);
   }
   qmp?.close();
+  const died = await waitExit(q, 0);
+  if (died) throw new Error(`qemu ended during the run: exit=${died.code} sig=${died.sig}; ${q.stderr().slice(-300)}`);
 
   // the relay link: open, the cell's keepalive comes as CHAN 1, close
   if (WANT_CAPS & 0x10) {
