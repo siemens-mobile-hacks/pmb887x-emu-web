@@ -2254,6 +2254,9 @@ async function cardPush(m) {
       await cardWait(m, d0 + 2);
     }
   }
+  // a Stop during the pull or the rebuild left the card out, and the
+  // stopped engine is no base for the next writes
+  if (liveEmu() !== m) throw CARD_GONE;
   // the new image is the base; what the phone writes from now on is pulled
   cardWrites = m.cardWrites();
   cardDirty = false;
