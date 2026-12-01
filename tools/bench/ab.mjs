@@ -1,6 +1,6 @@
 // A/B boot-survival check against the page's default build (site/dist/).
 //
-//   node ab.mjs [variant ...]      (default: fast)
+//   node tools/bench/ab.mjs [variant ...]      (default: fast)
 //
 // Variants are booted in PARALLEL TABS of one browser (the old workflow ran
 // them one after another, each with a fixed 35 s wait). Named variants:
@@ -8,7 +8,7 @@
 //                                       param: serve.mjs revalidates every file
 //                                       by ETag, so nothing needs busting)
 //   key=value     any other token     — appended as a query param (e.g. bank=0)
-// Repeat a variant (e.g. `node ab.mjs fast fast`) to get two parallel samples
+// Repeat a variant (e.g. `node tools/bench/ab.mjs fast fast`) to get two parallel samples
 // of the same build — replaces the old "run it twice to be sure".
 //
 // Verdict per variant (exit code 1 only if some variant FAILs):

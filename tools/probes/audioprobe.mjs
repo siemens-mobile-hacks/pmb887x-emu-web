@@ -15,7 +15,7 @@
 // toggle checks that playback comes back.
 //
 // Usage: TESTFLASH=<fullflash> [PORT=8080] [MAX=120] [DIST=dist] \
-//        [TOGGLE_AT=20,30] node audioprobe.mjs [extraQuery]
+//        [TOGGLE_AT=20,30] node tools/probes/audioprobe.mjs [extraQuery]
 import { chromium } from "playwright-core";
 import { files as fullflashFiles } from "../lib/testflash.mjs";
 import { bootOwnFlash, clickControl, QEMULOG_COUNT, QEMULOG_SINCE } from "../lib/page.mjs";

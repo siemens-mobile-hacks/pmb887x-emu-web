@@ -6,7 +6,7 @@
 //   node tools/platform/desktop-bridge-check.mjs [--qemu PATH] [--flash FILE] [--secs 20]
 //
 // Any Node runs it, Windows' too (under wine: wine node.exe
-// tools\desktop-bridge-check.mjs), so it checks the Windows link (loopback
+// tools\platform\desktop-bridge-check.mjs), so it checks the Windows link (loopback
 // TCP, the token in HELLO) and its paths: the run directory sits under a
 // folder named in letters outside the ANSI code page, as many users'
 // C:\Users\<name>\AppData\Local\Temp is, and elsewhere also deeper than

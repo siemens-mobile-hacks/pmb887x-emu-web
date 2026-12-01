@@ -40,7 +40,7 @@ const { values: opt, positionals } = parseArgs({
 });
 const GUEST_NS = Number(opt.guest) * 1e9, MAX_WALL = Number(opt["max-wall"]);
 if (!opt.qemu || !positionals.length || !(GUEST_NS > 0) || !(MAX_WALL > 0)) {
-  console.error("usage: pgo-train.mjs --qemu PATH [--guest 40] [--max-wall 300] BOARD=FLASH...");
+  console.error("usage: node tools/build/pgo-train.mjs --qemu PATH [--guest 40] [--max-wall 300] BOARD=FLASH...");
   process.exit(2);
 }
 

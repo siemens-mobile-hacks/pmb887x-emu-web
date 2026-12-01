@@ -59,7 +59,7 @@ const phones = {
 const phoneName = positional[0];
 const ph = phones[phoneName];
 if (!ph) {
-  console.error(`usage: node bootbench.mjs <${Object.keys(phones).join("|")}> [dists] [--runs N] [--warm]`);
+  console.error(`usage: node tools/bench/bootbench.mjs <${Object.keys(phones).join("|")}> [dists] [--runs N] [--warm]`);
   process.exit(2);
 }
 const dists = (positional[1] || "dist").split(",");

@@ -1,7 +1,7 @@
 // Profile the wasm worker(s): launch a persistent chromium server, drive the
 // page via playwright, and speak raw flat CDP over the devtools websocket to
 // attach Profiler to emscripten's module workers.
-// Usage: node wprof2.mjs [seconds] [query] [sampleIntervalUs]
+// Usage: node tools/bench/wprof2.mjs [seconds] [query] [sampleIntervalUs]
 import { chromium } from "playwright-core";
 import { files as fullflashFiles } from "../lib/testflash.mjs";
 import WebSocket from "ws";

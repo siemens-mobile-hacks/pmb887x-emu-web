@@ -1,5 +1,5 @@
 // Client for tools/dev/session.mjs (the persistent wasm-qemu browser session).
-//   node ctl.mjs <command> [args...]
+//   node tools/dev/ctl.mjs <command> [args...]
 // Prints the session's compact reply; nonzero exit on error.
 // Commands: boot reload status status-json wait rate serial shot key keys eval quit
 // (see tools/dev/session.mjs header for details)
@@ -10,7 +10,7 @@ import { TOOLS } from "../lib/root.mjs";
 const SOCK = path.join(TOOLS, ".session.sock");
 const [cmd, ...args] = process.argv.slice(2);
 if (!cmd) {
-  console.error("usage: node ctl.mjs <command> [args...]  (boot|status|wait|rate|serial|shot|key|keys|eval|reload|quit)");
+  console.error("usage: node tools/dev/ctl.mjs <command> [args...]  (boot|status|wait|rate|serial|shot|key|keys|eval|reload|quit)");
   process.exit(2);
 }
 

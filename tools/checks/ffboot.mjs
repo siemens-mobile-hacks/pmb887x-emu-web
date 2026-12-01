@@ -1,7 +1,7 @@
 // Boot a dist in Playwright's Firefox (or chromium with BROWSER=chromium),
 // sampling vclock/insns/RSS and capturing console errors — the
 // cross-browser smoke for the wasm64 backend (Firefox OOM repro).
-// Usage: [BROWSER=firefox|chromium] [PORT=8080] [MAX=180] node ffboot.mjs [--flash id] [dist] [extraQ]
+// Usage: [BROWSER=firefox|chromium] [PORT=8080] [MAX=180] node tools/checks/ffboot.mjs [--flash id] [dist] [extraQ]
 // --flash: a tools/lib/boards.mjs id (the gate pins one); without it the
 // test fullflash (TESTFLASH or tools/testflash.local.json)
 import { firefox, chromium } from "playwright-core";

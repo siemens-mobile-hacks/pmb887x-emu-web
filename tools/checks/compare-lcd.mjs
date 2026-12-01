@@ -1,8 +1,8 @@
 // Boots ONLINE, soaks to the idle screen, then compares the live LCD canvas
 // against a reference LCD dump pixel-wise (for example
 // tools/test_targets/S75v40lg1_idle.png when the test flash is S75v40lg1).
-//   PORT=8080 node compare-lcd.mjs <secs> <reference.png>
-//   UPDATE=1 node compare-lcd.mjs <secs> <reference.png>   # retake it
+//   PORT=8080 node tools/checks/compare-lcd.mjs <secs> <reference.png>
+//   UPDATE=1 node tools/checks/compare-lcd.mjs <secs> <reference.png>   # retake it
 // It boots the test fullflash (tools/lib/testflash.mjs), so the reference must be
 // of that same flash: TESTFLASH=fullflashes/S75v40lg1.bin for the S75 one.
 // The guest clock starts at RTC (default 2026-01-01T12:00:00) and follows
@@ -17,7 +17,7 @@ import { bootOwnFlash, bounded, pageCall, PageUnresponsive } from "../lib/page.m
 
 const secs = Number(process.argv[2] || 300);
 if (!process.argv[3]) {
-  console.error("usage: node compare-lcd.mjs <secs> <reference.png>");
+  console.error("usage: node tools/checks/compare-lcd.mjs <secs> <reference.png>");
   process.exit(2);
 }
 const update = process.env.UPDATE === "1";

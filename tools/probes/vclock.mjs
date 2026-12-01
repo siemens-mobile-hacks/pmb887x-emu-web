@@ -1,6 +1,6 @@
 // Measures guest virtual-clock progression in the browser for page query
 // variants (bank=0, idlelead=0, ...).
-//   node vclock.mjs [query] [totalSeconds] [intervalSeconds]
+//   node tools/probes/vclock.mjs [query] [totalSeconds] [intervalSeconds]
 import { chromium } from "playwright-core";
 import { files as fullflashFiles } from "../lib/testflash.mjs";
 import { bootOwnFlash } from "../lib/page.mjs";

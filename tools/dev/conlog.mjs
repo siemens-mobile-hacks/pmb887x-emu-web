@@ -1,6 +1,6 @@
 // Boot a dist and capture qemu console lines matching a prefix.
 //   PORT=8080 MATCH=COSTACK EXTRA_Q="env=QEMU_COSTACK=1" \
-//     node conlog.mjs <secs>
+//     node tools/dev/conlog.mjs <secs>
 import { chromium } from "playwright-core";
 import { files } from "../lib/testflash.mjs";
 import { bootOwnFlash } from "../lib/page.mjs";

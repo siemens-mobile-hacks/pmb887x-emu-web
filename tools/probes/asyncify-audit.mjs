@@ -32,7 +32,7 @@ import { ROOT } from "../lib/root.mjs";
 const log = process.argv[2];
 const dist = process.argv[3];
 if (!log || !dist) {
-  console.error("usage: asyncify-audit.mjs <costack.txt> <dist>");
+  console.error("usage: node tools/probes/asyncify-audit.mjs <costack.txt> <dist>");
   console.error("  <dist> must be the snapshot the log was captured from");
   process.exit(2);
 }

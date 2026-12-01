@@ -1,5 +1,5 @@
 // Boots one fullflash through each Advanced ▸ Siemens keys mode and reports
-// what the firmware made of it — the browser half of tools/recalc-check.mjs.
+// what the firmware made of it — the browser half of tools/checks/recalc-check.mjs.
 //
 //   node tools/checks/keysboot.mjs [--flash path] [--device siemens-s75]
 //                           [--modes recalc,recover-esn,as-is] [--secs 60]

@@ -1,6 +1,6 @@
 // Run the phase-0a guest op-suite on a wasm page and print the serial log.
 //
-//   node tcgisa.mjs [port] [dist] [outfile] [ENV=VAL ...]
+//   node tools/checks/tcgisa.mjs [port] [dist] [outfile] [ENV=VAL ...]
 //
 // The suite *image* comes from site/dist/tcgisa.bin, or TCGISA_IMAGE (a
 // path under site/); the *engine* is whichever dist the page is pointed

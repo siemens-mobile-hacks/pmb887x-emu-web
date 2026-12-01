@@ -199,7 +199,7 @@ scenarios.video = {
 };
 const sc = scenarios[scenarioName];
 if (!sc) {
-  console.error(`usage: node scenebench.mjs <${Object.keys(scenarios).join("|")}> [dists] [--runs N] [--measure S]`);
+  console.error(`usage: node tools/bench/scenebench.mjs <${Object.keys(scenarios).join("|")}> [dists] [--runs N] [--measure S]`);
   process.exit(2);
 }
 const measureS = Number(opt("measure", sc.measure));

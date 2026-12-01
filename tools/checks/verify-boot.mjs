@@ -1,5 +1,5 @@
 // Verify a wasm-qemu build boots correctly + report guest insn rate.
-//   node verify-boot.mjs <tag> <seconds> [port]
+//   node tools/checks/verify-boot.mjs <tag> <seconds> [port]
 // FAIL if serial shows the early boot-ROM abort (FILE: flash), on a
 // firmware EXIT, an error the page shows or throws, qemu exiting, a renderer
 // crash or a page that stops answering, and if the guest never started or

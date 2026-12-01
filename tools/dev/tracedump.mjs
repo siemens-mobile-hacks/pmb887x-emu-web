@@ -1,5 +1,5 @@
 // Boots with ?trace=...&debug=1 and prints the qemu log lines.
-//   node tracedump.mjs <query> <waitSeconds> <maxLines>
+//   node tools/dev/tracedump.mjs <query> <waitSeconds> <maxLines>
 import { chromium } from "playwright-core";
 import { files as fullflashFiles } from "../lib/testflash.mjs";
 import { bootOwnFlash } from "../lib/page.mjs";

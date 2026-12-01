@@ -150,7 +150,7 @@ const PROBE = `(() => {
 // a page whose main thread is stuck never answers an evaluate, and wait
 // would poll it forever
 async function probe() {
-  if (!page) throw new Error("no page — run: node ctl.mjs boot");
+  if (!page) throw new Error("no page — run: node tools/dev/ctl.mjs boot");
   return pageCall(page.evaluate(PROBE), "probe");
 }
 

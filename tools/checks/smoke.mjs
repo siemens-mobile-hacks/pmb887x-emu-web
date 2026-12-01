@@ -1,5 +1,5 @@
 // Headless smoke test: load the page, click Start, log console output.
-//   node smoke.mjs [waitSeconds] [fullflash]
+//   node tools/checks/smoke.mjs [waitSeconds] [fullflash]
 import { chromium } from "playwright-core";
 import { withSidecar } from "../lib/boards.mjs";
 import { bootOwnFlash, sel } from "../lib/page.mjs";
