@@ -31,8 +31,9 @@
 #
 # lint is the unit tests, bash -n, node --check, py_compile, the page's
 # preload list, bundle-dist's page lists, the compose files, the untracked
-# handoff folder, the docs' links and the layers' boundaries; a new static
-# check is one more row of the lint tier below.  quick has 7 jobs, keep 14 and close
+# handoff folder, the docs' links, the layers' boundaries and make -n of
+# each Makefile target; a new static check is one more row of the lint
+# tier below.  quick has 7 jobs, keep 14 and close
 # 23 (--list names them).  Measured on
 # this host (32 cores) at aa89576 (2026-11-14): close took 905 s, against
 # 2631 s for its jobs one after another, which is the whole point.  It is
@@ -146,6 +147,7 @@ JOBS=(
   "compose|lint|no|120|gate_lint_compose"
   "doclinks|lint|no|60|node '$ROOT/tools/checks/doclinks.mjs'"
   "boundaries|lint|no|60|node '$ROOT/tools/checks/boundaries.mjs'"
+  "make|lint|no|60|gate_lint_make"
   "opsuite|quick keep close|no|600|PORT_TCG=$PORT_TCG WASM=1 TCGISA_DIST=$DIST bash '$ROOT/scripts/run-tcg-isa.sh'"
   "boot-s75|quick keep close|yes|600|node '$ROOT/tools/checks/bootcheck.mjs' --port $PORT --dist $DIST --secs 150 --flash s75"
   "boot-el71|quick keep close|yes|600|node '$ROOT/tools/checks/bootcheck.mjs' --port $PORT --dist $DIST --secs 150 --flash el71"
@@ -259,6 +261,23 @@ gate_lint_compose() {
   return "$rc"
 }
 
+# The Makefile's targets: each one in .PHONY has a help line and the other
+# way round, and make -n resolves each (it runs nothing but a sub-make's -n)
+gate_lint_make() {
+  command -v make >/dev/null || { echo "gate: no make here"; return 77; }
+  cd "$ROOT" || return 1
+  local t rc=0 helped phony
+  helped="$(sed -n 's/^\([a-z0-9-]*\):.*## .*/\1/p' Makefile | sort)"
+  phony="$(make -pn help 2>/dev/null | sed -n 's/^\.PHONY: //p' | tr ' ' '\n' | grep . | sort)"
+  [ "$helped" = "$phony" ] ||
+    { echo "gate: .PHONY and the help lines differ:"; diff <(echo "$phony") <(echo "$helped"); rc=1; }
+  make -s help >/dev/null || rc=1
+  for t in $helped; do
+    make -n "$t" >/dev/null || { echo "gate: make -n $t failed"; rc=1; }
+  done
+  return "$rc"
+}
+
 # The apps jobs run their commands through gate_step, which only prints
 # them under --dry-run.  A step the job could not take (no device) is
 # written to GATE_NOTE, which the verdict table shows.
@@ -357,7 +376,7 @@ gate_android_device() {
 GATE_BUILD="$(realpath -m -- "${WEB_BUILD:-$ROOT/build}")"
 
 # a job runs in a bash of its own under timeout
-export -f gate_firefox gate_lint_sh lint_js_file gate_lint_js gate_lint_py gate_lint_handoff gate_lint_compose \
+export -f gate_firefox gate_lint_sh lint_js_file gate_lint_js gate_lint_py gate_lint_handoff gate_lint_compose gate_lint_make \
   gate_step gate_apps_web gate_apps_desktop gate_apps_android gate_apk gate_device_phone gate_device_emulator \
   gate_android_device
 export ROOT DIST ADB_RELAY APP_CAPS GATE_BUILD
