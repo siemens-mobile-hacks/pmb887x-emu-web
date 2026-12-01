@@ -253,6 +253,29 @@ vcpu-timers.
   because of P4's pc-store drop.
 - A3's CF_PCREL-off exists only for inlining.
 
+## Moved to ui
+
+Since 2026-11-30 the fork merges the qemu branch `ui` (the apps' qemu,
+`qemu-native/`; [README.md](README.md), "Sources and pins"), which now
+carries these porting necessities in place of the fork (merge
+`02a18a16c8`). None is a fast path, and every row above stays on the fork.
+
+- `-display page`: `ui/page.c`, `page.h`, `page-ipc.c` and the output
+  mute;
+- `audio/wasmaudio.c` and its registration (`CONFIG_AUDIO_WASM`);
+- the CFI flash writeback BH (`cfi_flash_writeback_timer`);
+- `hw/sd/sd.c`'s emscripten I/O path and `hw/sd/sd-wasm.c`;
+- `configs/meson/asyncify-only.txt`;
+- the builds without POSIX shared memory, with Android's heap tags off, on
+  macOS without host block devices and on x86_64 clang for Windows.
+
+A change to one of these is made on `ui`, then merged. On `ui` alone they
+are inert, built for emscripten only, and `ui`'s own emscripten build
+(upstream's, with TCI) stops in `hw/sd`: its emscripten path calls the
+fork's `qemu_coroutine_current_thread_forbidden()` and
+`bql_unlock_for_wait()`. The emscripten threading, `page-wasm.c`, `page-fork.c` and the
+wasm64 backend (B1) are core or fork features, and stay on the fork.
+
 ## Returned to upstream
 
 These were fork code once. Each was removed because the removal measured

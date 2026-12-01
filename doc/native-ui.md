@@ -6,8 +6,9 @@ In this repo: the page's native engine (`site/engine-native.js`), the
 desktop shell (`desktop/`), its packaging (`scripts/build-desktop.sh`,
 section 10) and the protocol both sides speak
 ([page-protocol.md](page-protocol.md)). In this fork's qemu: `-display page`
-and the output mute (section 4). The same ported onto upstream master (qemu
-branch `page-upstream`) runs the app without the fork's features.
+and the output mute (section 4). The same ported onto upstream master, the
+qemu branch `ui` (the `qemu-native/` submodule), is the qemu the desktop and
+Android apps ship, without the fork's features.
 Recordings keep the sound qemu plays (section 6). The relay on the desktop,
 runs on real Windows and Macs, signing, CI and upstreaming are still ahead
 (section 12). Android, with the
@@ -113,8 +114,8 @@ them. On upstream's qemu the app runs without those rows.
 
 **Where things live.** This repo is the UI part: the page, the engine
 adapter and the Electron shell are built and released here. qemu-pmb887x
-gets `-display page` and the output mute: the qemu branch `page-upstream`
-is the candidate (section 4).
+gets `-display page` and the output mute: the qemu branch `ui` holds them
+(section 4).
 
 ## 3. What the page needs from an engine
 
@@ -139,7 +140,7 @@ engine (`site/engine-wasm.js`) makes the members of:
 
 The table lists what each feature takes. The last column is upstream qemu
 master (`827e5a7e62`, 2026-11-24); "with `-display page`" means with the
-port on the qemu branch `page-upstream` (section 4). pmb887x-emu pins an
+port on the qemu branch `ui` (section 4). pmb887x-emu pins an
 older `3403936c99`.
 
 | Feature | wasm today | native | upstream qemu |
@@ -190,26 +191,33 @@ line (qemu branch `wasm-browser-port`):
   take; `page-ipc.c` never includes `page-fork.h`, and the UI drops what the
   caps lack.
 
-**On upstream master: the qemu branch `page-upstream`**, from `827e5a7e62`
-in the submodule's repository (worktree `build/qemu-upstream-page`, not
-pushed), one commit per mechanism:
+**On upstream master: the qemu branch `ui`**, siemens-mobile-hacks', the
+`qemu-native/` submodule ([README.md](README.md), "Sources and pins"), one
+commit per mechanism, first written on `827e5a7e62` as the local branch
+`page-upstream`:
 
 | Commit | Adds | HELLO caps |
 |---|---|---|
-| `1e997250e5` | `ui/page.c`, `page.h`, `page-ipc.c` as of the fork's `e0fe2217ae`; `CONFIG_PAGE_DISPLAY`; the QAPI display `page` | `0x3`: KEYS_TIMED, ACCESSORY |
-| `adab0e4b48` | the output mute (`audio_set_output_muted`), `MUTE` | `0x103` |
-| `fb1d83e0e0` | `REC`, `REC_AUDIO` | `0x303` |
-| `2c4665b6f9` | `REC_AUDIO`'s `END` (the fork's `d5cdf391b9`) | `0x303` |
-| `f5dc5905a7` | `PAUSE` (`d7cdfa36b1`) | `0x703` |
-| `dd270263d8` | `token-secret=`, the Windows link's token (`9be6615d90`) | `0x703` |
-| `93aaaedb02` | a paused qemu sends no `STATUS` and polls the console every 3 s; the relay goes on after a backlog (`b781d4a2ce`) | `0x703` |
-| `4811045603` | the key ring's comments: drained under the BQL (`354c7fbd99`) | `0x703` |
+| `e2107d0dc6` | `ui/page.c`, `page.h`, `page-ipc.c` as of the fork's `e0fe2217ae`; `CONFIG_PAGE_DISPLAY`; the QAPI display `page` | `0x3`: KEYS_TIMED, ACCESSORY |
+| `ea7a7084e9` | the output mute (`audio_set_output_muted`), `MUTE` | `0x103` |
+| `ef4607512f` | `REC`, `REC_AUDIO` | `0x303` |
+| `accfb26674` | `REC_AUDIO`'s `END` (the fork's `d5cdf391b9`) | `0x303` |
+| `2cbf926f74` | `PAUSE` (`d7cdfa36b1`) | `0x703` |
+| `2cdf7771da` | `token-secret=`, the Windows link's token (`9be6615d90`) | `0x703` |
+| `87073bf522` | a paused qemu sends no `STATUS` and polls the console every 3 s; the relay goes on after a backlog (`b781d4a2ce`) | `0x703` |
+| `d58f11952e` | the key ring's comments: drained under the BQL (`354c7fbd99`) | `0x703` |
 
-The same commits rebased onto smh/master `96ef1208ad` are the branch
-`page-upstream-96ef` (`d58f11952e`). It boots only with bsp `e0a5937`,
-the board data of upstream's keypad rework (`key-matrix`/`key-switch`
-devices in place of the `[keyboard]` tables); the fork merges the same
-pair (doc/version-pins.md).
+Rebased onto smh/master `96ef1208ad`, they start `ui`. It boots only with
+bsp `e0a5937`, the board data of upstream's keypad rework
+(`key-matrix`/`key-switch` devices in place of the `[keyboard]` tables);
+the fork merges the same pair. On top,
+`ui` has the fork's changes that leave qemu's core alone and fix no bug
+(2026-11-30, up to `d2ad187be2`): builds without POSIX shared memory,
+Android's heap tags off, macOS's `sys/mount.h`, no `__try1` handler around
+Windows' `closesocket`, and the wasm audiodev, the CFI flash writeback BH,
+the SD card's wasm I/O and the Asyncify onlylist
+([wasm-fast-paths.md](wasm-fast-paths.md), "Moved to ui"). The fork merges
+`ui` (`02a18a16c8`).
 
 - **The code is the fork's.** `ui/page.c`, `page.h` and `page-ipc.c` are
   the fork's (`41f1722973`) byte for byte: the fork took upstream's
@@ -217,8 +225,9 @@ pair (doc/version-pins.md).
   the fork's `PMB887X-WEB FEATURE` markers only, `qapi/ui.json` by them and
   the wasm display. `PageFeatures` stays: it is how a tree adds the card,
   mic, relay and cell state, and it is NULL here.
-- **Not on it:** `page-fork.c`, `page-wasm.c` and anything wasm. A change
-  to the core or the protocol goes to both branches (`git cherry-pick -x`).
+- **Not on it:** `page-fork.c`, `page-wasm.c`, the wasm64 backend and the
+  fork's features. A change to the display or the protocol is made on `ui`
+  and reaches the fork when it merges `ui`.
 - **Checked.** It builds with `--without-default-features` plus tcg, pixman,
   slirp and pa; the page files compile without a warning. Upstream's own
   `hw/arm/pmb887x/board/cpu_module.c:84` fails `-Werror` under GCC 15
@@ -230,8 +239,8 @@ pair (doc/version-pins.md).
   that run, and none after `REC` off. The app on it: section 12, step 3.
   `tools/page-proto-check.mjs --caps 0x703` boots it without the fork's
   options (icount in place of the banked clock, no relay): 22/22 with
-  `--mute` at `4811045603`, and `tools/desktop-smoke.mjs --qemu` on it
-  13/13. Without `token-secret=` the Windows app could not start on it.
+  `--mute` at `4811045603` (`page-upstream` on `827e5a7e62`), and
+  `tools/desktop-smoke.mjs --qemu` on it 13/13. Without `token-secret=` the Windows app could not start on it.
 
 **Why stock qemu isn't enough**, given that upstream's configure already turns
 VNC and the D-Bus display off (`--without-default-features`):
@@ -595,7 +604,7 @@ are downloads pinned by URL and SHA-256 (`scripts/desktop-cross.sh`).
 | CI | none | none | none |
 
 **Linux: `scripts/build-desktop.sh [--target linux-x64|linux-arm64] [qemu|site|pack|all]`.**
-- **qemu.** `QEMU_SRC` (default the submodule) is configured as pmb887x-emu
+- **qemu.** `QEMU_SRC` (default the `qemu-native/` submodule) is configured as pmb887x-emu
   configures its Linux qemu (`pmb887x-emu/CMakeLists.txt:151-200`:
   `--without-default-features`, release, LTO, tcg, pixman, slirp, pa) but
   without GTK, since the page is the window. It is built against Ubuntu
@@ -732,7 +741,7 @@ the noise.
   ended up, so qemu crashed instead of exiting), and `token-secret=`. The
   first two touch fork code (the relay, the lazy BQL). The `__try1` code
   is upstream's too, and `token-secret=` belongs to `-display page`
-  itself, so it is on `page-upstream` too (section 4).
+  itself, so both are on `ui` too (section 4).
 - **Packaging.** `electron-builder --win nsis zip` runs rcedit under wine
   10.0 here. The installer is NSIS's one-click per-user one, with no
   blockmap (no updater reads it). Unsigned, it meets SmartScreen.
@@ -959,7 +968,7 @@ Each step ends on a gate; nothing moves on while a gate is red.
    - Gate: the unit tests, `tools/desktop-smoke.mjs`, and for the web
      `bash scripts/gate.sh close` and `tools/ui-acceptance.mjs`.
 3. **Upstream's qemu.** The app on a build of upstream master plus `ui/page*`
-   only. Built: the qemu branch `page-upstream` (section 4).
+   only. Built: the qemu branch `ui` (section 4), which the apps ship.
    - Gate: it boots, and the UI shows no Refresh contents, mic, relay or
      network state. Green (2026-11-29): `tools/desktop-smoke.mjs --qemu` on
      that build passes 12/12 with caps `0x303`. Its UI check found Sound
@@ -978,7 +987,7 @@ Each step ends on a gate; nothing moves on while a gate is red.
    inspection. Left: runs on real Windows and Macs, Developer ID signing
    and notarization, Windows code signing, CI.
 6. **Upstreaming:** `ui/page.c`, `page-ipc.c` and the output mute go to
-   qemu-pmb887x, as the commits of `page-upstream` (section 4). The app and
+   qemu-pmb887x, as the commits of `ui` (section 4). The app and
    its packages are built and released from this repo. The fork features
    stay in this fork.
 
@@ -992,10 +1001,11 @@ Each step ends on a gate; nothing moves on while a gate is red.
    signing), since the packages built here are unsigned or ad hoc signed.
    The Linux packages are built against Ubuntu 24.04's packages, the
    floor upstream's own runners set (the glibc floor, section 10).
-3. **Which qemu the app ships.** `scripts/build-desktop.sh` builds the qemu
-   submodule, this fork's qemu with every feature. Released from upstream's
-   tree, the app would carry `page-upstream`'s qemu and leave the fork's
-   rows out (section 8).
+3. **Which qemu the app ships.** Answered (2026-11-30): `ui`'s.
+   `scripts/build-desktop.sh` and `scripts/build-android-qemu.sh` build the
+   `qemu-native/` submodule, siemens-mobile-hacks' branch `ui`, and the app
+   leaves the fork's rows out (section 8). `QEMU_SRC=qemu-wasm` builds them
+   from the fork, with every feature.
 4. **The qemu window.** Does it stay available (GTK/Cocoa via the CLI) next
    to the app? This proposal assumes yes.
 5. **Who builds the qemu command line natively?**

@@ -4,8 +4,9 @@ Status (2026-11-29): built, and working on two phones; its speed is still to
 measure (section 7). It extends
 [native-ui.md](native-ui.md) (the page over a native qemu, built and working
 on Linux) to Android, with the same UI, the same native engine
-(`site/engine-native.js`) and the same qemu (`-display page`, from this fork's
-`wasm-browser-port`). Decisions the owner has taken are in section 11.
+(`site/engine-native.js`) and the same qemu: `-display page` on the qemu
+branch `ui`, the `qemu-native/` submodule (native-ui.md, section 4), without
+the fork's features. Decisions the owner has taken are in section 11.
 
 | Part | State |
 |---|---|
@@ -146,7 +147,7 @@ plain values from `B.s`.
   interpreter `/system/bin/linker64`.
 
 **Only 64-bit.** qemu removed 32-bit hosts in 11.0
-(`qemu-wasm/docs/about/removed-features.rst:575`), and the fork is at 11.0.92. So
+(`qemu-native/docs/about/removed-features.rst:575`), and `ui` is at 11.0.92. So
 there is no armeabi-v7a. x86_64 covers Chromebooks and the SDK's emulator
 images.
 
@@ -157,8 +158,8 @@ build needs four things:
 
 | Fix | Where | Why |
 |---|---|---|
-| No POSIX shared memory | qemu `meson.build`, `util/oslib-posix.c` (`wasm-browser-port`) | Bionic has no `shm_open` and no librt. `qemu_shm_alloc()` fails with `ENOSYS` there; only a shared-RAM backend uses it. |
-| Heap pointer tags off | qemu `system/vl.c` | Android 11+ tags arm64 heap pointers; Termux's qemu turns that off first thing (its patch 0016), and so does this one. Untested here: Android 10 and qemu-user have no tagging. |
+| No POSIX shared memory | qemu `meson.build`, `util/oslib-posix.c` (`ui`) | Bionic has no `shm_open` and no librt. `qemu_shm_alloc()` fails with `ENOSYS` there; only a shared-RAM backend uses it. |
+| Heap pointer tags off | qemu `system/vl.c`, `system/android-heap-tags.c` (`ui`) | Android 11+ tags arm64 heap pointers; Termux's qemu turns that off first thing (its patch 0016), and so does this one. Untested here: Android 10 and qemu-user have no tagging. |
 | setjmp without bionic's checks | `scripts/android/setjmp-aarch64/` (AOSP's, from Termux), arm64 only | Bionic's `longjmp` checks a cookie and a checksum, which qemu's coroutines trip over: without `ucontext`, they switch stacks with `sigaltstack` and `longjmp`. |
 | libslirp's DNS | `scripts/android/libslirp-resolv-conf.patch` | libslirp reads the DNS servers from `/etc/resolv.conf` (`src/slirp.c`), which Android does not have. On Android it reads the file `SLIRP_RESOLV_CONF` names; the app writes it per run from the active network's `LinkProperties`. |
 
@@ -979,6 +980,9 @@ over adb.
   Google Play for now; the 16 KB alignment keeps Play possible later.
 - **No relay** on Android, as on desktop (native-ui.md § 13).
 - **Home:** this repo (`android/`), as the UI part.
+- **The qemu** (2026-11-30): `ui`'s, the `qemu-native/` submodule, as on
+  desktop (native-ui.md § 13, question 3). The results in section 7 were
+  measured on the fork's qemu (caps `0x77f`).
 - **Go** (2026-11-30): the app is built on, section 10's step 0; real time
   on the scenes is no longer its bar.
 

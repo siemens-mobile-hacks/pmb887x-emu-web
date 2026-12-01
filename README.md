@@ -455,25 +455,32 @@ v40 has no boot chime, only a short blip. Native captures: `node` + `-audio wav,
 ## Pins
 
 The submodules are the pins: what the parent repo's HEAD records for
-`qemu-wasm/`, `bsp/` and `pmb887x-emu/` (their gitlinks) is what a release
-builds. `build-qemu.sh` checks a submodule out only the first time and
-otherwise builds it as it is, with a warning when it is not at its
-gitlink; `build-release.sh` refuses that, and local changes. After a fresh
-clone run `git submodule update --init` (not `--recurse-submodules`, which
-also clones pmb887x-emu's own qemu submodule, about 1 GB that nothing here
-uses).
-[doc/version-pins.md](doc/version-pins.md) records every bump and why. In
+`qemu-wasm/`, `qemu-native/`, `bsp/` and `pmb887x-emu/` (their gitlinks)
+is what a release builds. `build-qemu.sh` checks a submodule out only the
+first time and otherwise builds it as it is, with a warning when it is not
+at its gitlink; `build-release.sh` refuses that, and local changes, and
+the desktop's `pack` and Android's `apk` refuse a qemu built from anything
+but `qemu-native/`'s gitlink. After a fresh clone run
+`git submodule update --init` (not `--recurse-submodules`, which also
+clones pmb887x-emu's own qemu submodule, about 1 GB that nothing here
+uses). A bump's reason is in its commit message; the branch model and the
+merge order are in [doc/README.md](doc/README.md), "Sources and pins". In
 outline:
 
 - qemu-pmb887x (`qemu-wasm/`, branch `wasm-browser-port`) — the fork
-  series on top of siemens-mobile-hacks/qemu-pmb887x master, which is
-  merged in regularly (last: `3403936c99` on 2026-11-13). Upstream carries
+  series on top of `ui`, which carries siemens-mobile-hacks/qemu-pmb887x
+  master; both are merged in regularly (last: master `96ef1208ad` on
+  2026-11-30). Upstream carries
   the DSP LLE (the Teak mask ROM and the downloaded code run through a TCG
   JIT synchronously on the vCPU thread), the `vcpu-timers` clock,
   `-debug-channels`, the SIM as `-device gsm-sim` and the CFI flash with
   its own writeback. What the fork adds is outlined in
   [doc/architecture.md](doc/architecture.md), and every speed-only change
   is listed in [doc/wasm-fast-paths.md](doc/wasm-fast-paths.md).
+- qemu-pmb887x (`qemu-native/`, branch `ui`, shallow) — master plus
+  `-display page` and the fixes that let it build and start on Android,
+  Windows and macOS: the desktop and Android apps' qemu, without the
+  fork's features ([doc/native-ui.md](doc/native-ui.md), section 4).
 - bsp (pmb887x-dev, `bsp/`) — a bsp master revision; a plain
   checkout of it is the whole tree. Every phone board declares an empty
   `iso7816-slot` for the card (the bare chip boards `apoxi-*` and
@@ -483,7 +490,7 @@ outline:
   generated `gen/` tables (pad names) must match the bsp (regenerate with
   bsp's `tools/qemu.sh` and compare).
 - pmb887x-emu (`pmb887x-emu/`) — master. Not built from (qemu comes from the root
-  submodule); it is the source of the siemensfw library (`src/siemens`)
+  submodules); it is the source of the siemensfw library (`src/siemens`)
   that `scripts/build-recalc-wasm.sh` compiles for the page's Siemens-key
   and device-detection module. Its own runner still passes
   `-icount precise-clocks=on` and `PMB887X_SIM*` variables, which qemu no

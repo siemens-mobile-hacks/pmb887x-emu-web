@@ -19,7 +19,26 @@ speed. Everything else is reference.
 | [native-ui.md](native-ui.md) | The page as the native build's UI in Electron (`desktop/`): qemu's `-display page` over a socket, the page's native engine (`site/engine-native.js`), capabilities that drop what upstream's qemu lacks, packaging, the roadmap and open questions |
 | [android.md](android.md) | The same page and native qemu as an Android app (built 2026-11-29, working on two phones, its speed still to measure): a WebView shell with a Kotlin host (`android/`), an NDK build of qemu checked on Android's bionic, sound played by the page from qemu's mix, pause off screen, signed APKs, what is left |
 | [page-protocol.md](page-protocol.md) | The wire protocol between `-display page` and the host: framing, messages, the `STATUS` record, caps, how the host mirrors keys and card commands |
-| [version-pins.md](version-pins.md) | What the qemu and bsp submodules were bumped to and why, by date |
+
+## Sources and pins
+
+| Submodule (name) | Repository, branch | Built into |
+|---|---|---|
+| `qemu-wasm/` (`qemu`) | Azq2/qemu-pmb887x, `wasm-browser-port` | the page's wasm engine, the native references the gates compare against |
+| `qemu-native/` | siemens-mobile-hacks/qemu-pmb887x, `ui` (shallow) | the desktop and Android apps' qemu |
+| `bsp/` | Azq2/pmb887x-dev, `master` | the board configs (`boards.tar`) |
+| `pmb887x-emu/` | siemens-mobile-hacks/pmb887x-emu, `master` | the key module (siemensfw) |
+
+```
+smh/master ──► ui ──────────────────► wasm-browser-port
+               (siemens-mobile-hacks)  (Azq2, origin)
+               qemu-native/ gitlink    qemu-wasm/ gitlink
+```
+
+- **On `ui`:** smh/master, `-display page` and its protocol, the portability fixes a target needs to build or start (Android, Windows, macOS, no POSIX shared memory), and wasm pieces that leave qemu's core alone (`audio/wasmaudio.c`, `hw/sd/sd-wasm.*`, `configs/meson/asyncify-only.txt`). Core here: `accel/`, `tcg/*.[ch]`, `system/`, `util/`, `block/`, `chardev/`, `qapi/`, generic `include/`, `audio/audio*.c`, `target/arm/`.
+- **Never on `ui`:** wasm changes inside the core, the wasm64 backend, the speed paths ([wasm-fast-paths.md](wasm-fast-paths.md)), the fork's features (card assist, mic, relay, `ms-state`, the banked and deterministic clocks) and bug fixes, which stay on the fork (below).
+- **The gitlink is the pin.** Builds take a submodule as checked out and warn when it is off its gitlink; a release (`build-release.sh`, the desktop's `pack`, Android's `apk` and `release`) takes the gitlink only. A bump's reason goes in its commit message: `git log -- qemu-wasm qemu-native bsp`. The bumps before 2026-11-30 were logged in `doc/version-pins.md`, since removed: `git log -p --diff-filter=D -- doc/version-pins.md`.
+- **Merge order:** smh/master is merged into `ui`, then `ui` into `wasm-browser-port` (a merge, never a rebase: old gitlinks must stay reachable). A change that belongs on `ui` is made there first. Both gitlinks and `bsp` move together, in one commit: the board data must suit both qemus (bsp `e0a5937` boots only on smh/master `96ef1208ad` or later).
 
 ## Scripts worth knowing
 
