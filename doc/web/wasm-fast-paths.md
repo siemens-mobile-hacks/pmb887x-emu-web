@@ -258,7 +258,7 @@ vcpu-timers.
 Since 2026-11-30 the fork merges the qemu branch `ui` (the apps' qemu,
 `qemu-native/`; [README.md](../README.md), "Sources and pins"), which now
 carries these porting necessities in place of the fork (merge
-`9053e6d07b`). None is a fast path, and every row above stays on the fork.
+`9f4e2429a7`). None is a fast path, and every row above stays on the fork.
 
 - `-display page`: `ui/page.c`, `page.h`, `page-ipc.c` and the output
   mute;

@@ -221,7 +221,7 @@ It boots only with bsp `e0a5937`, the board data of upstream's keypad rework
 the fork merges the same pair. The commits from `7c9bdca45c` on are the
 fork's changes that leave qemu's core alone and fix no bug
 ([wasm-fast-paths.md](../web/wasm-fast-paths.md), "Moved to ui"). The
-Asyncify onlylist stays on the fork. The fork merges `ui` (`9053e6d07b`).
+Asyncify onlylist stays on the fork. The fork merges `ui` (`9f4e2429a7`).
 
 - **The code is the fork's.** `ui/page.c`, `page.h` and `page-ipc.c` are
   the fork's (`41f1722973`) code; since the review their comments on `ui`
