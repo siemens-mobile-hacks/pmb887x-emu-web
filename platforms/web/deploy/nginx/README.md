@@ -190,7 +190,10 @@ not over `http://<lan-ip>:8080`. For other machines use LAN mode (section 4).
 ## 4. LAN (no front, self-signed https)
 
 The page, the GPRS gateway and the relay for the machines on your network,
-without the front, a domain or Let's Encrypt:
+without the front, a domain or Let's Encrypt. The short way, from the
+repository root, is `make serve`: it checks the two submodules out, builds
+`dist/` when there is none, starts this stack on `dist/` (`LAN_SITE_DIR`)
+and prints the address; `make serve-stop` takes it down. By hand:
 
 ```bash
 platforms/web/scripts/bundle-dist.sh        # once: the image build copies dist/

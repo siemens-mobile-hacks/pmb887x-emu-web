@@ -13,5 +13,5 @@ bash "$WEB_DIR/platforms/web/scripts/build-qemu.sh"
 echo "== [3/3] deploy bundle (site/ -> dist/) =="
 bash "$WEB_DIR/platforms/web/scripts/bundle-dist.sh"
 
-echo "serve with:  node tools/dev/serve.mjs   -> http://127.0.0.1:8080  (LAN/phone: https://<lan-ip>:6808)"
+echo "serve with:  make serve   -> https://<lan-ip>:8443, in docker (make serve-stop stops it)"
 echo "deploy:      dist/ (platforms/web/deploy/nginx/README.md)"
