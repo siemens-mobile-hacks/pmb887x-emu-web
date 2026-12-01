@@ -2146,9 +2146,10 @@ function cardTick() {
   if (cardRun) cardShowState(m);
   if (!m?.cardWrites || !cardSync || cardBusy) return;
   const now = performance.now();
-  // Refresh contents' retries take the schedule until they run out
+  // Refresh contents' retries take the schedule until they run out; a
+  // paused phone could not take the card, so they wait for Resume
   if (cardManual > 0) {
-    if (cardFails && now >= cardRetryAt) {
+    if (cardFails && now >= cardRetryAt && !guestHeld() && !pageAway) {
       cardManual--;
       cardRunExclusive(cardRefresh);
     }
@@ -2169,14 +2170,28 @@ function cardTick() {
   }
 }
 
+// The card's waits for the phone count only the time it runs: a refresh
+// under way when the phone is paused carries on after Resume, rather than
+// giving up on a phone that could not answer and pulling the card out from
+// under it.
+function phoneClock() {
+  let ms = 0, last = performance.now();
+  return () => {
+    const now = performance.now();
+    if (!guestHeld() && !pageAway) ms += now - last;
+    last = now;
+    return ms;
+  };
+}
+
 function cardWait(m, done, ms = 10000) {
   return new Promise((resolve, reject) => {
-    const t0 = performance.now();
+    const waited = phoneClock();
     const step = () => {
       try {
         if (liveEmu() !== m) return reject(CARD_GONE);
         if (m.cardDone() >= done) return resolve();
-        if (performance.now() - t0 > ms) return reject(new Error("the emulator did not answer"));
+        if (waited() > ms) return reject(new Error("the emulator did not answer"));
         setTimeout(step, 20);
       } catch (e) {
         reject(e);
@@ -2190,7 +2205,7 @@ function cardWait(m, done, ms = 10000) {
 // gave up, or CARD_SETTLE_MS: another change is not started before
 function cardSettle(m) {
   return new Promise((resolve) => {
-    const t0 = performance.now();
+    const waited = phoneClock();
     const step = () => {
       if (liveEmu() !== m) return resolve(-1);
       let st;
@@ -2200,7 +2215,7 @@ function cardSettle(m) {
         return resolve(-1);
       }
       if (!m.cardState || st === 0 || st === 1 || st === 4) return resolve(st);
-      if (performance.now() - t0 > CARD_SETTLE_MS) return resolve(st);
+      if (waited() > CARD_SETTLE_MS) return resolve(st);
       setTimeout(step, 250);
     };
     step();
@@ -2217,19 +2232,19 @@ async function cardUnmount(m) {
   // a stopped phone answers nothing more: waiting out the timeouts on it
   // held the card for seconds, and a Restart's boot image behind it
   const gone = () => { if (liveEmu() !== m) throw CARD_GONE; };
-  const t0 = performance.now();
+  const waited = phoneClock();
   while (m.cardUnmountState() === 1) {
-    if (performance.now() - t0 > 5000) return false;
+    if (waited() > 5000) return false;
     await new Promise((r) => setTimeout(r, 20));
     gone();
   }
   if (m.cardUnmountState() !== 2) return false;
-  let w = m.cardWrites(), quiet = performance.now();
-  while (performance.now() - quiet < 600 && performance.now() - t0 < 8000) {
+  let w = m.cardWrites(), quiet = waited();
+  while (waited() - quiet < 600 && waited() < 8000) {
     await new Promise((r) => setTimeout(r, 50));
     gone();
     const w2 = m.cardWrites();
-    if (w2 !== w) { w = w2; quiet = performance.now(); }
+    if (w2 !== w) { w = w2; quiet = waited(); }
   }
   return true;
 }

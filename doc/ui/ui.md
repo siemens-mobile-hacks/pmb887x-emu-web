@@ -52,7 +52,10 @@ There is no other UI, no flag and no toggle.
   app.js). A recording leaves the held time out: `MediaRecorder.pause()`
   while the guest is held (by either pause, or the Android app off
   screen), so the file goes on from the last frame at Resume, and its
-  counter (`B.recMs()`) holds meanwhile. The web pauses on its own while its tab is hidden, but only on
+  counter (`B.recMs()`) holds meanwhile. Refresh contents is off while
+  paused; one already under way waits for Resume, as the card's waits for
+  the phone count only the time it runs (`phoneClock`), so the phone still
+  unmounts its card before it goes out. The web pauses on its own while its tab is hidden, but only on
   a touch-first device (`(hover: none) and (pointer: coarse)`, read when
   the tab goes hidden: phones and tablets), only after the first frame and
   not once Stop was pressed; back in view it resumes only that pause.

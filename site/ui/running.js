@@ -737,10 +737,11 @@ function cardSection({ desk } = {}) {
   ];
 }
 
+// off while paused: the phone has to let go of its card and read it again
 function refreshBtn() {
   const { s } = U;
   return greenBtn({ text: "Refresh contents", test: "refresh-card", iconEl: crop("sync", { cls: "bi" }),
-    disabled: !!s.cardBusy || U.S.cardSyncing, onClick: refreshCard });
+    disabled: !!s.cardBusy || U.S.cardSyncing || !!s.paused, onClick: refreshCard });
 }
 
 async function refreshCard() {
