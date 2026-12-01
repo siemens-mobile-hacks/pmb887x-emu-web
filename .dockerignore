@@ -2,22 +2,18 @@
 # multi-GB qemu-wasm/ and qemu-native/ trees, toolchains and A/B snapshots
 # out of the context:
 #  - the site (platforms/web/deploy/nginx/Dockerfile): the bundle (dist/,
-#    from platforms/web/scripts/bundle-dist.sh) and its own config;
+#    from platforms/web/scripts/bundle-dist.sh) and its own config, not the
+#    .env beside it;
 #  - the relay (platforms/web/deploy/gsmrelay/Dockerfile): relay.py and its
 #    sound clips only, never a local run's balances.json, numbers.json or
 #    relay.log.
+# No line re-includes a parent such as platforms/: a directory let back in
+# brings everything under it (the Android and desktop builds, node_modules).
 *
 !dist/
 !dist/**
-!platforms/
-!platforms/web/
-!platforms/web/deploy/
-!platforms/web/deploy/nginx/
 !platforms/web/deploy/nginx/**
-!platforms/web/deploy/gsmrelay/
+platforms/web/deploy/nginx/.env
 !platforms/web/deploy/gsmrelay/**
-!platforms/web/gsmrelay/
-!platforms/web/gsmrelay/smsrelay/
 !platforms/web/gsmrelay/smsrelay/relay.py
-!platforms/web/gsmrelay/clip/
 !platforms/web/gsmrelay/clip/**

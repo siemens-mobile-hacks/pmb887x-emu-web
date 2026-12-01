@@ -278,9 +278,11 @@ revalidate (`no-cache` + ETag), so new content is live on the next
 reload while unchanged files keep their caches.
 
 The repo-root `.dockerignore` keeps the build context to `dist/`,
-`platforms/web/deploy/nginx/`, `platforms/web/deploy/gsmrelay/`, and the relay's `relay.py` and
-`clip/` — the qemu submodules and toolchains never reach the docker daemon,
-nor a local relay run's `balances.json`, `numbers.json` or `relay.log`.
+`platforms/web/deploy/nginx/` (without its `.env`),
+`platforms/web/deploy/gsmrelay/`, and the relay's `relay.py` and `clip/` —
+the qemu submodules, toolchains and the apps' builds never reach the docker
+daemon, nor a local relay run's `balances.json`, `numbers.json` or
+`relay.log`.
 After changing `relay.py` (or updating the `gsmrelay` submodule), the same
 `docker compose up -d --build` rebuilds the relay; its state stays in the
 `gsmrelay-state` volume.
