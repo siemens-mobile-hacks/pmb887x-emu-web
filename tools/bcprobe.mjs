@@ -262,7 +262,7 @@ if (!argv.includes("--chrome")) {
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 10000 });
   } catch (e) {
     console.log(`could not load ${url} (${String(e.message).split("\n")[0]})`);
-    console.log("start it with `node serve.mjs &` -- without cross-origin " +
+    console.log("start it with `node tools/dev/serve.mjs &` -- without cross-origin " +
                 "isolation the shared legs cannot run.\n");
   }
   const env = await page.evaluate(

@@ -1,6 +1,6 @@
 // E2E browser test: preset fullflash picker (download-on-Start -> cache -> boot).
 //   node tools/preset-web.mjs
-// Requires the wasm build to be served (./serve.mjs) at 127.0.0.1:$PORT (8080) and
+// Requires the wasm build to be served (tools/dev/serve.mjs) at 127.0.0.1:$PORT (8080) and
 // internet access — the inventory URLs are fetched from the real repo
 // (git.siepatch.dev, CORS-enabled), exactly as a user's browser would.
 // Covers: select-only-no-download, lazy download with progress on Start,

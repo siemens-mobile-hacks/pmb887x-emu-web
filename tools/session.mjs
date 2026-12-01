@@ -84,7 +84,7 @@ async function ensureServer() {
   // http only: the https port is fixed, and another serve.mjs (the one on
   // 8080, say) may hold it
   const out = fs.openSync(LOG, "a");
-  const serve = serveChild = spawn(process.execPath, [path.join(TOOLS, "..", "serve.mjs")], {
+  const serve = serveChild = spawn(process.execPath, [path.join(TOOLS, "dev", "serve.mjs")], {
     detached: true, stdio: ["ignore", out, out],
     env: { ...process.env, PORT: String(PORT), HTTPS: "0" },
   });

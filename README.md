@@ -1,7 +1,7 @@
 # qemu-pmb887x in the browser
 
 The Siemens/LG-phone emulator, running **entirely in the browser**:
-qemu-system-arm compiled to WebAssembly (`./build.sh` + `./serve.mjs`) —
+qemu-system-arm compiled to WebAssembly (`./build.sh` + `tools/dev/serve.mjs`) —
 splash draws, keypad/serial/sound work, every board reaches its idle
 screen (the timing model below gives the firmware its full timing budgets
 however slow the host is — a slow host merely boots slower). The engine is
@@ -73,7 +73,7 @@ git submodule update --init qemu-wasm   # build.sh does this too; the qemu
 ./build.sh          # ~30-60 min first run: emsdk 4.0.10 + glib/pixman/zlib/libffi
                     # built for wasm64, then qemu → site/dist/
                     # qemu-system-arm.wasm, then the deploy bundle → dist/
-./serve.mjs         # http://127.0.0.1:8080 (COOP/COEP headers for pthreads)
+node tools/dev/serve.mjs  # http://127.0.0.1:8080 (COOP/COEP headers for pthreads)
                     # phone/LAN: auto-redirected to https://<lan-ip>:6808
                     # (self-signed — accept the browser warning once; browsers
                     # ignore COOP/COEP on plain http, so https is required
@@ -237,11 +237,6 @@ still points one run at another binary.
                         run-native.sh and the native tests boot with
   build.sh              one-shot WASM build (toolchain → deps → qemu →
                         site/dist)
-  serve.mjs             static server for the WASM page (COOP/COEP); serves
-                        site/ — static files are edited in place, build
-                        artifacts (qemu wasm/js, boards.tar) live in
-                        site/dist/ (boards.tar, key module) and
-                        site/dist/ (the wasm64 backend)
   scripts/
     build-deps.sh       emsdk + glib/pixman/zlib/libffi built with emcc (wasm64)
     build-dirs.sh       the directories the build scripts share (WEB_BUILD,
@@ -337,7 +332,11 @@ still points one run at another binary.
   tools/                headless-browser test/bench/probe helpers (playwright);
                         the ones that matter are listed in doc/diagnostics.md.
                         Test fullflash path lives in tools/testflash.local.json
-                        (gitignored — copy from tools/testflash.local.json.example)
+                        (gitignored — copy from tools/testflash.local.json.example).
+                        tools/dev/serve.mjs is the static server for the
+                        WASM page (COOP/COEP); it serves site/ — static
+                        files are edited in place, build artifacts (qemu
+                        wasm/js, boards.tar, key module) live in site/dist/
 ```
 
 ## The wasm UI backend

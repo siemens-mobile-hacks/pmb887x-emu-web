@@ -15,8 +15,8 @@
 # toolchains/dependencies
 node_modules
 
-# self-signed dev cert for LAN https
-.serve-cert/
+# self-signed dev cert for LAN https (tools/dev/serve.mjs)
+/tools/dev/.serve-cert/
 
 # test artifacts (headless-browser screenshots)
 /tools/*.png

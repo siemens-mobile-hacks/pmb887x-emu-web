@@ -1,7 +1,7 @@
 // E2E browser test: engine wasm background prefetch (download after page
 // load, Start before it finishes, Cancel, warm Start).
 //   node tools/engine-prefetch-web.mjs
-// Requires the wasm build to be served (./serve.mjs) at 127.0.0.1:$PORT (8080) and
+// Requires the wasm build to be served (tools/dev/serve.mjs) at 127.0.0.1:$PORT (8080) and
 // ../fullflashes/s75_working20060710172101.bin on disk. The network is
 // throttled via CDP (~4 Mbps) so the download window is wide enough to hit
 // Start inside it deterministically. Covers: prefetch starts on its own

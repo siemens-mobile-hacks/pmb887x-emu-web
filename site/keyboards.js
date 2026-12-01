@@ -28,7 +28,7 @@ const NAV_CHEVRON = {
   right: '<svg class="key-icon-line" viewBox="0 0 9 14"><path stroke-width="2.2" d="M1.8 2 7.2 7 1.8 12"/></svg>',
 };
 // KE970 volume rocker: solid triangles, as engraved either side of its
-// dividing line (keyboards/LG KE970-3.jpg). The side column runs down the
+// dividing line (doc/ui/keypad-photos/LG KE970-3.jpg). The side column runs down the
 // screen, so they point up and down rather than along the phone.
 const VOL_ARROW = {
   up: '<svg class="key-icon" viewBox="0 0 14 14"><path d="M7 3.4 12.6 10.6H1.4Z"/></svg>',
@@ -52,7 +52,7 @@ const NOTES_ICON = '<svg class="key-icon-line" viewBox="0 0 16 14">'
   + '</svg>';
 // S75 browser key: the planet ringed by its orbit, the ring crossing the
 // planet's face and its ends sticking out either side — the key right of
-// the pad in keyboards/S75-ru.webp, not the WWW globe of the generic board
+// the pad in doc/ui/keypad-photos/S75-ru.webp, not the WWW globe of the generic board
 const BROWSER_ORBIT_ICON = '<svg class="key-icon-line icon-wide" viewBox="0 0 24 17" stroke-width="1.4">'
   + '<circle cx="12" cy="8.5" r="7.6"/>'
   + '<ellipse cx="12" cy="8.5" rx="11" ry="2.8" transform="rotate(20 12 8.5)"/>'
@@ -69,7 +69,7 @@ const CALL_ICON = '<svg class="key-icon" viewBox="0 0 24 24"><g transform="rotat
 const END_ICON = '<svg class="key-icon key-icon-stack" viewBox="0 0 24 40">'
   + '<g class="icon-hangup" transform="rotate(180 12 7.5) translate(0 -4.5) rotate(-45 12 12)"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></g>'
   // the power mark is a closed ring with the bar inside it, not the usual
-  // broken-circle glyph (see the engraving in keyboards/S75-ru.webp)
+  // broken-circle glyph (see the engraving in doc/ui/keypad-photos/S75-ru.webp)
   + '<g class="icon-power" transform="translate(0 13)">'
   + '<path fill-rule="evenodd" d="M2 12a10 10 0 1 1 20 0 10 10 0 1 1-20 0Zm2.6 0a7.4 7.4 0 1 0 14.8 0 7.4 7.4 0 1 0-14.8 0Z"/>'
   + '<rect x="10.8" y="6.4" width="2.4" height="11.2" rx="1.2"/></g>'
@@ -143,7 +143,7 @@ export const KBD_BOARDS = {
     ],
   },
 
-  // Siemens S75 (keyboards/S75-ru.webp): one square joystick pad in the
+  // Siemens S75 (doc/ui/keypad-photos/S75-ru.webp): one square joystick pad in the
   // middle — four arrow marks around a dash-engraved OK button — flanked by
   // the dash soft keys above and call + media (left) / browser + hang-up
   // (right) beside it; the screen is flanked by camera / play-pause on the
@@ -187,7 +187,7 @@ export const KBD_BOARDS = {
   // call / down / C below it; side keys sit on BOTH flanks of the phone —
   // vol rocker on the left, power / camera / mp3 (top to bottom) on the
   // right. C maps to the board CLEAR key (backspace). Legends glow red on
-  // the real phone (keyboards/LG KE800.png) → key-red.
+  // the real phone (doc/ui/keypad-photos/LG KE800.png) → key-red.
   ke800: {
     auxLeft: [
       { key: "vol_up", label: "Vol+", short: "+", title: "Volume up (left side)" },
@@ -218,14 +218,14 @@ export const KBD_BOARDS = {
     ],
   },
 
-  // LG KE970 Shine (keyboards/LG KE970.jpg, keyboards/LG KE970-2.jpg): the
+  // LG KE970 Shine (doc/ui/keypad-photos/LG KE970.jpg, doc/ui/keypad-photos/LG KE970-2.jpg): the
   // front carries no pad at all — a scroll wheel lies between two dash soft
   // keys, and it is the whole navigation: roll it for up/down, press it for
   // OK. It stands in here as a pad, wider than it is tall like the roller
   // itself; left/right have no mark of their own on the phone but are keys of
   // its matrix, so the pad carries them. The slide-out keypad adds call / C /
   // end above the digits, and the only side keys are on the right flank
-  // (keyboards/LG KE970-3.jpg — the left flank is bare).
+  // (doc/ui/keypad-photos/LG KE970-3.jpg — the left flank is bare).
   ke970: {
     auxRight: [
       { key: "vol_up", label: VOL_ARROW.up, short: VOL_ARROW.up, title: "Volume up (right side)" },
@@ -293,7 +293,7 @@ const SIEMENS_TAPS_RU = {
 };
 
 // Siemens legends, shared by every Siemens keyboard: the digit block is
-// engraved the same way across the family (keyboards/S75-ru.webp), the
+// engraved the same way across the family (doc/ui/keypad-photos/S75-ru.webp), the
 // Russian keypad simply adds its letters after the Latin ones.
 const SIEMENS_VARIANTS = {
   en: {
@@ -338,8 +338,8 @@ const LG_TAPS_RU = {
   9: [LG_TAPS_EN[9], "ьэюя9"],
 };
 
-// LG legends: the KE800's keypad (keyboards/LG KE800.png), which the KE970
-// shares letter for letter (keyboards/LG KE970-2.jpg) — voicemail on 1,
+// LG legends: the KE800's keypad (doc/ui/keypad-photos/LG KE800.png), which the KE970
+// shares letter for letter (doc/ui/keypad-photos/LG KE970-2.jpg) — voicemail on 1,
 // space on 0 — and differs from only in the two marks it prints plainer,
 // * and #, which its own keyboard overrides below. The Russian variant is
 // the KE800's alone: the KE970 keyboard is English-only, no photo of a
@@ -538,7 +538,7 @@ export const KBD_KEYBOARDS = {
     variants: SIEMENS_VARIANTS,
   },
 
-  // LG KE800 (keyboards/LG KE800.png): the D-pad phone of the two
+  // LG KE800 (doc/ui/keypad-photos/LG KE800.png): the D-pad phone of the two
   ke800: {
     name: "LG KE800",
     board: "ke800",
@@ -550,7 +550,7 @@ export const KBD_KEYBOARDS = {
     variants: LG_VARIANTS,
   },
 
-  // LG KE970 Shine (keyboards/LG KE970.jpg): the KE800's letters, the scroll
+  // LG KE970 Shine (doc/ui/keypad-photos/LG KE970.jpg): the KE800's letters, the scroll
   // wheel in place of the D-pad, and a plainer bottom row — * carries ".,"
   // with no clock beside it, # the up arrow with no flash. English only —
   // see LG_VARIANTS.

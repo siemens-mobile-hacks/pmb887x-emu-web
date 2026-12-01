@@ -361,7 +361,7 @@ real-time regime (2026-10-31). The method since 2026-11-01 is therefore:
 
 ```bash
 export PLAYWRIGHT_BROWSERS_PATH=$PWD/tools/chrome
-PORT=8080 node serve.mjs &                    # page server, leave it running
+PORT=8080 node tools/dev/serve.mjs &          # page server, leave it running
 git -C qemu-wasm apply $PWD/tools/perf/freerun.diff
 WEB_DIST=$PWD/site/dist-fa bash scripts/ninja-fast.sh     # leg A (base)
 # ... apply the change to qemu-wasm/ ...
@@ -446,7 +446,7 @@ always revert with `git apply -R`.
 - **Board configs:** `site/dist/boards.tar` is shared by every dist and
   repacked from `bsp/` on every ninja-fast deploy. A dist that needs
   another BSP must be served from a second site root
-  (`WEB_SITE_DIR=<root> PORT=8081 HTTPS=0 node serve.mjs`, then
+  (`WEB_SITE_DIR=<root> PORT=8081 HTTPS=0 node tools/dev/serve.mjs`, then
   `PORT_B=8081 tools/perf/swab.sh ...`).
 
 **Normal absolute values on a quiet host** (free-run, bounds checks,
@@ -574,7 +574,7 @@ the per-instruction runner.
 
 ```bash
 export PLAYWRIGHT_BROWSERS_PATH=$PWD/tools/chrome   # without it every browser job is RED in ~60 s
-PORT=8080 node serve.mjs &
+PORT=8080 node tools/dev/serve.mjs &
 bash scripts/gate.sh keep --dist dist-x            # before a commit
 bash scripts/gate.sh close --dist dist-x           # before the last commit of a session
 ```

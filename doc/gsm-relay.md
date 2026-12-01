@@ -68,7 +68,7 @@ qemu cell (hw/gsm/gsm-relay.c) --chardev wasm-gsm--> ui/page-fork.c byte rings
 ```
 
 ```
-GSM_RELAY=127.0.0.1:4725 node serve.mjs
+GSM_RELAY=127.0.0.1:4725 node tools/dev/serve.mjs
 ```
 
 - `serve.mjs`: `GSM_RELAY=host:port` turns `/gsmrelay` on; unset, `GET

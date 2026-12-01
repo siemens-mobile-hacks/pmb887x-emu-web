@@ -2,7 +2,7 @@
 #
 #   start_serve <root> <port>
 #
-# Starts <root>/serve.mjs over plain HTTP on <port> in the background, sets
+# Starts <root>/tools/dev/serve.mjs over plain HTTP on <port> in the background, sets
 # SRV to its pid (node itself, so killing SRV stops the server) and waits up
 # to 30 s for it to answer. Returns 1, with SRV empty and nothing left
 # running, if the port already answers, the server exits, or it never
@@ -14,7 +14,7 @@ start_serve() {
     echo "start_serve: port $2 already answers; not starting serve.mjs there" >&2
     return 1
   fi
-  ( cd "$1" && PORT=$2 HTTPS=0 exec node serve.mjs >/dev/null 2>&1 ) &
+  ( cd "$1" && PORT=$2 HTTPS=0 exec node tools/dev/serve.mjs >/dev/null 2>&1 ) &
   SRV=$!
   local _
   for _ in $(seq 300); do

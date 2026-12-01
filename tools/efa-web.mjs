@@ -2,7 +2,7 @@
 //   node tools/efa-web.mjs            positive: sidecar picked -> EFA loaded
 //   node tools/efa-web.mjs noefa      negative: flash only     -> no EFA loaded, the page
 //                                     says so (__ui.noEfa), still boots
-// Requires the wasm build to be served (./serve.mjs) at 127.0.0.1:$PORT (8080).
+// Requires the wasm build to be served (tools/dev/serve.mjs) at 127.0.0.1:$PORT (8080).
 // Boots with ?trace=cfi-flash and greps the page console for the flash device's
 // "loaded EFA" line — no need to wait for the slow wasm boot. (Not
 // ?tracebuf=1: the flash trace fills that ring buffer, and the line the test

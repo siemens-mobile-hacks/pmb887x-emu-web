@@ -3856,7 +3856,7 @@ async function diagnoseIsolation() {
       }))
       .catch(() => null);
     if (!h || !h.coop || !h.coep)
-      why.push(`no COOP/COEP headers (got COOP=${h?.coop} COEP=${h?.coep}) — serve site/ via ./serve.mjs`);
+      why.push(`no COOP/COEP headers (got COOP=${h?.coop} COEP=${h?.coep}) — serve site/ via tools/dev/serve.mjs`);
     else if (window.top !== window.self) why.push('embedded in a frame without allow="cross-origin-isolated"');
     else why.push("browser ignored COOP/COEP — in-app browser/WebView? open in Chrome/Firefox/Safari");
   }

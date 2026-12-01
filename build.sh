@@ -13,5 +13,5 @@ bash "$WEB_DIR/scripts/build-qemu.sh"
 echo "== [3/3] deploy bundle (site/ -> dist/) =="
 bash "$WEB_DIR/scripts/bundle-dist.sh"
 
-echo "serve with:  node serve.mjs   -> http://127.0.0.1:8080  (LAN/phone: https://<lan-ip>:6808)"
+echo "serve with:  node tools/dev/serve.mjs   -> http://127.0.0.1:8080  (LAN/phone: https://<lan-ip>:6808)"
 echo "deploy:      dist/ (deploy/nginx/README.md)"
