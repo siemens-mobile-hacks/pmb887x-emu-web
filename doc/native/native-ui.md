@@ -198,35 +198,36 @@ commit per mechanism, first written on `827e5a7e62` as the local branch
 upstream maintainer's review (2026-12-01: fork markers out, the fix-up
 commits folded into the commits they fix, the protocol documented in
 `docs/interop/page-protocol.rst` and `qemu-options.hx`, no trailers), then
-again for a review of its comments:
+again for a review of its comments and once more for a final review, which
+fixed bugs in its own code inside the commits that add it:
 
 | Commit | Adds | From the fork | HELLO caps |
 |---|---|---|---|
-| `3abb5d2f37` | `ui/page.c`, `page.h`, `page-ipc.c`; `CONFIG_PAGE_DISPLAY`; the QAPI display `page`; the protocol document | `e0fe2217ae`, with `b781d4a2ce`'s relay half and `354c7fbd99` | `0x3`: KEYS_TIMED, ACCESSORY |
-| `cf9323e9cb` | the output mute (`audio_set_output_muted`) | | |
-| `dc355b062f` | `MUTE` | | `0x103` |
-| `f0db34e5bd` | `REC`, `REC_AUDIO` | | `0x303` |
-| `e284345c45` | `REC_AUDIO`'s `END` | `d5cdf391b9` | `0x303` |
-| `d45cffe021` | `PAUSE`; paused, no `STATUS` timer and no console poll | `d7cdfa36b1`, with `b781d4a2ce`'s `PAUSE` half | `0x703` |
-| `899253758f` | `token-secret=`, the Windows link's token | `9be6615d90` | `0x703` |
-| `6502802cd7` | builds without POSIX shared memory | `896e04e2d4` (`upstream-posix-shm`) | |
-| `376ce90b99` | Android's heap tags off | `72f5f518de`, `1269c74c13`, `39d41265ae`, `ed723d6f85`, `24456b8d36` | |
-| `3c1a22331d` | macOS's `sys/mount.h` without IOKit | `d252f67213` | |
-| `6e7a37f9de` | no `__try1` handler around Windows' `closesocket` | `7bf3040bcb` | |
-| `ad9b9b83c1` | the wasm audiodev | `4f3bc15b3a`, `9b7f9c3398`, `6e821e08b6`, `ab1b086728`, `e1d27d837b`, `a357f7ab05` | |
-| `fe79245a3a` | the CFI flash writeback BH | merge `d7fab9092f` | |
-| `afb002a99f` | the SD card's wasm I/O | `9280184fb8`, `c4c0a62371` | |
+| `30925c14da` | `ui/page.c`, `page.h`, `page-ipc.c`; `CONFIG_PAGE_DISPLAY`; the QAPI display `page`; the protocol document | `e0fe2217ae`, with `b781d4a2ce`'s relay half and `354c7fbd99` | `0x3`: KEYS_TIMED, ACCESSORY |
+| `0da77d9ce0` | the output mute (`audio_set_output_muted`) | | |
+| `18a480884d` | `MUTE` | | `0x103` |
+| `95a1d3191d` | `REC`, `REC_AUDIO` | | `0x303` |
+| `57078ee638` | `REC_AUDIO`'s `END` | `d5cdf391b9` | `0x303` |
+| `8620571bc6` | `PAUSE`; paused, no `STATUS` timer and no console poll | `d7cdfa36b1`, with `b781d4a2ce`'s `PAUSE` half | `0x703` |
+| `567389977d` | `token-secret=`, the Windows link's token | `9be6615d90` | `0x703` |
+| `fcf294977e` | builds without POSIX shared memory | `896e04e2d4` (`upstream-posix-shm`) | |
+| `695793668b` | Android's heap tags off | `72f5f518de`, `1269c74c13`, `39d41265ae`, `ed723d6f85`, `24456b8d36` | |
+| `92bdfff917` | macOS's `sys/mount.h` without IOKit | `d252f67213` | |
+| `fd536d3135` | no `__try1` handler around Windows' `closesocket` | `7bf3040bcb` | |
+| `dc387dfa91` | the wasm audiodev | `4f3bc15b3a`, `9b7f9c3398`, `6e821e08b6`, `ab1b086728`, `e1d27d837b`, `a357f7ab05` | |
+| `e2c4ac5219` | the CFI flash writeback BH | merge `d7fab9092f` | |
+| `bc63c2d675` | the SD card's wasm I/O | `9280184fb8`, `c4c0a62371` | |
 
 It boots only with bsp `e0a5937`, the board data of upstream's keypad rework
 (`key-matrix`/`key-switch` devices in place of the `[keyboard]` tables);
-the fork merges the same pair. The commits from `6502802cd7` on are the
+the fork merges the same pair. The commits from `fcf294977e` on are the
 fork's changes that leave qemu's core alone and fix no bug
 ([wasm-fast-paths.md](../web/wasm-fast-paths.md), "Moved to ui"). The
-Asyncify onlylist stays on the fork. The fork merges `ui` (`37c8ea151a`).
+Asyncify onlylist stays on the fork. The fork merges `ui` (`bfda9d81e4`).
 
 - **The code is the fork's.** `ui/page.c`, `page.h` and `page-ipc.c` are
-  the fork's (`41f1722973`) code; since the review their comments on `ui`
-  differ from the fork's copies, which the merge kept. The mute differs by
+  the fork's (`41f1722973`) code as `ui`'s reviews left it; the fork has
+  them exactly as `ui` does. The mute differs by
   the fork's `PMB887X-WEB FEATURE` markers only, `qapi/ui.json` by them and
   the wasm display. `PageFeatures` stays: it is how a tree adds the card,
   mic, relay and cell state, and it is NULL here.

@@ -64,7 +64,8 @@ builds it from a run path it checked; `PAUSE` is the host's own.
   machine init later. `HELLO` comes before anything else and before qemu
   checks for a graphic console. That lets the bridge probe a binary's caps
   with `-machine none`: it reads `HELLO`, then ends the process. Without a
-  graphic console qemu sends no `FB` and nothing else of the display.
+  graphic console qemu sends `FB` of the monitor's text console, and no
+  `FB` at all with `-monitor none`.
 - The caps are decided once, at `HELLO`; a command whose cap is clear is
   ignored.
 - Serial output written before `HELLO` (up to 1 MiB) is kept and sent as
@@ -147,7 +148,8 @@ credit comes.
 covers the whole console.
 
 **Bands.** A rectangle that would make a message over 1 MiB (a console far
-larger than a phone's) goes as bands of whole rows, one `FB` per credit.
+larger than a phone's) goes as bands of whole rows, one `FB` per credit. A
+console wider or taller than 65535 pixels is not sent.
 
 **Refresh.** qemu polls the console as the wasm build does without
 vcpu-timers (`ui/page.c`):
@@ -191,7 +193,7 @@ a command has been applied, so that nothing waits a full period for those.
 |---|---|---|
 | 0x81 | `KEY` | `u32 seq`, `u32 linux_keycode`, `u8 down`, `u8[3] 0`, `i32 after_us` (−1 = now; otherwise guest µs after the previous edge's hand-over; wasm: `wasm_send_key_after`) |
 | 0x82 | `FB_CREDIT` | `u32 count` |
-| 0x83 | `QUIT` | none: `qemu_system_shutdown_request(SHUTDOWN_CAUSE_HOST_QMP_QUIT)` |
+| 0x83 | `QUIT` | none: qemu ends the run as QMP's `quit` does, `-no-shutdown` or not (`page_quit()`) |
 | 0x84 | `ACCESSORY` | `u32 seq`, then the profile name (ASCII, < 64 bytes) for the accessory connector (wasm: `wasm_accessory_plug`) |
 | 0x85 | `CARD` | `u32 seq`, `u8 op` (1 eject, 2 insert, 3 unmount), `u8[3] 0`, then for insert the image path (UTF-8, < 512 bytes): the `file=` of the `-drive if=sd` qemu was booted with, as given there; qemu refuses any other path (it says so on stderr, and `card_done` does not count it); wasm: `wasm_card_eject`/`_insert`/`_unmount` |
 | 0x86 | `MIC` | S16LE mono samples at 8 kHz for the mic ADC (`page_mic_put`); an empty payload drops what is queued (wasm: `wasm_mic_put`) |
@@ -199,10 +201,12 @@ a command has been applied, so that nothing waits a full period for those.
 | 0x88 | `CHAN` | `u8 channel`, then the bytes (relay input); bytes the relay's input ring has no room for are dropped |
 | 0x89 | `CHAN_OPEN` | `u8 channel`, `u8 open` (wasm: `wasm_gsmrelay_open`) |
 | 0x8A | `REC` | `u8 on`: a capture on the default audio backend, the one the board's sound plays through |
-| 0x8B | `PAUSE` | `u8 on`: QMP's `stop` (`vm_stop(RUN_STATE_PAUSED)`): guest time stops with the guest, so keys, sound and the cell hold too; off restarts a guest this message stopped and nothing else. Paused, qemu sends one `STATUS` with the stopped clock and then none until `PAUSE` off, and polls the console every 3 s. The Android app's host sends it while the app is off screen. |
+| 0x8B | `PAUSE` | `u8 on`: QMP's `stop` (`vm_stop(RUN_STATE_PAUSED)`): guest time stops with the guest, so keys, sound and the cell hold too; off restarts a guest this message stopped and nothing else. On `PAUSE` on qemu sends a last `STATUS` with the stopped clock, then no periodic `STATUS` and no console poll until `PAUSE` off; a command applied while paused still gets its `STATUS`. The Android app's host sends it while the app is off screen. |
 
 **Keys.**
 - `seq` increases by one per `KEY`.
 - Keys sent before the machine exists are dropped, as the wasm exports drop
   them: `KEY` before the first `FB` may be lost.
 - Edges beyond the 256-edge ring are dropped, as on wasm.
+- While the guest is stopped (`PAUSE`, QMP's `stop`), edges wait in the
+  ring and go when it runs again.
