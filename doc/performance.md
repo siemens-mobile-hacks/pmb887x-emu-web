@@ -11,7 +11,7 @@ emulator.
   [diagnostics.md](diagnostics.md) lists the page parameters and tools.
   [lessons.md](lessons.md) has the platform facts (emscripten, wasm, V8)
   and the measuring traps behind the method here.
-- Every number is as of its date. Commit hashes refer to the `qemu/` history
+- Every number is as of its date. Commit hashes refer to the `qemu-wasm/` history
   (fork branch `wasm-browser-port`); "parent" means this repo.
 
 ## Goal
@@ -127,7 +127,7 @@ emulator.
   `build/experiments/` if it is worth keeping (local, untracked).
 - Iterate with `scripts/ninja-fast.sh` (incremental build and deploy).
   `scripts/build-qemu-wasm64.sh` and `scripts/build-qemu.sh` also build
-  `qemu/` as it is checked out and never move it (`build-qemu.sh` checks a
+  `qemu-wasm/` as it is checked out and never move it (`build-qemu.sh` checks a
   submodule out only when it is missing); only `scripts/build-release.sh`
   insists on the pins.
 
@@ -362,11 +362,11 @@ real-time regime (2026-10-31). The method since 2026-11-01 is therefore:
 ```bash
 export PLAYWRIGHT_BROWSERS_PATH=$PWD/tools/chrome
 PORT=8080 node serve.mjs &                    # page server, leave it running
-git -C qemu apply $PWD/tools/perf/freerun.diff
+git -C qemu-wasm apply $PWD/tools/perf/freerun.diff
 WEB_DIST=$PWD/site/dist-fa bash scripts/ninja-fast.sh     # leg A (base)
-# ... apply the change to qemu/ ...
+# ... apply the change to qemu-wasm/ ...
 WEB_DIST=$PWD/site/dist-fb bash scripts/ninja-fast.sh     # leg B
-git -C qemu apply -R $PWD/tools/perf/freerun.diff         # never `git checkout` those files
+git -C qemu-wasm apply -R $PWD/tools/perf/freerun.diff         # never `git checkout` those files
 tools/perf/swab.sh stopwatch dist-fa dist-fb 4 20         # scene, A, B, pairs, seconds
 ```
 
@@ -580,7 +580,7 @@ bash scripts/gate.sh close --dist dist-x           # before the last commit of a
 ```
 
 - **References first:** the gate builds the native references
-  (`scripts/build-native.sh`, `scripts/build-native-tci.sh`) from `qemu/` as
+  (`scripts/build-native.sh`, `scripts/build-native-tci.sh`) from `qemu-wasm/` as
   checked out, then starts its jobs.
 - **`keep`** runs the page modules' unit tests (`tests/unit`), opsuite,
   boot and early-key checks on S75, EL71, KE800, CX70 and KE970, the native
@@ -743,7 +743,7 @@ ninja -C build/qemu-native-build test-pmb887x-dsp-tcg && build/qemu-native-build
   switch for the fast loops. Build a per-call differential as a temporary
   patch: run the kernel and the translator on copies and memcmp the state
   and data (`a2fc4f3414` did this for 35BE). The replay checker that
-  `git -C qemu show fefdb61f9d:hw/arm/pmb887x/dsp/tcg.c` still has
+  `git -C qemu-wasm show fefdb61f9d:hw/arm/pmb887x/dsp/tcg.c` still has
   (`tcg_fast_check`, `tcg_verify_level_free`) re-ran every fast run through
   the translator, and was too slow to reach SL65 MIDI playback.
 

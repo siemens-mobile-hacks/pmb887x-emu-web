@@ -9,7 +9,7 @@
 
 const RATE = 8000;
 const CHUNK = 2048;         // ~43 ms at 48 kHz; at most MIC_BUF samples once at 8 kHz
-const MIC_BUF = 2048;       // MIC_BUF_SAMPLES in qemu/ui/page-wasm.c
+const MIC_BUF = 2048;       // MIC_BUF_SAMPLES in qemu-wasm/ui/page-wasm.c
 const NONE = new Int16Array(0);
 const CANCELLED = Symbol("mic start cancelled");
 

@@ -68,8 +68,8 @@ Own fullflash. [doc/ui.md](doc/ui.md) describes the UI.
 ## Running it (experimental)
 
 ```bash
-git submodule update --init qemu   # build.sh does this too; the qemu
-                                   # tree is ~1 GB with history
+git submodule update --init qemu-wasm   # build.sh does this too; the qemu
+                                        # tree is ~1 GB with history
 ./build.sh          # ~30-60 min first run: emsdk 4.0.10 + glib/pixman/zlib/libffi
                     # built for wasm64, then qemu → site/dist/
                     # qemu-system-arm.wasm, then the deploy bundle → dist/
@@ -96,7 +96,7 @@ Everything runs client-side: the picked fullflash is written into the
 emscripten MEMFS, board configs are unpacked from `site/dist/boards.tar`
 (always fetched from `dist/`, whatever `?dist=` selects), and qemu boots
 with a small `-display wasm` backend (see below). It is built from the
-`qemu/` submodule. The wasm64 backend stays well behind native (see
+`qemu-wasm/` submodule. The wasm64 backend stays well behind native (see
 [doc/performance.md](doc/performance.md)).
 
 **Timing model (upstream TCG vcpu-timers,
@@ -169,7 +169,7 @@ the wasm builds; it runs the page's vcpu-timers clock, so it waits for
 wall time where the page would):
 
 ```bash
-scripts/build-native.sh                          # qemu/ as checked out → build/qemu-native-build (see below)
+scripts/build-native.sh                          # qemu-wasm/ as checked out → build/qemu-native-build (see below)
 scripts/run-native.sh fullflashes/s75_working20060710172101.bin
 # LG (device auto-inferred; the EFA block is picked up from
 # <fullflash>.cfi-efa next to the flash — keep them together):
@@ -190,12 +190,12 @@ opened read-only unless `RW=1`, the monitor is on stdio and the serial log
 lands in a new `/tmp/pmb887x-serial.XXXXXX.log` per run (printed at start),
 removed when qemu exits; `SERIAL=path` keeps it.
 
-`build-native.sh` builds `qemu/` as it is checked out — the same tree the
+`build-native.sh` builds `qemu-wasm/` as it is checked out — the same tree the
 wasm builds compile — and writes `qemu-source.txt` (HEAD plus a hash of
-any uncommitted diff and untracked files in `qemu/`,
+any uncommitted diff and untracked files in `qemu-wasm/`,
 `scripts/qemu-source-id.sh`) next to the binary; `tools/lockstep-wasm.mjs`
 refuses a native reference whose stamp does not match the dist's. The stamp
-covers `qemu/` only: the board configs (`bsp/`) and the page are not in it.
+covers `qemu-wasm/` only: the board configs (`bsp/`) and the page are not in it.
 So the native build carries the whole fork series too.
 Much of it is `__EMSCRIPTEN__`-gated or wasm64-only and inert natively; the
 parts compiled into every build (marked **all** in
@@ -217,14 +217,18 @@ still points one run at another binary.
 
 ```
 .
-  qemu/                 git submodule: Azq2/qemu-pmb887x, branch
-                        wasm-browser-port — the wasm/perf series committed
-                        on top of siemens-mobile-hacks/qemu-pmb887x master,
-                        which is merged in regularly; the ONLY qemu source
-                        tree (wasm and native builds alike).
+  qemu-wasm/            git submodule (named qemu): Azq2/qemu-pmb887x,
+                        branch wasm-browser-port — the wasm/perf series
+                        committed on top of ui, which is merged in
+                        regularly; the qemu source of the wasm build and
+                        the native references.
+  qemu-native/          git submodule: siemens-mobile-hacks/qemu-pmb887x,
+                        branch ui (shallow) — upstream master plus
+                        -display page and the build fixes; the qemu of the
+                        desktop and Android apps.
   pmb887x-emu/          git submodule: the siemens-mobile-hacks meta-repo
                         @ master; its qemu submodule is not used (the root
-                        qemu/ submodule is the build source), but the repo is
+                        qemu-* submodules are the build sources), but the repo is
                         the source of the siemensfw library the page compiles
                         for key recalculation, ESN recovery and Siemens
                         device detection (scripts/build-recalc-wasm.sh)
@@ -265,7 +269,7 @@ still points one run at another binary.
                         rename, qemu-source.txt, boards.tar, key module)
     check-wasm-eh.sh    stops a wasm64 build dir configured before wasm-EH
                         setjmp (run by the two above)
-    build-native.sh     native Linux JIT build of qemu/ as checked out (+ its
+    build-native.sh     native Linux JIT build of qemu-wasm/ as checked out (+ its
                         qemu-source.txt stamp)
     build-native-tci.sh native TCI build of the same tree (plugins on — the
                         lockstep b-side)
@@ -451,7 +455,7 @@ v40 has no boot chime, only a short blip. Native captures: `node` + `-audio wav,
 ## Pins
 
 The submodules are the pins: what the parent repo's HEAD records for
-`qemu/`, `bsp/` and `pmb887x-emu/` (their gitlinks) is what a release
+`qemu-wasm/`, `bsp/` and `pmb887x-emu/` (their gitlinks) is what a release
 builds. `build-qemu.sh` checks a submodule out only the first time and
 otherwise builds it as it is, with a warning when it is not at its
 gitlink; `build-release.sh` refuses that, and local changes. After a fresh
@@ -461,7 +465,7 @@ uses).
 [doc/version-pins.md](doc/version-pins.md) records every bump and why. In
 outline:
 
-- qemu-pmb887x (`qemu/`, branch `wasm-browser-port`) — the fork
+- qemu-pmb887x (`qemu-wasm/`, branch `wasm-browser-port`) — the fork
   series on top of siemens-mobile-hacks/qemu-pmb887x master, which is
   merged in regularly (last: `3403936c99` on 2026-11-13). Upstream carries
   the DSP LLE (the Teak mask ROM and the downloaded code run through a TCG

@@ -44,7 +44,7 @@ for (const line of readFileSync(`${root}site/${dist}/qemu-system-arm.js.symbols`
   if (i > 0) sym.set(Number(line.slice(0, i)), line.slice(i + 1).trim());
 }
 
-const pats = readFileSync(`${root}qemu/configs/meson/asyncify-only.txt`, "utf8")
+const pats = readFileSync(`${root}qemu-wasm/configs/meson/asyncify-only.txt`, "utf8")
   .split("\n").map(s => s.trim()).filter(s => s && !s.startsWith("#"));
 const rx = pats.map(p => ({
   pat: p,

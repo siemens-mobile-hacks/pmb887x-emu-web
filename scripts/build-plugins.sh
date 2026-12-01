@@ -18,10 +18,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WEB_DIR="$ROOT"
 source "$ROOT/scripts/build-dirs.sh"
-HDR="$ROOT/qemu/include"
+HDR="$ROOT/qemu-wasm/include"
 API="$HDR/plugins/qemu-plugin.h"
 
-[ -f "$API" ] || { echo "!! $API missing — git submodule update --init qemu" >&2; exit 2; }
+[ -f "$API" ] || { echo "!! $API missing — git submodule update --init qemu-wasm" >&2; exit 2; }
 GLIB_CFLAGS="$(pkg-config --cflags glib-2.0)"
 mkdir -p "$PLUGINS_DIR"
 # gates running at the same time: one build at a time

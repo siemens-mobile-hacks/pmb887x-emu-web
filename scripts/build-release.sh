@@ -4,7 +4,7 @@
 #
 # What "latest code" means here: the superproject's HEAD is the source of
 # truth —
-#   - qemu/, bsp/ and pmb887x-emu/ must sit exactly on their gitlinks with no
+#   - qemu-wasm/, bsp/ and pmb887x-emu/ must sit exactly on their gitlinks with no
 #     local changes or untracked files, or the release stops (it never moves
 #     or cleans a checkout: an edited file must not leak into a release
 #     artifact, and a commit not yet in a gitlink must not either)
@@ -39,7 +39,7 @@ if [ -n "${PMB887X_BSP_DIR:-}" ]; then
   exit 1
 fi
 # (only pmb887x-emu's own top level, not its nested qemu)
-for sub in qemu bsp pmb887x-emu; do
+for sub in qemu-wasm bsp pmb887x-emu; do
   submodule_require_pin "$sub"
 done
 own="$(git status --porcelain --untracked-files=normal -- site site-src scripts build.sh)"
@@ -48,7 +48,7 @@ if [ -n "$own" ]; then
   echo "$own" >&2
   exit 1
 fi
-note "qemu @ $(git -C qemu rev-parse --short HEAD), bsp @ $(git -C bsp rev-parse --short HEAD) (the gitlinks)"
+note "qemu @ $(git -C qemu-wasm rev-parse --short HEAD), bsp @ $(git -C bsp rev-parse --short HEAD) (the gitlinks)"
 
 # ---- 2. wipe the qemu build dirs (toolchain/deps stay) ------------------
 
@@ -71,7 +71,7 @@ fi
 bash ./build.sh
 
 built="$(cat site/dist/qemu-source.txt 2>/dev/null || true)"
-pin="$(submodule_pin qemu)"
+pin="$(submodule_pin qemu-wasm)"
 if [ "$built" != "$pin" ]; then
   echo "build-release.sh: site/dist was built from qemu ${built:-<no qemu-source.txt>}, not its gitlink $pin" >&2
   exit 1

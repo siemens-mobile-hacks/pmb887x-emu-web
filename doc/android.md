@@ -146,7 +146,7 @@ plain values from `B.s`.
   interpreter `/system/bin/linker64`.
 
 **Only 64-bit.** qemu removed 32-bit hosts in 11.0
-(`qemu/docs/about/removed-features.rst:575`), and the fork is at 11.0.92. So
+(`qemu-wasm/docs/about/removed-features.rst:575`), and the fork is at 11.0.92. So
 there is no armeabi-v7a. x86_64 covers Chromebooks and the SDK's emulator
 images.
 
@@ -179,7 +179,7 @@ by `tools/page-proto-check.mjs`:
 | Message | Payload | Cap | What it does |
 |---|---|---|---|
 | `PAUSE` (0x8b, host → qemu) | `u8 on` | `PAUSE` 0x400 | `vm_stop(RUN_STATE_PAUSED)` / `vm_start()`, as QMP `stop`/`cont`. The vCPUs and the guest clock stop together, so the phone sees no jump in time on return. A `SIGSTOP`ped qemu would come back to a clock that ran on. With vcpu-timers this needs the stopped vCPU to keep the clock where it stopped (qemu 47afbc2b85): before, a guest behind real time went on from the next timer, up to 3.2 ms a pause that the DSP and the TPU saw and the ARM never ran (review round 2, R2-01). page-proto-check stalls qemu first so the guest is behind, and reads the clock late in the pause. |
-| `REC_AUDIO` flags (0x05) | the reserved `u16` after `channels` becomes flags. Bit 0, `END`: the output voice stopped. It is sent as a message with no frames. | `REC_AUDIO` | The payload had 0 there, so the change is compatible. `END` comes from the capture's `AUD_CNOTIFY_DISABLE` (`ipc_rec_notify`), which qemu sends where it disables the output voice, next to the backend's `enable_out(hw, false)` (`audio/audio-mixeng-be.c:993-1005`). That is what drops the wasm ring's `streaming` word (`qemu/audio/wasmaudio.c:209-222`). So the worklet can tell the end of a sound from a late producer. On the S75, `END` follows the power-on jingle's last frame. |
+| `REC_AUDIO` flags (0x05) | the reserved `u16` after `channels` becomes flags. Bit 0, `END`: the output voice stopped. It is sent as a message with no frames. | `REC_AUDIO` | The payload had 0 there, so the change is compatible. `END` comes from the capture's `AUD_CNOTIFY_DISABLE` (`ipc_rec_notify`), which qemu sends where it disables the output voice, next to the backend's `enable_out(hw, false)` (`audio/audio-mixeng-be.c:993-1005`). That is what drops the wasm ring's `streaming` word (`qemu-wasm/audio/wasmaudio.c:209-222`). So the worklet can tell the end of a sound from a late producer. On the S75, `END` follows the power-on jingle's last frame. |
 
 A qemu without `PAUSE` keeps running when the app is hidden. Every Android
 build is this fork's, so the app always has it.

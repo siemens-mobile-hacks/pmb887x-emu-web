@@ -2,7 +2,7 @@
 # Fast incremental rebuild + deploy of the default wasm build
 # (build/qemu-wasm64, the wasm64 TCG backend -> site/dist).
 # Skips the submodule, bsp and meson configure steps of
-# scripts/build-qemu.sh, and builds qemu/ as it is, uncommitted edits
+# scripts/build-qemu.sh, and builds qemu-wasm/ as it is, uncommitted edits
 # included: the iteration loop.
 #
 # With no arguments: builds qemu-system-arm.js and DEPLOYS the emscripten
@@ -49,7 +49,7 @@ check_link_args() {
   # a link without it works, with the CPU state in the heap: slower on arm64 only
   if ! awk '/^build qemu-system-arm.js: /{f=1} f&&/LINK_ARGS/{print; exit}' build.ninja |
        grep -q -- "-sGLOBAL_BASE="; then
-    echo "ninja-fast: build.ninja has no -sGLOBAL_BASE link arg (qemu/w64-low.h);" \
+    echo "ninja-fast: build.ninja has no -sGLOBAL_BASE link arg (qemu-wasm/include/qemu/w64-low.h);" \
          "run scripts/build-qemu-wasm64.sh to apply it" >&2
     exit 1
   fi

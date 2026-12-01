@@ -186,7 +186,7 @@ Current methods and numbers are in [performance.md](performance.md).
     (`ldr w2, [x1, #4356]`); below 64 KiB it is one `movz` first; above,
     `movz` + `movk`. With the CPU state in the heap those pairs were 19–22 %
     of all TB instructions. x64 folds any constant into the access. This
-    is why the state sits at the bottom of memory (`qemu/w64-low.h`,
+    is why the state sits at the bottom of memory (`qemu-wasm/include/qemu/w64-low.h`,
     wasm-fast-paths.md A11).
   - **Explicit bounds checks cost 19 %** there (`--no-wasm-bounds-checks`:
     x0.285 → x0.338), against ~8 % on x64. Each is a `cmp` + `b.hs` per

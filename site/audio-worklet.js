@@ -1,7 +1,7 @@
 // Drains qemu's audio ring straight off the wasm heap.
 //
 // The ring is a static struct inside the emulator's linear memory (see
-// qemu/audio/wasmaudio.c); the heap is a SharedArrayBuffer, so this processor
+// qemu-wasm/audio/wasmaudio.c); the heap is a SharedArrayBuffer, so this processor
 // reads the very bytes the mixeng wrote — no per-buffer postMessage, and the
 // audio render thread never waits on the main thread.
 //
@@ -242,7 +242,7 @@ class QemuAudio extends AudioWorkletProcessor {
 // its producer too. qemu's mix comes over the port as REC_AUDIO payloads
 // (engine-native.js onAudio), in guest time as the wasm ring is filled. Both
 // sides run on this thread, so plain stores do.
-const FEED_FRAMES = 262144;    // as WASM_AUDIO_RING_FRAMES (qemu/audio/wasmaudio.c)
+const FEED_FRAMES = 262144;    // as WASM_AUDIO_RING_FRAMES (qemu-wasm/audio/wasmaudio.c)
 
 // { freq, channels }: the stream's format, known before its first frames, so
 // the consumer is in step at once and the first sound plays from its start

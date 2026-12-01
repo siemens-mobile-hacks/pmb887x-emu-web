@@ -130,8 +130,8 @@ engine-facing is in four places:
 They drive an engine by its members ([architecture.md](architecture.md),
 The engine), and the argv and environment `boot()` builds. The wasm
 engine (`site/engine-wasm.js`) makes the members of:
-- 38 exports: 37 in `qemu/ui/page-wasm.c` and `wasm_audio_ring_ptr` in
-  `qemu/audio/wasmaudio.c`
+- 38 exports: 37 in `qemu-wasm/ui/page-wasm.c` and `wasm_audio_ring_ptr` in
+  `qemu-wasm/audio/wasmaudio.c`
 - the MEMFS paths
 - the heap: the framebuffer, the audio ring (`site/audio-worklet.js` reads
   it), and the buffers it fills before a call: the accessory name, the

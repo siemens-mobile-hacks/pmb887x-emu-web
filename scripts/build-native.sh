@@ -9,7 +9,7 @@
 # and build/qemu-native-tci-build unless WEB_BUILD or the two variables
 # move them.
 #
-# Builds the qemu/ submodule as it is checked out — the very tree the wasm
+# Builds the qemu-wasm/ submodule as it is checked out — the very tree the wasm
 # builds compile (the emscripten parts are inert natively).  The JIT binary
 # is the reference of every native gate (tests/run.mjs, the lockstep
 # drivers), so it must be built from exactly what the dist under test was
@@ -38,7 +38,7 @@ case "$MODE" in
   *) echo "usage: $0 [jit|tci]" >&2; exit 2 ;;
 esac
 
-[ -e "$SRC/.git" ] || git -C "$ROOT" submodule update --init qemu
+[ -e "$SRC/.git" ] || git -C "$ROOT" submodule update --init qemu-wasm
 
 # Gates running at the same time each bring this build up to date: one at a
 # time, or two ninjas write the same objects.  The lock sits beside the

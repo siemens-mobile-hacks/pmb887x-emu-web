@@ -310,7 +310,7 @@ async function waitExit(q, ms) {
 
 // the boot of scripts/run-native.sh (vcpu-timers clock, SIM, ONLINE), with
 // the serial and the GSM cell's relay on the page's chardevs.  A qemu
-// without the fork's features (page-upstream: --caps 0x703) has neither the
+// without the fork's features (ui, qemu-native/: --caps 0x703) has neither the
 // banked clock nor the relay: it boots with icount (on plain multi-threaded
 // TCG the S75 plays no power-on jingle for REC to catch) and a cell of its
 // own.

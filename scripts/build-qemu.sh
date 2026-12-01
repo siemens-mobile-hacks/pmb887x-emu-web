@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build qemu-system-arm (pmb887x) as WebAssembly + assemble dist.
 #
-# Builds the qemu/ submodule as it is checked out (its gitlink is the pin;
+# Builds the qemu-wasm/ submodule as it is checked out (its gitlink is the pin;
 # a checkout ahead of it is the normal state while developing, and is only
 # warned about), then:
 # the wasm64 TCG backend -> site/dist/, plus site/dist/boards.tar
@@ -22,10 +22,10 @@ export CPATH="$TARGET/include"
 export PKG_CONFIG_PATH="$TARGET/lib/pkgconfig"
 export EM_PKG_CONFIG_PATH="$PKG_CONFIG_PATH"
 
-# --- qemu source: the qemu/ submodule as checked out ---
+# --- qemu source: the qemu-wasm/ submodule as checked out ---
 # A submodule is checked out only the first time; after that it is never
 # moved (only pmb887x-emu's own top level, not its nested qemu).
-for sub in qemu pmb887x-emu; do
+for sub in qemu-wasm pmb887x-emu; do
   submodule_init "$sub"
   submodule_warn_off_pin "$sub"
 done

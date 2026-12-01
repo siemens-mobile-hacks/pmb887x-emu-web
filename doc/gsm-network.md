@@ -1,7 +1,7 @@
 # GSM network
 
 The page puts the emulated phone on a GSM network: qemu's own cell,
-`gsm-bts` (upstream, `qemu/hw/gsm/gsm-bts*.c`), which runs in the page with
+`gsm-bts` (upstream, `qemu-wasm/hw/gsm/gsm-bts*.c`), which runs in the page with
 nothing outside it. The option is SIM & network ▸ GSM network, **on by default**,
 and it does something on the boards whose config has a radio, which since
 bsp 191612c (2026-11-13) is every phone here. A run with the box unticked has

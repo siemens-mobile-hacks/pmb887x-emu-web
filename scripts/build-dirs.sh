@@ -12,10 +12,13 @@
 #                    $WEB_BUILD/test-plugins)
 #   PMB887X_BSP_DIR  the bsp checkout (default the bsp/ submodule); every
 #                    native boot reads it through run-native.sh
-#   QEMU_SRC         the qemu source the native and wasm builds compile
-#                    (default the qemu/ submodule): a worktree of it builds
+#   QEMU_SRC         the qemu source every build compiles: by default the
+#                    wasm build and the native references take the
+#                    qemu-wasm/ submodule (the fork), the desktop and Android
+#                    apps the qemu-native/ submodule (ui). A worktree builds
 #                    apart, with WEB_BUILD (and WEB_DIST for the wasm deploy)
-#                    pointing elsewhere too
+#                    pointing elsewhere too; QEMU_SRC=qemu-wasm builds the
+#                    apps from the fork
 # The node tools take the native ones from tools/lib/build-dirs.mjs, with the
 # same defaults. QEMU_BIN, QEMU_JIT/QEMU_TCI or --a-bin/--b-bin still point
 # a single run at another binary.
@@ -33,7 +36,8 @@ NATIVE_BUILD="${QEMU_NATIVE_BUILD:-$BUILD/qemu-native-build}"
 NATIVE_TCI_BUILD="${QEMU_NATIVE_TCI_BUILD:-$BUILD/qemu-native-tci-build}"
 PLUGINS_DIR="${TEST_PLUGINS_DIR:-$BUILD/test-plugins}"
 BSP_DIR="${PMB887X_BSP_DIR:-$WEB_DIR/bsp}"
-QEMU_SRC_DIR="${QEMU_SRC:-$WEB_DIR/qemu}"
+QEMU_SRC_DIR="${QEMU_SRC:-$WEB_DIR/qemu-wasm}"
+NATIVE_QEMU_SRC_DIR="${QEMU_SRC:-$WEB_DIR/qemu-native}"
 
 # the pinned emsdk's environment, quietly, or what to run to get it
 use_emsdk() {

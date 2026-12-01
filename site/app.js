@@ -2619,7 +2619,7 @@ function setSerialOpt(which, on) {
 /* Sound                                                                */
 /* ------------------------------------------------------------------ */
 
-// qemu's emscripten audio backend (qemu/audio/wasmaudio.c) publishes S16
+// qemu's emscripten audio backend (qemu-wasm/audio/wasmaudio.c) publishes S16
 // frames into a ring that lives in the wasm heap; audio-worklet.js drains it
 // on the audio render thread, reading the same SharedArrayBuffer. Nothing is
 // copied through here per buffer — this side only sizes the guest's mixer to

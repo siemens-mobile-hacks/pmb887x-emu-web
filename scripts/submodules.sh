@@ -40,3 +40,18 @@ submodule_require_pin() {
     exit 1
   fi
 }
+
+# what a qemu build from <src> must have been built from (its stamp,
+# scripts/qemu-source-id.sh): the gitlink when <src> is the qemu-wasm/ or
+# qemu-native/ checkout, else <src> as it is now
+qemu_source_want() {
+  local src p
+  src="$(realpath -- "$1")"
+  for p in qemu-wasm qemu-native; do
+    if [ "$src" = "$(realpath -m -- "$WEB_DIR/$p")" ]; then
+      submodule_pin "$p"
+      return
+    fi
+  done
+  bash "$WEB_DIR/scripts/qemu-source-id.sh" "$1"
+}

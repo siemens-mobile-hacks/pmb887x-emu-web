@@ -1,5 +1,6 @@
 # The image builds from the repository root need little of it — keep the
-# multi-GB qemu/ tree, toolchains and A/B snapshots out of the context:
+# multi-GB qemu-wasm/ and qemu-native/ trees, toolchains and A/B snapshots
+# out of the context:
 #  - the site (deploy/nginx/Dockerfile): the bundle (dist/, from
 #    scripts/bundle-dist.sh) and its own config;
 #  - the relay (deploy/gsmrelay/Dockerfile): relay.py and its sound clips

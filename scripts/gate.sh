@@ -13,10 +13,11 @@
 # PGO=0 and the JVM tests (scripts/build-android.sh), runs
 # tools/page-proto-check.mjs on the x86_64 qemu on bionic
 # (scripts/android-bionic.sh), expecting the HELLO caps APP_CAPS (default
-# 0x77f, the fork's qemu), then tools/android-smoke.mjs on a device: the
-# phone, when adb through the Docker host's relay (ADB_RELAY, default
-# tcp:172.17.0.1:5037) lists one, force-stopped afterwards so that it
-# charges; else, with a usable /dev/kvm, an emulator
+# 0x703, ui's qemu: the qemu-native/ submodule), then
+# tools/android-smoke.mjs on a device: the phone, when adb through the
+# Docker host's relay (ADB_RELAY, default tcp:172.17.0.1:5037) lists one,
+# force-stopped afterwards so that it charges; else, with a usable /dev/kvm,
+# an emulator
 # (scripts/android-avd.sh), without the mic check (it has no audio
 # devices), stopped however the job ends; else that step is a SKIP.
 #
@@ -81,7 +82,7 @@ SKIP=""
 LIST=0
 DRY_RUN=0
 ADB_RELAY="${ADB_RELAY:-tcp:172.17.0.1:5037}"
-APP_CAPS="${APP_CAPS:-0x77f}"
+APP_CAPS="${APP_CAPS:-0x703}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -403,7 +404,7 @@ for j in "${selected[@]}"; do
   [ "$srv" = yes ] && need_server=1
 done
 
-# The native jobs run the reference builds of qemu/ as it is checked out;
+# The native jobs run the reference builds of qemu-wasm/ as it is checked out;
 # they are brought up to date before any job starts (below: incremental,
 # seconds when nothing changed).  Concurrent jobs must not each rebuild
 # them, and a lockstep job against a stale reference fails for nothing.

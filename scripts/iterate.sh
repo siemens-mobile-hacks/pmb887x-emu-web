@@ -1,7 +1,7 @@
 #!/bin/bash
 # One-command C-iteration loop for the default wasm build (wasm64 TCG
 # backend, site/dist):
-#   edit qemu/**.c  ->  scripts/iterate.sh  ->  verdict
+#   edit qemu-wasm/**.c  ->  scripts/iterate.sh  ->  verdict
 #
 # Steps: incremental ninja rebuild + deploy to site/dist/ (scripts/ninja-fast.sh),
 # then the parallel boot-survival A/B check (tools/ab.mjs) against the fresh

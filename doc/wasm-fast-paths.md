@@ -1,12 +1,12 @@
 # WASM port fast paths in the QEMU fork
 
-This lists the changes in `qemu/` (branch `wasm-browser-port`) that differ from
+This lists the changes in `qemu-wasm/` (branch `wasm-browser-port`) that differ from
 upstream only to make the emulator faster. Use it when rebasing onto a newer
 upstream, or when deleting an optimization to bring a file back towards upstream.
 
 - **Upstream reference:** `smh/master` (siemens-mobile-hacks/qemu-pmb887x),
   merged up to `0539060008` by merge `47d1ff26aa` (2026-11-12). To see a
-  file's divergence, run `git -C qemu diff 0539060008 -- <file>`.
+  file's divergence, run `git -C qemu-wasm diff 0539060008 -- <file>`.
 - **State described:** fork `6b8a64baa5` (2026-11-09). Every identifier
   below was grepped in that tree; the 2026-11-10 review round
   (`db5ec3b899`) changed the A5, C2 and R2 rows and the list of correctness
@@ -27,7 +27,7 @@ upstream, or when deleting an optimization to bring a file back towards upstream
   P6, P7, P8, P10 and B1 rows, the marking, the list of correctness fixes
   and "Returned to upstream"; what those name was grepped at `94754705d1`.
 - **Numbers** are quoted from the commit messages
-  (`git -C qemu log -1 <sha>`) and from the A/Bs of their date; September
+  (`git -C qemu-wasm log -1 <sha>`) and from the A/Bs of their date; September
   figures were measured under icount. "Not measured" means no source gives
   a number. [performance.md](performance.md) has the current measuring
   method.
@@ -115,7 +115,7 @@ file the comment.
 ## Removing one
 
 1. Delete what the **Remove** column names. Afterwards,
-   `git -C qemu diff 0539060008 -- <file>` should have lost exactly those hunks.
+   `git -C qemu-wasm diff 0539060008 -- <file>` should have lost exactly those hunks.
 2. Rebuild with `scripts/ninja-fast.sh`, then run `scripts/gate.sh keep` and
    lockstep on S75 and EL71 (`tools/lockstep-wasm.mjs`, and the native
    `scripts/run-lockstep.sh`). Run `tools/lockstep-wasm.mjs` once more with

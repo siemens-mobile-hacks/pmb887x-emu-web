@@ -5,7 +5,7 @@
 # them, which also wipes any other uncommitted edit in them
 # (doc/performance.md, "Reverting the bench patch"):
 #
-#   d=qemu/hw/arm/pmb887x/dsp; f="peripheral.c peripheral/i2s.c peripheral/internal.h peripheral/interrupt.c"
+#   d=qemu-wasm/hw/arm/pmb887x/dsp; f="peripheral.c peripheral/i2s.c peripheral/internal.h peripheral/interrupt.c"
 #   tar -cf /tmp/busdigest-orig.tar -C $d $f    # before running it
 #   tar -xmf /tmp/busdigest-orig.tar -C $d      # afterwards (-m: new mtimes, so ninja rebuilds)
 # Every 2^18 events the patched binary prints to stderr

@@ -55,7 +55,7 @@ function paxPath(data) {
 
 export const boardText = new Map();   // "siemens-s75.toml" -> file contents
 
-// The size qemu's panel model (qemu/hw/lcd) gives a config that names only
+// The size qemu's panel model (qemu-wasm/hw/lcd) gives a config that names only
 // the type; any other model takes lcd.c's default.
 const PANEL_SIZES = {
   l2f50250: [130, 130], lh15kah2: [130, 130], pcf8882: [132, 176], ssd1286: [132, 176],
@@ -193,7 +193,7 @@ export function boardHasSimSlot(device) {
 }
 
 // Each flash chip's size, 2^n at its CFI query's byte 0x27
-// (qemu/hw/block/cfi-flash/parts.c), keyed "vid:pid" as the boards name them
+// (qemu-wasm/hw/block/cfi-flash/parts.c), keyed "vid:pid" as the boards name them
 const FLASH_CHIPS = new Map([
   ["0001:227e", 32 << 20], ["0020:8819", 64 << 20], ["0089:880d", 32 << 20], ["0089:8819", 32 << 20],
   ["0089:881c", 32 << 20], ["0089:887e", 64 << 20], ["0089:88b0", 128 << 20],

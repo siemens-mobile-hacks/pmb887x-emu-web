@@ -1,5 +1,5 @@
 // The emulator engine app.js drives, over qemu built for the browser: the
-// emscripten Module's exports (qemu/ui/page-wasm.c), its heap and its MEMFS.
+// emscripten Module's exports (qemu-wasm/ui/page-wasm.c), its heap and its MEMFS.
 // engine-native.js is the other engine, a native qemu behind a shell. Both
 // have the members doc/architecture.md lists under "The engine"; one whose
 // export a dist lacks is left out, and so is what the UI offers with it.

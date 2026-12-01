@@ -426,7 +426,7 @@ if (args.refCheck) {
     "rebuild the reference (scripts/build-native.sh)");
   if (refSrc !== distSrc)
     refFail(`the ${args.dist} served on ${args.port} is built from qemu ${distSrc.slice(0, 80)},` +
-      ` the reference from ${refSrc} (scripts/build-native.sh builds qemu/ as checked out)`);
+      ` the reference from ${refSrc} (scripts/build-native.sh builds qemu-wasm/ as checked out)`);
   log(`native reference: ${args.aBin} (qemu ${refSrc})`);
 }
 

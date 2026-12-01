@@ -1,11 +1,14 @@
 #!/bin/bash
-# The Android app's qemu (doc/android.md § 3): this fork's qemu-system-arm
-# with -display page, cross-built with the NDK for each ABI and linked
-# statically against glib, pixman and libslirp, so the one file the app runs
-# needs nothing but the system's libc.
+# The Android app's qemu (doc/android.md § 3): the qemu-system-arm of ui (the
+# qemu-native/ submodule) with -display page, cross-built with the NDK for
+# each ABI and linked statically against glib, pixman and libslirp, so the
+# one file the app runs needs nothing but the system's libc.
 #
 #   scripts/build-android-qemu.sh [arm64-v8a] [x86_64]     (default: both)
 #     -> $WEB_BUILD/android-qemu/<abi>/libqemu-system-arm.so
+#        $WEB_BUILD/android-qemu-source/<abi>.txt, the source it was built
+#        from (scripts/qemu-source-id.sh), which build-android.sh's apk and
+#        release check
 #
 # The app ships that file in jniLibs: Android extracts it into the app's
 # native library directory, the one place an app may execute a file from
@@ -19,7 +22,7 @@
 # - On arm64, bionic's longjmp checks a cookie that qemu's sigaltstack
 #   coroutines (bionic has no ucontext) trip over: qemu links the checks-free
 #   setjmp in scripts/android/setjmp-aarch64, as Termux's qemu does.
-# - The bionic fixes in qemu's own sources are commits on the fork's branch.
+# - The bionic fixes in qemu's own sources are commits on ui.
 #
 # PGO=1 (the default) builds both ABIs with a profile and ThinLTO: an
 # instrumented x86_64 build boots the page's presets on Android's bionic on
@@ -40,7 +43,8 @@ WEB_DIR="$ROOT"
 source "$ROOT/scripts/build-dirs.sh"
 source "$ROOT/scripts/android-sdk.sh"
 source "$ROOT/scripts/pgo-train.sh"
-SRC="$QEMU_SRC_DIR"
+source "$ROOT/scripts/submodules.sh"
+SRC="$NATIVE_QEMU_SRC_DIR"
 
 API=29   # minSdk (android/app/build.gradle.kts). From 29 on the NDK makes
          # ELF TLS, not emulated TLS, and crtbegin aligns it as bionic wants
@@ -53,10 +57,11 @@ SLIRP_SHA=d2567fa06a6357c7755d61c67293b2c0bf069b3f2173bde6b76cf768529a1938
 
 DEPS="$BUILD/android-deps"
 OUT="$BUILD/android-qemu"
+STAMPS="$BUILD/android-qemu-source"
 ABIS=("$@")
 [ ${#ABIS[@]} -gt 0 ] || ABIS=(arm64-v8a x86_64)
 
-[ -e "$SRC/.git" ] || git -C "$ROOT" submodule update --init qemu
+[ -e "$SRC/.git" ] || submodule_init qemu-native
 android_sdk_install
 
 DL="$DEPS/downloads"
@@ -225,8 +230,9 @@ build_abi() {
     qb+=-nopgo
     qemu_abi "$qb" "" "" plain
   fi
-  mkdir -p "$OUT/$abi"
+  mkdir -p "$OUT/$abi" "$STAMPS"
   "$NDK_TC/bin/llvm-strip" -o "$OUT/$abi/libqemu-system-arm.so" "$qb/qemu-system-arm"
+  bash "$ROOT/scripts/qemu-source-id.sh" "$SRC" > "$STAMPS/$abi.txt"
   echo "$abi: $OUT/$abi/libqemu-system-arm.so ($(stat -c %s "$OUT/$abi/libqemu-system-arm.so") bytes)"
 }
 

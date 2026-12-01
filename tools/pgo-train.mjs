@@ -10,8 +10,11 @@
 //
 // As the app runs it: -display page on a Unix socket, the page's -accel,
 // -audio none with REC on (the app plays the sound from REC_AUDIO), a frame
-// credit for every frame. A flash's .cfi-efa sidecar is found next to it, as
-// qemu finds it in a run directory. The fullflash is never writable.
+// credit for every frame. What the qemu's HELLO caps lack is left out, as the
+// apps' bridges leave it out (desktop/bridge.mjs nativeArgs): ui's qemu
+// (qemu-native/) runs the plain vcpu-timers clock and a cell without the
+// page's relay. A flash's .cfi-efa sidecar is found next to it, as qemu
+// finds it in a run directory. The fullflash is never writable.
 //
 // Exit 0 iff every boot drew a frame, reached --guest seconds within
 // --max-wall seconds of wall time, and qemu exited 0 after QUIT.
@@ -22,6 +25,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { CAP, probe } from "../desktop/bridge.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BOARDS = process.env.PMB887X_BSP_DIR
@@ -40,6 +44,12 @@ if (!opt.qemu || !positionals.length || !(GUEST_NS > 0) || !(MAX_WALL > 0)) {
   console.error("usage: pgo-train.mjs --qemu PATH [--guest 40] [--max-wall 300] BOARD=FLASH...");
   process.exit(2);
 }
+
+const { caps } = await probe(opt.qemu);
+const BANKED = (caps & CAP.BANKED) !== 0 ? ",vcpu-timers-bank=30,vcpu-timers-idle-lead=2000" : "";
+const CELL = (caps & CAP.RELAY) !== 0
+  ? ["-chardev", "page-relay,id=gsmrelay", "-object", "gsm-bts,id=gsm0,relay=gsmrelay"]
+  : ["-object", "gsm-bts,id=gsm0"];
 
 const T = { FB: 0x02, STATUS: 0x03, REC_AUDIO: 0x05, FB_CREDIT: 0x82, QUIT: 0x83, REC: 0x8a };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -76,10 +86,10 @@ async function boot(board, flash, tmp) {
   const child = spawn(opt.qemu, [
     "-display", "page,chardev=pg", "-chardev", `socket,id=pg,path=${sockPath}`,
     "-machine", "pmb887x,gsm-network=gsm0",
-    "-accel", "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
+    "-accel", `tcg,thread=multi,vcpu-timers=on${BANKED},cross-page-links=on`,
     "-drive", `if=pflash,format=raw,file=${flash},readonly=on`,
     "-chardev", "page-serial,id=ser", "-serial", "chardev:ser",
-    "-chardev", "page-relay,id=gsmrelay", "-object", "gsm-bts,id=gsm0,relay=gsmrelay",
+    ...CELL,
     "-device", "gsm-sim,operator=00101", "-monitor", "none", "-audio", "none",
   ], {
     env: { ...process.env, PMB887X_BOARD: config, PMB887X_STARTUP: "ONLINE", ...otpEnv() },

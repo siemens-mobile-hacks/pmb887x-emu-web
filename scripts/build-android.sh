@@ -26,6 +26,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WEB_DIR="$ROOT"
 source "$ROOT/scripts/build-dirs.sh"
 source "$ROOT/scripts/android-sdk.sh"
+source "$ROOT/scripts/submodules.sh"
 
 GRADLE_VER=9.9.3
 GRADLE_SHA=4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b
@@ -86,11 +87,17 @@ collect() {  # collect <debug|release>
   note "APKs: $(ls "$APK_OUT"/pmb887x-"$VERSION"-*-"$type"*.apk | tr '\n' ' ')"
 }
 
+# the staged qemus are built from the qemu this tree pins (its submodule's
+# gitlink), or from QEMU_SRC as it is now
 need_inputs() {
   [ -f "$SITE_STAGE/site/index.html" ] || die "no staged site: run $0 site first"
-  local abi
+  local abi want have
+  want="$(qemu_source_want "$NATIVE_QEMU_SRC_DIR")"
   for abi in arm64-v8a x86_64; do
     [ -f "$QEMU_OUT/$abi/libqemu-system-arm.so" ] || die "no $abi qemu: run $0 qemu first"
+    have="$(cat "$BUILD/android-qemu-source/$abi.txt" 2>/dev/null || true)"
+    [ "$have" = "$want" ] ||
+      die "the $abi qemu is built from ${have:-an unknown source}, not $want: run $0 qemu first"
   done
 }
 

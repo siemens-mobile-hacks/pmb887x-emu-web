@@ -4,9 +4,11 @@ The Siemens/LG phone emulator runs entirely in the browser. Repo layout:
 
 ```
 .
-  qemu/                                     submodule: Azq2/qemu-pmb887x @ its gitlink on
-                                            branch wasm-browser-port: the one qemu source tree,
-                                            wasm and native builds alike
+  qemu-wasm/                                submodule qemu: Azq2/qemu-pmb887x @ its gitlink on
+                                            branch wasm-browser-port: the qemu of the wasm build
+                                            and the native references
+  qemu-native/                              submodule: siemens-mobile-hacks/qemu-pmb887x @ its
+                                            gitlink on branch ui: the desktop and Android apps' qemu
   pmb887x-emu/                              submodule: the meta-repo @ master (reference; also the
                                             source of the siemensfw library the page compiles)
   bsp/                                      submodule: Azq2/pmb887x-dev @ master, the board
@@ -52,7 +54,7 @@ The Siemens/LG phone emulator runs entirely in the browser. Repo layout:
    emcc for wasm64 (mirrors qemu's own
    `tests/docker/dockerfiles/emsdk-wasm64-cross.docker`; the versions
    are set in that script).
-2. `scripts/build-qemu.sh` checks the `qemu/`, `pmb887x-emu/` and `bsp/`
+2. `scripts/build-qemu.sh` checks the `qemu-wasm/`, `pmb887x-emu/` and `bsp/`
    submodules out the first time (`scripts/sync-bsp.sh` does bsp) and
    otherwise builds them as they are, with a warning for one that is not
    at its gitlink; `scripts/build-release.sh` refuses that, and local
@@ -83,7 +85,7 @@ reset). One-shot: `./build.sh`.
 
 All qemu changes are commits on the submodule branch, on top of upstream
 `smh/master` (siemens-mobile-hacks/qemu-pmb887x), which is merged in
-regularly. The `qemu/` gitlink pins the tip. `git -C qemu diff <upstream>` is
+regularly. The `qemu-wasm/` gitlink pins the tip. `git -C qemu-wasm diff <upstream>` is
 the authoritative list; in outline:
 
 - **The wasm64 TCG backend** (`tcg/wasm64/` plus its hooks in `tcg/` and
@@ -150,7 +152,7 @@ the authoritative list; in outline:
 
 Five features the page has and upstream does not. Each is a file of the fork
 where it can be, and every hook in an upstream file carries the comment
-`PMB887X-WEB FEATURE (<name>)` (`git -C qemu grep "PMB887X-WEB FEATURE"` lists
+`PMB887X-WEB FEATURE (<name>)` (`git -C qemu-wasm grep "PMB887X-WEB FEATURE"` lists
 them all). Each is off unless asked for, so a qemu without the page behaves
 as upstream's:
 
@@ -399,7 +401,7 @@ mirrors for the node tools: under `build/`, or `$WEB_BUILD` when set, with
 test plugins, `test-plugins/`) for each one alone.
 
 - `scripts/build-native.sh` → `build/qemu-native-build/` (real TCG JIT,
-  built from `qemu/` as it is checked out, uncommitted edits included —
+  built from `qemu-wasm/` as it is checked out, uncommitted edits included —
   the very tree the wasm builds compile; the emscripten parts are inert)
   — much faster than wasm; used by the test suite, the lockstep
   reference leg and quick experiments. It writes `qemu-source.txt` next
@@ -425,7 +427,7 @@ and `--timeout`, ffboot's `MAX`, each job's time limit) set it far above
 the time the state takes, so running them together does not change a
 verdict, though an overloaded host can still fail one. Before its jobs
 start it brings the native reference builds (`build-native.sh`, and
-`build-native-tci.sh` when a job needs TCI) up to date with `qemu/`, and
+`build-native-tci.sh` when a job needs TCI) up to date with `qemu-wasm/`, and
 rebuilds the test plugins (`build-plugins.sh`: `insncount.so` and
 `lockstep.so` in `build/test-plugins/` or `TEST_PLUGINS_DIR`) when their sources or
 qemu's plugin API are newer. The benchmarks at the bottom are *not* in it and must be run one at a time on

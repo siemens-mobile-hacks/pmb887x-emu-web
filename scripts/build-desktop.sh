@@ -10,7 +10,7 @@
 # T: linux-x64, linux-arm64, linux (the default: the host's architecture),
 # win-x64, win-arm64, mac-arm64 or mac-x64.
 #
-# qemu  QEMU_SRC (default the qemu/ submodule) configured as pmb887x-emu
+# qemu  QEMU_SRC (default the qemu-native/ submodule, ui) configured as pmb887x-emu
 #       configures its qemu (CMakeLists.txt: --without-default-features,
 #       release, tcg, pixman, slirp) but without GTK or SDL: the page is the
 #       window.  Built in $WEB_BUILD/desktop-qemu-build-T, staged stripped
@@ -64,7 +64,7 @@
 #              (the dmg made with libdmg-hfsplus)
 #       desktop/package.json names build/desktop-*, so pack refuses a
 #       WEB_BUILD elsewhere.  It refuses a staged qemu built from another
-#       source than the submodule's gitlink (or QEMU_SRC as it is) and a
+#       source than its submodule's gitlink (or QEMU_SRC as it is) and a
 #       staged site that is not site/ and the bsp as they are now, and
 #       checks each package's Electron fuses.
 #
@@ -76,7 +76,8 @@ WEB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$WEB_DIR/scripts/build-dirs.sh"
 source "$WEB_DIR/scripts/desktop-cross.sh"
 source "$WEB_DIR/scripts/pgo-train.sh"
-SRC="$QEMU_SRC_DIR"
+source "$WEB_DIR/scripts/submodules.sh"
+SRC="$NATIVE_QEMU_SRC_DIR"
 # 1, 0, or gen: the instrumented build desktop_pgo runs this script for
 PGO="${PGO:-1}"
 PGO_DIR="$BUILD/desktop-pgo"
@@ -189,7 +190,7 @@ run_checks() {
 }
 
 build_qemu() {
-  [ -e "$SRC/.git" ] || git -C "$WEB_DIR" submodule update --init qemu
+  [ -e "$SRC/.git" ] || submodule_init qemu-native
   mkdir -p "$BUILD"
   [ "$PGO" != 1 ] || desktop_pgo
   exec 8>"$QBUILD.lock"
@@ -484,13 +485,9 @@ pack() {
     || die "pack takes build/desktop-* (desktop/package.json): run it without WEB_BUILD"
   [ -x "$QSTAGE/$EXE" ] || die "no staged qemu: run $0 --target $TARGET qemu first"
   [ -f "$SSTAGE/index.html" ] || die "no staged site: run $0 site first"
-  # the qemu this tree pins (the submodule's gitlink), or QEMU_SRC as it is now
+  # the qemu this tree pins (its submodule's gitlink), or QEMU_SRC as it is now
   local want have
-  if [ "$(realpath -- "$SRC")" = "$(realpath -- "$WEB_DIR/qemu")" ]; then
-    want="$(git -C "$WEB_DIR" rev-parse HEAD:qemu)"
-  else
-    want="$(bash "$WEB_DIR/scripts/qemu-source-id.sh" "$SRC")"
-  fi
+  want="$(qemu_source_want "$SRC")"
   have="$(cat "$QSTAGE/qemu-source.txt" 2>/dev/null || true)"
   [ "$have" = "$want" ] ||
     die "the staged qemu is built from ${have:-an unknown source}, not $want: run $0 --target $TARGET qemu first"

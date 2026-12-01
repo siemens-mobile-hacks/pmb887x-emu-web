@@ -34,12 +34,12 @@ const REFUSED_FINAL = new Set([4003, 4004, 4009]);
 // indicator from them, a few times a second at most
 const TRAFFIC_MS = 250;
 
-// the size of qemu's staging buffer (NET_FRAME_MAX in qemu/ui/page-wasm.c):
+// the size of qemu's staging buffer (NET_FRAME_MAX in qemu-wasm/ui/page-wasm.c):
 // wasm_net_put checks the length only after the copy into it
 const NET_FRAME_MAX = 1600;
 
 // The phone as the cell sees it: the engine's gsmState() returns gsm-bts's
-// "ms-state" bits (GSM_BTS_MS_* in qemu/hw/gsm/gsm-bts.h), read once a
+// "ms-state" bits (GSM_BTS_MS_* in qemu-wasm/hw/gsm/gsm-bts.h), read once a
 // second from the poll below. An engine without it leaves ms null.
 export const MS_REGISTERED = 1;
 export const MS_GPRS_ATTACHED = 2;

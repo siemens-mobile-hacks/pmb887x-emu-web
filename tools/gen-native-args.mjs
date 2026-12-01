@@ -16,7 +16,8 @@ const RUN = "/tmp/run";
 const LINK = ["-chardev", "socket,id=pg,path=/tmp/run/pg.sock"];
 const CAPS = {
   ALL: 0x7ff,
-  UPSTREAM: CAP.KEYS_TIMED | CAP.ACCESSORY | CAP.MUTE,
+  // ui's qemu (qemu-native/, the apps'): KEYS_TIMED, ACCESSORY, MUTE, REC_AUDIO, PAUSE
+  UI: 0x703,
 };
 const recipe = {
   argv: [
@@ -42,7 +43,7 @@ const recipe = {
 const cases = [
   { name: "this fork's qemu, the page plays the sound (Android)", caps: "ALL", audio: "none" },
   { name: "this fork's qemu, qemu plays it (desktop)", caps: "ALL", audio: "pa" },
-  { name: "upstream's qemu: what it lacks is left out, qemu picks the audio", caps: "UPSTREAM" },
+  { name: "ui's qemu: what it lacks is left out, qemu picks the audio", caps: "UI" },
   { name: "a comma in the run directory is doubled for qemu", caps: "ALL", runDir: "/tmp/a,b", argv: ["-drive", "if=pflash,format=raw,file=/data/fullflash.bin"], env: {} },
   { name: "a plain S65: no cell, no card", caps: "ALL", audio: "none", argv: [
     "-accel", "tcg,vcpu-timers=on", "-machine", "pmb887x",

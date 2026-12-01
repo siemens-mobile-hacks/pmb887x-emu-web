@@ -7,7 +7,7 @@
   ],
   "caps": {
     "ALL": 2047,
-    "UPSTREAM": 259
+    "UI": 1795
   },
   "recipe": {
     "argv": [
@@ -149,8 +149,8 @@
       }
     },
     {
-      "name": "upstream's qemu: what it lacks is left out, qemu picks the audio",
-      "caps": "UPSTREAM",
+      "name": "ui's qemu: what it lacks is left out, qemu picks the audio",
+      "caps": "UI",
       "args": [
         "-display",
         "page,chardev=pg",

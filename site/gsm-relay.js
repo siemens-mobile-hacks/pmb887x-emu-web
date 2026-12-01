@@ -20,7 +20,7 @@
 const BACKOFF_MIN = 1000;
 const BACKOFF_MAX = 30000;
 const HELD_MS = 60000;
-const RELAY_BUF = 4096;   // RELAY_BUF_SIZE in qemu/ui/page-wasm.c
+const RELAY_BUF = 4096;   // RELAY_BUF_SIZE in qemu-wasm/ui/page-wasm.c
 // relay bytes the cell has not taken: more means the emulator stalled, and the
 // link is closed (and redialled) rather than handing the cell speech that old
 const PENDING_MAX = 256 * 1024;

@@ -78,7 +78,7 @@ bash scripts/check-wasm-eh.sh "$BUILD_DIR"
 # -O3 over -O2 is another -1.8 % on video (J2ME a tie).
 # -sGLOBAL_BASE: static data starts at 256 KiB, and what is below holds the
 # CPU and DSP state TB code addresses as constants, which arm64 reaches for
-# nothing down there (qemu/include/qemu/w64-low.h).  A build linked without
+# nothing down there (qemu-wasm/include/qemu/w64-low.h).  A build linked without
 # it runs, with that state in the heap.
 ONLY="$SRC/configs/meson/asyncify-only.txt"
 LA="['-O3','-pthread','-sGLOBAL_BASE=262144','--emit-symbol-map','-sASYNCIFY=1','-sPROXY_TO_PTHREAD=1','-sFORCE_FILESYSTEM','-sALLOW_TABLE_GROWTH','-sTOTAL_MEMORY=2GB','-sWASM_BIGINT','-sEXPORT_ES6=1','-sASYNCIFY_IMPORTS=ffi_call_js','-sASYNCIFY_ONLY=@$ONLY','-sEXPORTED_RUNTIME_METHODS=addFunction,removeFunction,TTY,FS,ENV,HEAPU8','-sEXIT_RUNTIME=1']"

@@ -1,8 +1,8 @@
 # Memory card (disk 4:)
 
 The card stack is upstream's (smh/master, merged at 827e5a7e62):
-- `qemu/hw/arm/pmb887x/mci.c` (device `pmb887x-mci`), the PL180 MCI at F7301000, IRQ 148, with a "CARD" port;
-- `qemu/hw/sd/sd-slot.c` (`sd-slot`), the board's slot: `[peripheral.SD_SLOT] type = "sd-slot"
+- `qemu-wasm/hw/arm/pmb887x/mci.c` (device `pmb887x-mci`), the PL180 MCI at F7301000, IRQ 148, with a "CARD" port;
+- `qemu-wasm/hw/sd/sd-slot.c` (`sd-slot`), the board's slot: `[peripheral.SD_SLOT] type = "sd-slot"
   port = { card = "MCI:CARD" }` in the board TOML (bsp), with `out = { cd = "MMC_CD" }` where the phone has a
   card-detect pin. Its bool property `inserted` takes the card out of the port and puts it back;
 - qemu's own `sd-card` behind it, on the drive `-drive if=sd` (id `sd0`).

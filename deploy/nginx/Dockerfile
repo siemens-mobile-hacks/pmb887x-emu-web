@@ -6,7 +6,7 @@
 # Build order matters: scripts/bundle-dist.sh must have produced ./dist
 # (the webroot: page + dist/ artifacts + .gz sidecars).
 # The build context is the repo root — /.dockerignore trims it to just
-# dist/ + deploy/nginx/, so the multi-GB qemu/ submodule is never sent
+# dist/ + deploy/nginx/, so the multi-GB qemu submodules are never sent
 # to the daemon.
 FROM nginx:stable-alpine
 
