@@ -241,8 +241,11 @@ and `REC_AUDIO` then bypasses the main thread.
 - **Navigation.** Navigation stays on that origin, and links out open in
   the system browser (`shouldOverrideUrlLoading`, as Electron's
   `setWindowOpenHandler` does).
-- **Back.** System Back goes to the WebView's history. The page pushes an
-  entry per screen and popup, so Back acts like the soft key.
+- **Back.** System Back first asks the page (`pmbNative.back()`), which
+  closes what has no history entry: a popup that opened without a tap,
+  such as the error after the file picker, or an open dropdown. Otherwise
+  it goes to the WebView's history. The page pushes an entry per screen and
+  popup, so Back acts like the soft key.
 - **File picker.** `onShowFileChooser` opens Android's document picker with
   `*/*`. The page's `accept` lists only extensions (`.bin,.cfi-efa`,
   `site/ui/prestart.js:122`), which have no MIME type, and a strict filter
@@ -257,8 +260,8 @@ and `REC_AUDIO` then bypasses the main thread.
 - **Debug builds** enable WebView debugging, for the smoke tool, and let a
   `?qargs=`/`?env=` experiment through, as `PMB_DEV=1` does on desktop.
 - **Back** (`OnBackInvokedCallback` from Android 13): out of fullscreen,
-  then the page's history, then the app goes to the background with its run
-  kept (paused) rather than ending it.
+  then what the page closes itself, then the page's history, then the app
+  goes to the background with its run kept (paused) rather than ending it.
 - **Edge to edge** (enforced from Android 15): the page is inset from the
   system bars, the cutout and the keyboard.
 
@@ -283,6 +286,9 @@ All of it is `platforms/android/app/src/main/java/.../MainActivity.kt`.
   save that fails half way deletes its file. It asks for the type the
   name's extension maps to, else `application/octet-stream`: the provider
   appends its type's extension to a name that does not match it.
+- `onAway(fn)`, `away(on)`: leaving the screen and coming back (below).
+- `onBack(fn)`, `back()`: `MainActivity.back()` asks the page first, by
+  `evaluateJavascript`; `true` means the page closed something itself.
 
 **The host,** a port of `platforms/desktop/bridge.mjs` and `main.mjs`:
 - **`Bridge.kt`:** the framing (`frame`, `Deframer`), `runPath()` and

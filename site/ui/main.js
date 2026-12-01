@@ -97,6 +97,7 @@ export function mount(B) {
   B.bus.addEventListener("firstframe", onFirstFrame);
   B.bus.addEventListener("beforeexit", onBeforeExit);
   B.bus.addEventListener("exit", (e) => onExit(e.detail));
+  B.bus.addEventListener("back", (e) => { if (backWithoutEntry()) e.preventDefault(); });
 
   addEventListener("resize", invalidate);
   watchDpr();
@@ -810,6 +811,27 @@ function backStep() {
   } else if (S.menu || S.dd || S.layers.length) {
     back();
   }
+}
+
+// Android's Back, asked before the WebView's history (app.js): it closes
+// what Back would close but has no entry to go back over, a popup that
+// opened without a tap (an error after the file picker) or an open dropdown;
+// a blocking one stays, and Back leaves the app as on the web
+function backWithoutEntry() {
+  const S = U.S;
+  const top = S.popups.at(-1);
+  if (top?.noHist) {
+    const esc = popupKeys(top).esc;
+    if (top.blocking || !esc) return false;
+    esc();
+    return true;
+  }
+  if (!top && S.dd) {
+    S.dd = null;
+    invalidate();
+    return true;
+  }
+  return false;
 }
 
 /* ---------------- files dropped on the page ---------------- */

@@ -10,6 +10,9 @@
 //   onAway(fn)        fn(true) as the app leaves the screen, before the page's
 //                     timers stop; fn(false) when it is back (MainActivity
 //                     calls away())
+//   onBack(fn)        fn() on Android's Back, before the WebView's history:
+//                     true when the page closed something itself
+//                     (MainActivity calls back())
 (() => {
   if (globalThis.pmbNative) return;
   // The WebView has showDirectoryPicker with no picker behind it: every call
@@ -58,10 +61,13 @@
   }, true);
 
   let awayFn = null;
+  let backFn = null;
   globalThis.pmbNative = Object.freeze({
     caps: () => call("caps", {}).then((c) => ({ ...c, shell: "android" })),
     onAway: (fn) => { awayFn = fn; },
     away: (on) => { awayFn?.(!!on); },
+    onBack: (fn) => { backFn = fn; },
+    back: () => !!backFn?.(),
     open: () => new Promise((resolve, reject) => {
       const port = String(++seq);
       ports.set(port, resolve);

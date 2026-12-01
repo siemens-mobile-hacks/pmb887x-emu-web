@@ -463,14 +463,20 @@ class MainActivity : Activity(), LinkListener {
         }
     }
 
-    // Back: out of fullscreen, then the page's history (an entry per screen
-    // and popup), then away from the app with its run kept, paused
+    // Back: out of fullscreen, then what the page closes itself (a popup
+    // that opened without a tap has no history entry: browsers may skip one
+    // pushed without a gesture), then the page's history (an entry per
+    // screen and popup), then away from the app with its run kept, paused
     private fun back() {
         val w = web
         when {
             customView != null -> customCallback?.onCustomViewHidden()
-            w != null && w.canGoBack() -> w.goBack()
-            else -> moveTaskToBack(true)
+            w == null -> moveTaskToBack(true)
+            else -> w.evaluateJavascript("!!(window.pmbNative && window.pmbNative.back())") { took ->
+                if (took != "true" && web === w && !isFinishing) {
+                    if (w.canGoBack()) w.goBack() else moveTaskToBack(true)
+                }
+            }
         }
     }
 

@@ -3896,6 +3896,11 @@ globalThis.pmbNative?.onAway?.((away) => {
   mic.start().then((on) => { if (on) mic.attach(running ? emu : null); render(); }, () => render());
 });
 
+// The Android app's Back asks the page first: what has no history entry
+// of its own (a popup that came up without a tap) is the UI's to close, else
+// Back goes to the WebView's history. True when the UI took it.
+globalThis.pmbNative?.onBack?.(() => !uiBus.dispatchEvent(new CustomEvent("back", { cancelable: true })));
+
 /* ------------------------------------------------------------------ */
 /* start-up                                                             */
 /* ------------------------------------------------------------------ */
