@@ -70,8 +70,8 @@ builds it from a run path it checked; `PAUSE` is the host's own.
   ignored.
 - Serial output written before `HELLO` (up to 1 MiB) is kept and sent as
   `CHAN 0` right after it.
-- When the stream closes, qemu requests a shutdown (as `QUIT`). A bridge that
-  died must not leave an orphaned emulator.
+- When the stream closes, qemu exits as on `QUIT`, `-no-shutdown` or not, so
+  a bridge that died leaves no orphaned emulator behind.
 - qemu's exit code is the run's exit code: 0 after `QUIT` or the guest's own
   power-off.
 
