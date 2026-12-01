@@ -842,6 +842,13 @@ function serialBody() {
   const pre = slog.pre ??= document.createElement("pre");
   pre.className = s.serWrap ? "slog" : "slog nowrap";
   const text = B.serialView();
+  // an empty pre is a blank screen that looks broken
+  if (!text) {
+    pre.textContent = "";
+    slog.text = "";
+    slog.tail = null;
+    return txt(s.running ? "Nothing yet: the phone hasn't written to its serial port." : "The phone wrote nothing to its serial port.");
+  }
   const done = text.lastIndexOf("\n") + 1;
   const grew = text.length !== slog.text.length + (slog.tail?.data.length ?? 0);
   if (!text.startsWith(slog.text)) {
@@ -866,7 +873,8 @@ function serialBody() {
 
 function serialMenu() {
   const { s, B, S } = U;
-  const item = (text, on, fn) => row({ kind: on == null ? null : "check", on, label: text, attrs: { role: "menuitem" }, onClick: fn });
+  const empty = !B.serialView();
+  const item = (text, on, fn, disabled) => row({ kind: on == null ? null : "check", on, label: text, attrs: { role: "menuitem" }, onClick: fn, disabled });
   return [
     // "Copied", or "Clipboard blocked" when the browser refuses, for 1.2 s,
     // then the menu closes, if it is still this one
@@ -880,8 +888,8 @@ function serialMenu() {
         if (S.menu === menu) U.closeMenu();
         U.invalidate();
       }, 1200);
-    }),
-    item("Download", null, () => { S.menu = null; B.serialDownload(); U.invalidate(); }),
+    }, empty),
+    item("Download", null, () => { S.menu = null; B.serialDownload(); U.invalidate(); }, empty),
     item("Wrap lines", s.serWrap, () => { S.menu = null; B.setSerial("wrap", !s.serWrap); U.invalidate(); }),
     item("Follow", s.serTail, () => { S.menu = null; B.setSerial("tail", !s.serTail); U.invalidate(); }),
   ];

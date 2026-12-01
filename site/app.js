@@ -2637,7 +2637,8 @@ function serialParts() {
 }
 
 function saveSerial() {
-  downloadBlob(new Blob(serialParts(), { type: "text/plain" }), captureName() + "-serial.log");
+  const blob = new Blob(serialParts(), { type: "text/plain" });
+  if (blob.size) downloadBlob(blob, captureName() + "-serial.log");
 }
 
 // wrap: long lines fold instead of scrolling sideways.
