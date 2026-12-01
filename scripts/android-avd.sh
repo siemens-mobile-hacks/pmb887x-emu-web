@@ -7,8 +7,10 @@
 #
 #   scripts/android-avd.sh setup    fetch the emulator and the system image,
 #                                   write the AVD
-#   scripts/android-avd.sh start    boot it, wait for Android, print its serial
-#   scripts/android-avd.sh stop     shut it down
+#   scripts/android-avd.sh start    boot it, wait for Android, print its serial;
+#                                   a boot that fails is stopped
+#   scripts/android-avd.sh stop     shut it down, with its helper processes and
+#                                   this host's adb server
 #
 # The emulator, the image and platform-tools go into scripts/android-sdk.sh's
 # $WEB_BUILD/android-sdk, pinned by URL and SHA-256 as its pieces are (Google's
@@ -58,6 +60,15 @@ emu_pids() {
   done
 }
 
+# every process of this SDK's emulator, its helpers (netsimd, crashpad) too
+sdk_pids() {
+  local e sdk
+  sdk="$(realpath -m -- "$ANDROID_SDK/emulator")"
+  for e in /proc/[0-9]*/exe; do
+    case "$(readlink "$e" 2>/dev/null)" in "$sdk"/*) e="${e#/proc/}"; echo "${e%/exe}" ;; esac
+  done
+}
+
 cmd_setup() {
   local dl="$ANDROID_SDK/downloads"
   android_fetch "$ANDROID_REPO/$EMU_ZIP" "$dl/$EMU_ZIP" "$EMU_SHA"
@@ -97,14 +108,14 @@ image.sysdir.1=$IMG_DIR/
 tag.id=google_apis
 tag.display=Google APIs
 EOF
-  say "AVD $AVD in $ANDROID_AVD_HOME ($("$ANDROID_SDK/emulator/emulator" -version 2>/dev/null | head -1))"
+  say "AVD $AVD in $ANDROID_AVD_HOME ($(timeout 30 "$ANDROID_SDK/emulator/emulator" -version 2>/dev/null | head -1))"
 }
 
 cmd_start() {
   [ -x "$ANDROID_SDK/emulator/emulator" ] && [ -f "$ANDROID_AVD_HOME/$AVD.ini" ] || die "no AVD: run $0 setup"
   [ -r /dev/kvm ] && [ -w /dev/kvm ] ||
     die "the emulator needs /dev/kvm, read- and writable (a container: docker run --device /dev/kvm)"
-  "$ADB" start-server >/dev/null 2>&1
+  timeout 20 "$ADB" start-server >/dev/null 2>&1 || die "adb start-server failed"
   if [ -n "$(emu_pids)" ]; then
     say "already running"
   else
@@ -117,23 +128,33 @@ cmd_start() {
   t0=$(date +%s)
   deadline=$((t0 + ${BOOT_TIMEOUT:-600}))
   while [ "$(date +%s)" -lt "$deadline" ]; do
-    [ -n "$(emu_pids)" ] || { tail -5 "$LOG" >&2; die "the emulator exited (log: $LOG)"; }
+    [ -n "$(emu_pids)" ] || { tail -5 "$LOG" >&2; cmd_stop; die "the emulator exited (log: $LOG)"; }
     r="$(timeout 10 "$ADB" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
     [ "$r" = 1 ] && break
     sleep 2
   done
-  [ "$r" = 1 ] || die "Android did not boot within ${BOOT_TIMEOUT:-600} s (log: $LOG)"
+  [ "$r" = 1 ] || { cmd_stop; die "Android did not boot within ${BOOT_TIMEOUT:-600} s (log: $LOG)"; }
   say "Android booted in $(($(date +%s) - t0)) s"
   echo "$SERIAL"
 }
 
+# also after a start that failed: what is left of the emulator and the adb
+# server go, whether or not it still runs
 cmd_stop() {
-  [ -n "$(emu_pids)" ] || { say "not running"; return 0; }
-  timeout 20 "$ADB" -s "$SERIAL" emu kill >/dev/null 2>&1 || true
-  for _ in $(seq 30); do [ -z "$(emu_pids)" ] && break; sleep 1; done
-  # shellcheck disable=SC2046
-  [ -z "$(emu_pids)" ] || kill -9 $(emu_pids) 2>/dev/null || true
-  timeout 5 "$ADB" kill-server >/dev/null 2>&1 || true
+  local left
+  if [ -n "$(emu_pids)" ] && timeout 20 "$ADB" -s "$SERIAL" emu kill >/dev/null 2>&1; then
+    for _ in $(seq 30); do [ -z "$(emu_pids)" ] && break; sleep 1; done
+  fi
+  left="$(sdk_pids)"
+  if [ -n "$left" ]; then
+    # shellcheck disable=SC2086
+    kill $left 2>/dev/null || true
+    for _ in $(seq 10); do [ -z "$(sdk_pids)" ] && break; sleep 1; done
+    left="$(sdk_pids)"
+    # shellcheck disable=SC2086
+    [ -z "$left" ] || kill -9 $left 2>/dev/null || true
+  fi
+  [ ! -x "$ADB" ] || timeout 5 "$ADB" kill-server >/dev/null 2>&1 || true
   say "stopped"
 }
 
