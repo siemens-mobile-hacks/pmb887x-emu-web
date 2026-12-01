@@ -110,6 +110,10 @@ the authoritative list; in outline:
   - input: `wasm_send_key(linux_keycode, down)` → SPSC ring → bottom half
     on the qemu main loop (safe to call from the browser main thread);
   - `wasm_quit()` → thread-safe `qemu_system_shutdown_request`;
+  - `wasm_pause(on)` → a one-shot bottom half stops the guest
+    (`vm_stop(RUN_STATE_PAUSED)`, guest time held) or starts one it stopped,
+    as the native `PAUSE` does; it returns 0 before the machine exists and
+    after `wasm_quit()`. `wasm_paused()` is 1 once the guest is held;
   - `wasm_accessory_plug()` → the name the page wrote into
     `wasm_accessory_buf()` is copied and set as the connector's `accessory`
     QOM property from a one-shot bottom half;

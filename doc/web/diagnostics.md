@@ -124,7 +124,10 @@ null.
 `_wasm_halts` (vCPU idle entries — the HUD's `halt/s` and the stall
 detector), `_wasm_clock_banked()` (1 while the `vcpu-timers-bank` window
 is open), `_wasm_audio_ring_ptr()` (the ring `audio-worklet.js` reads),
-`_wasm_send_key(lnx, down)`, `_wasm_quit()`, `_wasm_accessory_buf()` +
+`_wasm_send_key(lnx, down)`, `_wasm_quit()`, `_wasm_pause(on)` (1 stops
+the guest and its clock, 0 starts one it stopped; it acts from a bottom
+half, and returns 0 before the machine exists and after `_wasm_quit()`) +
+`_wasm_paused()` (1 once it holds the guest), `_wasm_accessory_buf()` +
 `_wasm_accessory_plug()` (write a NUL-terminated profile name such as
 `headset-stereo` or `none` at the buffer, then plug it), `_wasm_net_attach()`,
 `_wasm_net_buf()`, `_wasm_net_take()`, `_wasm_net_put(len)` (the GSM cell's

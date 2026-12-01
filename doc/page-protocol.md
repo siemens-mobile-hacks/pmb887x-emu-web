@@ -205,7 +205,7 @@ a command has been applied, so that nothing waits a full period for those.
 | 0x88 | `CHAN` | `u8 channel`, then the bytes (relay input); bytes the relay's input ring has no room for are dropped |
 | 0x89 | `CHAN_OPEN` | `u8 channel`, `u8 open` (wasm: `wasm_gsmrelay_open`) |
 | 0x8A | `REC` | `u8 on`: a capture on the default audio backend, the one the board's sound plays through |
-| 0x8B | `PAUSE` | `u8 on`: QMP's `stop` (`vm_stop(RUN_STATE_PAUSED)`): guest time stops with the guest, so keys, sound and the cell hold too; off restarts a guest this message stopped and nothing else. On `PAUSE` on qemu sends a last `STATUS` with the stopped clock, then no periodic `STATUS` and no console poll until `PAUSE` off; a command applied while paused still gets its `STATUS`. The host sends it for the page's Pause, and the Android app's while the app is off screen. |
+| 0x8B | `PAUSE` | `u8 on`: QMP's `stop` (`vm_stop(RUN_STATE_PAUSED)`): guest time stops with the guest, so keys, sound and the cell hold too; off restarts a guest this message stopped and nothing else. On `PAUSE` on qemu sends a last `STATUS` with the stopped clock, then no periodic `STATUS` and no console poll until `PAUSE` off; a command applied while paused still gets its `STATUS`. The host sends it for the page's Pause, and the Android app's while the app is off screen. wasm: `wasm_pause(on)`, applied from a bottom half, with `wasm_paused()` to read whether it holds the guest; no `STATUS` there. |
 
 **Keys.**
 - `seq` increases by one per `KEY`.
