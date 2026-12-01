@@ -1895,6 +1895,8 @@ const CARD_PATH = "/data/card.img";
 const CARD_QUIET_MS = 3000;
 const CARD_GONE = new Error("the phone was stopped");   // card work for a run that ended
 let cardDir = null;          // FileSystemDirectoryHandle
+let folderPick = null;       // the folder picker we opened, until it answers (pickCardFolder)
+addEventListener("focus", () => { folderPick = null; });
 let cardImage = null;        // { name, bytes } chosen image
 let cardSource = null;       // the name of the folder or image the run's card came from
 let cardSync = null;         // CardSync of the running card (folder mode)
@@ -4366,8 +4368,15 @@ const uiBridge = {
   },
 
   folderApi: () => typeof window.showDirectoryPicker === "function",
-  // resolves "ok", "cancel" or throws the browser's refusal
+  // Resolves "ok", "cancel" or "busy" (our picker is open: a double click's
+  // second half), or throws the browser's refusal. Chromium has one picker
+  // at a time and refuses another with a NotAllowedError, which is no
+  // missing permission (e.busy). Once, a picker it lost track of stayed
+  // "already active" with no window: ours is forgotten when the window has
+  // the focus back, so a click then says so instead of nothing happening.
   async pickCardFolder() {
+    if (folderPick) return "busy";
+    const mine = folderPick = {};
     try {
       const dir = await window.showDirectoryPicker({ id: "phone-card", mode: "readwrite" });
       if (dir.queryPermission && (await dir.queryPermission({ mode: "readwrite" })) !== "granted"
@@ -4383,7 +4392,10 @@ const uiBridge = {
       return "ok";
     } catch (e) {
       if (e.name === "AbortError") return "cancel";
+      if (e.name === "NotAllowedError" && /already active/i.test(e.message)) e.busy = true;
       throw e;
+    } finally {
+      if (folderPick === mine) folderPick = null;
     }
   },
   async pickCardImage(f) {

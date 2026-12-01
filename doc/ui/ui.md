@@ -321,6 +321,13 @@ recalculating the keys. Closing or reloading the tab never asks.
   "<name> saved." in a popup that closes itself after 3 s (`closeAfter`).
 - A popup with no title takes the screen's under it, read at each draw, so
   a run time in it goes on; a popup's run time leaves out "· slow".
+- A second Folder on your disk or Choose another folder… while the page's
+  folder picker is open does nothing. Chromium refuses a second picker
+  with a `NotAllowedError` ("File picker already active"), which is no
+  missing permission: where the page has no picker of its own open (it
+  forgets one when its window gets the focus back, as once a picker
+  Chromium lost stayed "already active"), it says "A folder picker is
+  already open." with Retry.
 - An own fullflash under the smallest flash of any board (32 MiB) is
   refused when it is picked; one that is not its board's flash size
   (`boardFlashSize`) is said so when the device is known, and refused at

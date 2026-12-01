@@ -588,6 +588,12 @@ async function pickFolder() {
   try {
     await B.pickCardFolder();
   } catch (e) {
+    if (e.busy) {
+      U.popup({ kind: "x", title: "Memory card", text: "A folder picker is already open.",
+        small: "Close it, then press Retry.", buttons: "retry-ok", onRetry: pickFolder });
+      U.invalidate();
+      return;
+    }
     const name = e.folder ?? "the folder";
     U.popup({ kind: "x", title: "Memory card", text: "Can't use the folder",
       small: `No permission to write to ${fontSafe(name, true)}. ${hostWords(U.s).folderDenied}`,
