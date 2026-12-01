@@ -442,7 +442,7 @@ when it comes in: under wine the probe took seconds.
 | `ACCESSORY` | Accessory while running (it stays before Start) | yes |
 | `CARD` (card assist) | Refresh contents while running. A card is still chosen before Start, and a folder card's changes are pulled back at the end of every run: without the write counter `cardStop` cannot tell whether the phone wrote, so a native run pulls unconditionally (a change; on wasm it pulls only after writes it saw). Memory card's "How it syncs" and the running card box say so (`cardLive`, from the caps before Start). | no |
 | `MIC` (afe-mic) | Mic, before Start and while running, and its status-bar icon | no |
-| `RELAY` (gsm-relay) | Calls, SMS, USSD with its Show my number and Nickname rows (`site/ui/prestart.js`) and Online now (`site/ui/running.js`). The desktop offers no relay yet whatever the qemu (section 3). | no |
+| `RELAY` (gsm-relay) | Calls, SMS, USSD with its Show my number and Nickname rows (`site/ui/prestart.js`) and Online now (`site/ui/running.js`). Without it the page does not ask the app's origin for `/gsmrelay` either. The desktop offers no relay yet whatever the qemu (section 3). | no |
 | `GSM_STATE` (`ms-state`) | the status bar's signal and GPRS pictures, and the Network box; the GSM network switch stays | no |
 | `BANKED` | nothing visible: the bridge leaves `vcpu-timers-bank` and `vcpu-timers-idle-lead` out of `-accel` | no |
 | `HALTS` | the HUD's halt/s | no |

@@ -765,7 +765,7 @@ const DIST_DEFAULT = "dist";
 const NATIVE = !!globalThis.pmbNative;
 let nativeInfo = null;   // the shell's qemu: { version, caps }, once probed
 let pageVersion = null;  // version.json's { version, commit }, once read
-const NATIVE_CAP_CARD = 0x4, NATIVE_CAP_MIC = 0x8, NATIVE_CAP_MUTE = 0x100;   // engine-native.js CAP
+const NATIVE_CAP_CARD = 0x4, NATIVE_CAP_MIC = 0x8, NATIVE_CAP_RELAY = 0x10, NATIVE_CAP_MUTE = 0x100;   // engine-native.js CAP
 const nativeCap = (bit) => !!nativeInfo && (nativeInfo.caps & bit) !== 0;
 const DIST = QS.get("dist") || null;
 const DIST_OK = !DIST || (/^[\w.-]+$/.test(DIST) && !/^\.\.?$/.test(DIST));
@@ -1604,11 +1604,19 @@ async function boot({ restart = false } = {}) {
   if (bootCancelled) stop();
 }
 
-// offered only where the server has a relay; on by default there
-relayOffered().then((ok) => {
-  relayAvail = ok;
-  render();
-});
+// offered only where the server has a relay; on by default there. The apps'
+// origin has no /gsmrelay to ask (a 404 in every log): there only a qemu
+// with gsm-relay asks, once probed (probeNative)
+let relayAsked = false;
+function askRelay() {
+  if (relayAsked) return;
+  relayAsked = true;
+  relayOffered().then((ok) => {
+    relayAvail = ok;
+    render();
+  });
+}
+if (!NATIVE) askRelay();
 
 /* ---- network state ---- */
 // The network state the UI's status bar draws (gprs-net.js): the phone's
@@ -3924,6 +3932,7 @@ let capsFailed = false;
 function probeNative() {
   import("./engine/engine-native.js").then((m) => m.nativeCaps()).then((info) => {
     nativeInfo = info;
+    if (nativeCap(NATIVE_CAP_RELAY)) askRelay();
     if (capsFailed) {
       capsFailed = false;
       errorMsg = null;
