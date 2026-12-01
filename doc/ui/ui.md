@@ -221,7 +221,8 @@ it, the same on a phone and a desktop; [Layouts](#layouts) has the sizes.
   58px from the top; its layered screens are the same size, and Keyboard,
   Accessory and Device are 396px popups. While running: the top bar
   (40px, 14px from the top, as wide as the phone body and never narrower
-  than its content), the Running panel on the left and the Setup panel on
+  than its content; with no network to show, as in the desktop app, its
+  left group and the separator beside it are left out), the Running panel on the left and the Setup panel on
   the right (396px each, 14px in from the window), the phone body centred
   between them. Screens opened while running (Help, Serial log) are 1120px
   popups on a scrim below the top bar.

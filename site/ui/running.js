@@ -1062,6 +1062,10 @@ function barLeft(n, bar) {
   const showNum = n.number && n.number !== "–" && n.number !== "waiting…";
   S.barIn ??= {};
   S.barIn[bar] = [n.sig?.fw ?? n.sig?.crop ?? "", showNum ? n.number : "", !!(s.cardRun), s.micSupported, s.micOn, s.soundSupported, s.soundOn, S.run?.name ?? "", n.hideGprsIcon, !!s.paused].join("|");
+  // The top bar of a run with no network to show (the desktop app) has
+  // nothing on the left: no room kept for a GPRS picture, and no separator
+  // beside the empty space (topBar)
+  if (bar === "topbar" && !n.sig && !showNum && n.hideGprsIcon) return null;
   return (ghost) => [
     n.sig ? h("span", { role: ghost ? null : "img", "aria-label": ghost ? null : n.label, class: "sigp" }, sigPic(n)) : null,
     showNum ? h("b", { class: ["num", n.numberDim ? "dim" : ""] }, n.number) : null,
@@ -1074,8 +1078,8 @@ function topBar(width) {
   const left = barLeft(n, "topbar");
   const right = (ghost) => ghost ? h("span", { class: "ics" }, statusIcons().children) : statusIcons();
   return h("div", { class: ["topbar", S.barFree?.topbar ? "zfree" : ""], key: "topbar", style: { width: 2 * Math.round(width / 2) + "px" } },
-    zones(left, [
-      h("i", { class: "sep" }),
+    zones(left ?? (() => []), [
+      left ? h("i", { class: "sep" }) : null,
       h("b", { class: "rt", "aria-label": barLabel() }, barTime()),
       h("span", { class: "fw" }, fontSafe(S.run?.name ?? "", true)),
       h("i", { class: "sep" })], right));
