@@ -53,11 +53,11 @@ if git -C "$WEB_DIR" rev-parse --git-dir >/dev/null 2>&1; then in_git=1; fi
 # so no stray file under them ships
 mods="engine features ui"
 if [ "$in_git" = 1 ]; then
-  ui=$(git -C "$WEB_DIR" ls-files $(printf 'site/%s ' $mods) | sed 's#^site/##' | sort)
+  mod_files=$(git -C "$WEB_DIR" ls-files $(printf 'site/%s ' $mods) | sed 's#^site/##' | sort)
   stray=$(git -C "$WEB_DIR" ls-files --others $(printf 'site/%s ' $mods) | sed 's#^site/##')
   if [ -n "$stray" ]; then note "not bundled (untracked):" $stray; fi
 else
-  ui=$(cd "$SITE" && find $mods -type f | sort)
+  mod_files=$(cd "$SITE" && find $mods -type f | sort)
 fi
 # page images (style.css references them by relative path)
 images="img/ke970-wheel.webp"
@@ -65,7 +65,7 @@ images="img/ke970-wheel.webp"
 # The engine: dist = the wasm64 TCG backend build.
 engines="dist"
 
-for f in $page $images $ui; do
+for f in $page $images $mod_files; do
   [ -f "$SITE/$f" ] || fail "site/$f missing"
 done
 # index.html's modulepreload list must name the page's modules as they are
@@ -75,7 +75,7 @@ node "$WEB_DIR/tools/build/page-preloads.mjs" --check || fail "run node tools/bu
 # missed in production
 if [ "$in_git" = 1 ]; then
   while IFS= read -r f; do
-    case " $page $images $(echo $ui) " in
+    case " $page $images $(echo $mod_files) " in
       *" $f "*) ;;
       *) fail "site/$f is tracked but not in this script's page or image list" ;;
     esac
@@ -102,7 +102,7 @@ fi
 rm -rf "$OUT"
 mkdir -p "$OUT/dist" "$OUT/img"
 
-for f in $page $images $ui; do
+for f in $page $images $mod_files; do
   mkdir -p "$OUT/$(dirname "$f")"
   cp "$SITE/$f" "$OUT/$f"
 done
@@ -138,7 +138,7 @@ fi
 # link (tools/build/prerender.mjs: playwright-core and its chromium, as the other
 # tools). PRERENDER=0 ships the page without it.
 if [ "${PRERENDER:-1}" = 1 ]; then
-  (cd "$WEB_DIR/tools" && node build/prerender.mjs "$OUT") ||
+  node "$WEB_DIR/tools/build/prerender.mjs" "$OUT" ||
     fail "prerender failed (tools/build/prerender.mjs; PRERENDER=0 bundles without the prerendered start screen)"
 fi
 
