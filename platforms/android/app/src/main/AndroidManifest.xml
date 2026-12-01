@@ -8,6 +8,8 @@
     <!-- the page's mic (getUserMedia) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- the key tick (navigator.vibrate); the WebView drops it without this -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:allowBackup="false"

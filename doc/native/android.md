@@ -248,7 +248,8 @@ and `REC_AUDIO` then bypasses the main thread.
   `site/ui/prestart.js:122`), which have no MIME type, and a strict filter
   would grey the fullflashes out.
 - **Permissions:** the mic for the app's origin only; `INTERNET` for the
-  presets and slirp.
+  presets and slirp; `VIBRATE` for the key tick (`navigator.vibrate`),
+  which the WebView drops without it.
 - **The screen** stays on while a run lasts (`FLAG_KEEP_SCREEN_ON`).
 - **Fullscreen.** `requestFullscreen` becomes immersive mode
   (`onShowCustomView`), so the page's Fullscreen control
