@@ -14,6 +14,7 @@ import { chromium } from "playwright-core";
 import { files as fullflashFiles } from "../lib/testflash.mjs";
 import fs from "node:fs";
 import { bootOwnFlash, bounded, pageCall, PageUnresponsive } from "../lib/page.mjs";
+import { resultPath } from "../lib/results.mjs";
 
 const secs = Number(process.argv[2] || 300);
 if (!process.argv[3]) {
@@ -94,7 +95,7 @@ try {
     if (res.blocks) for (const b of res.blocks) console.log("|" + b + "|");
   }
   console.log("exitSeen:", exitSeen);
-  await bounded(page.screenshot({ path: "compare-lcd-live.png" }), null);
+  await bounded(page.screenshot({ path: resultPath("compare-lcd-live.png") }), null);
 } catch (e) {
   console.log(`FAIL: ${e.message || e}`);
   res = {};

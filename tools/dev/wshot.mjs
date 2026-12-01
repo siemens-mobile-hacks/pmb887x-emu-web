@@ -2,6 +2,7 @@
 import { chromium } from "playwright-core";
 import { files as fullflashFiles } from "../lib/testflash.mjs";
 import { bootOwnFlash, sel } from "../lib/page.mjs";
+import { resultPath } from "../lib/results.mjs";
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 page.on("pageerror", (e) => console.log("[pageerror]", String(e).slice(0, 150)));
@@ -15,8 +16,8 @@ for (let t = 0; t < 240; t += 10) {
   if (u > 50) break;
 }
 await new Promise((r) => setTimeout(r, 5000));
-await page.screenshot({ path: "wasm-shot.png" });
+await page.screenshot({ path: resultPath("wasm-shot.png") });
 const lcd = await page.$(sel("lcd"));
-if (lcd) await lcd.screenshot({ path: "wasm-shot-lcd.png" });
+if (lcd) await lcd.screenshot({ path: resultPath("wasm-shot-lcd.png") });
 console.log("state:", await page.evaluate(() => window.__ui.state));
 await browser.close();

@@ -11,6 +11,7 @@
 import { chromium } from "playwright-core";
 import { files as fullflashFiles } from "../lib/testflash.mjs";
 import { bootOwnFlash, bounded, guestGone, pageCall, PAGE_CALL_MS } from "../lib/page.mjs";
+import { resultPath } from "../lib/results.mjs";
 
 const tag = process.argv[2] || "run";
 const secs = Number(process.argv[3] || 90);
@@ -73,7 +74,7 @@ for (let t = 10; t <= secs; t += 10) {
 verdict ??= !last || last.insns <= 0 ? "FAIL: the guest never started"
   : last.fb.updates <= 0 ? "FAIL: no framebuffer activity"
   : "PASS (still running)";
-await bounded(page.screenshot({ path: `verify-${tag}.png` }), null);
+await bounded(page.screenshot({ path: resultPath(`verify-${tag}.png`) }), null);
 console.log(`[${tag}] verdict: ${verdict}`);
 await bounded(browser.close(), undefined);
 process.exit(verdict.startsWith("FAIL") ? 1 : 0);

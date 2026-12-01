@@ -18,6 +18,7 @@ import { chromium } from "playwright-core";
 import { readFile } from "node:fs/promises";
 import { flashPath } from "../lib/boards.mjs";
 import { bootOwnFlash, bounded, leaveStopped, pageCall, pressStart } from "../lib/page.mjs";
+import { resultPath } from "../lib/results.mjs";
 
 const PORT = process.env.PORT || "8080";
 // SERIAL_POLL=1 takes the page's fallback path (no FS tap) through the same
@@ -59,7 +60,7 @@ page.on("pageerror", (e) => { pageErrors++; console.log("PAGEERROR", String(e).s
 // waitForFunction on a frozen page came back after 199 s.
 const ev = (fn, arg) => pageCall(page.evaluate(fn, arg), "evaluate");
 const waitFor = (fn, ms) => pageCall(page.waitForFunction(fn, null, { timeout: ms }), "wait", ms + 5000);
-const shot = (target, file) => pageCall(target.screenshot({ path: file }), `screenshot ${file}`, 35000);
+const shot = (target, file) => pageCall(target.screenshot({ path: resultPath(file) }), `screenshot ${file}`, 35000);
 
 // the beep leaves no trace in a headless run; record the oscillator instead
 await page.addInitScript(() => {

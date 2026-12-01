@@ -11,6 +11,7 @@ import { chromium } from "playwright-core";
 import { readFile } from "node:fs/promises";
 import { leaveStopped, loadOwnFlash, pressStart, pressStop, sel, statusLine, toBase } from "../lib/page.mjs";
 import { ROOT } from "../lib/root.mjs";
+import { resultPath } from "../lib/results.mjs";
 
 const REPO = "https://git.siepatch.dev/api/v1/repos/siepatch/fullflashes/raw/";
 
@@ -73,7 +74,7 @@ assert("Please wait shows download progress: " + await statusLine(page),
 const wait = page.getByRole("dialog").filter({ hasText: "Please wait" });
 assert("Please wait offers Cancel",
   (await wait.locator(sel("stop")).first().textContent().catch(() => "")).trim() === "Cancel");
-await page.screenshot({ path: "preset-web-dl.png" }).catch(() => {});
+await page.screenshot({ path: resultPath("preset-web-dl.png") }).catch(() => {});
 await page.waitForFunction(() => window.__ui.state === "running", null, { timeout: 300000 });
 assert("boot status: " + await statusLine(page), await page.evaluate(() => window.__ui.state === "running" && !window.__ui.error));
 assert("booted device", (await page.evaluate(() => window.__ui.device)) === "lg-ke800");
@@ -135,7 +136,7 @@ assert("Clear cache empties the cache: " + (await rowText()).trim(),
   }, REPO + "KE800v11b.bin"));
 assert("Clear cache hidden again", !(await clearBtn().count()));
 
-await page.screenshot({ path: "preset-web.png" }).catch(() => {});
+await page.screenshot({ path: resultPath("preset-web.png") }).catch(() => {});
 await browser.close();
 console.log("page errors:", errors.length ? errors : "none");
 if (fail || errors.length) process.exit(1);

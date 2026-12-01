@@ -3,6 +3,7 @@
 import { chromium } from "playwright-core";
 import { withSidecar } from "../lib/boards.mjs";
 import { bootOwnFlash, sel } from "../lib/page.mjs";
+import { resultPath } from "../lib/results.mjs";
 
 const waitS = Number(process.argv[2] || 25);
 const flash = withSidecar(process.argv[3] || (await import("../lib/testflash.mjs")).fullflash);
@@ -18,5 +19,5 @@ console.log("started; waiting", waitS, "s");
 await new Promise((r) => setTimeout(r, waitS * 1000));
 console.log("state now:", await page.evaluate(() => window.__ui.state));
 console.log("canvas:", await page.$eval(sel("lcd"), (c) => `${c.width}x${c.height}`));
-await page.screenshot({ path: "smoke.png" });
+await page.screenshot({ path: resultPath("smoke.png") });
 await browser.close();
