@@ -1,0 +1,6 @@
+pmb887x-desktop (0.1.0) unstable; urgency=low
+
+  * First release: the emulator's page in Electron, running Siemens and LG
+    PMB887x phones on a native qemu-pmb887x.
+
+ -- siemens-mobile-hacks <perk11@perk11.info>  Tue, 01 Dec 2026 12:00:00 -0600
