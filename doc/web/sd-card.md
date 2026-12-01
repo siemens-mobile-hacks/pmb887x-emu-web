@@ -64,10 +64,12 @@ mcopy -i card.img@@1M new.txt ::Misc/            # any host-side change
 
 - **Block I/O off the vCPU thread.** The upstream MCI calls the card from MMIO accesses and from its transfer timers,
   both on the vCPU thread, and qemu's block layer runs coroutines, which the wasm build can only switch on the main
-  loop thread (`util/coroutine-wasm.c` aborts with "coroutine switch on the vCPU thread"). So `hw/sd/sd.c`
-  (marked "PMB887X-WEB WASM PORT") runs a block read or write from that thread as a one-shot BH on the main loop while
-  the vCPU waits with the BQL released (`sd_blk_io`); the card and its BlockBackend are held meanwhile, since the main
-  loop may take the card out. The guest sees the same synchronous access. Native builds call directly.
+  loop thread (`util/coroutine-wasm.c` aborts with "coroutine switch on the vCPU thread"). So `hw/sd/sd.c`'s
+  `sd_blk_io()` hands each block read or write, the eMMC RPMB frames included, to `hw/sd/sd-wasm.c`
+  (`sd_wasm_blk_io()`), which runs it as a one-shot BH on the main loop while the vCPU waits with the BQL released; the
+  card and its BlockBackend are held meanwhile, since the main loop may take the card out, and a card unbound during
+  the wait is let go from the main loop. A clock stop (VM stop, reset, quit) waiting for the vCPUs drops the BQL too,
+  so a transfer in flight can finish (`util/qemu-timer.c`). The guest sees the same synchronous access. Native builds call directly.
 - **`blk_is_inserted()` as well:** it always runs a coroutine, and sd.c asks it for every command and every data byte.
   The answer is kept by the main loop where the medium changes (`sd_cardchange`, `sd_realize`), and the vCPU thread
   reads that (`sd_get_inserted`). The test is the thread itself (`qemu_coroutine_current_thread_forbidden()`), not
