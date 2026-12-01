@@ -12,12 +12,21 @@
 # and runs tools/desktop-smoke.mjs on it; android builds both ABIs' APKs with
 # PGO=0 and the JVM tests (scripts/build-android.sh), runs
 # tools/page-proto-check.mjs on the x86_64 qemu on bionic
-# (scripts/android-bionic.sh), then tools/android-smoke.mjs on a device:
-# the phone, when adb through the Docker host's relay (ADB_RELAY, default
+# (scripts/android-bionic.sh), expecting the HELLO caps APP_CAPS (default
+# 0x77f, the fork's qemu), then tools/android-smoke.mjs on a device: the
+# phone, when adb through the Docker host's relay (ADB_RELAY, default
 # tcp:172.17.0.1:5037) lists one, force-stopped afterwards so that it
-# charges; else, with /dev/kvm, an emulator (scripts/android-avd.sh); else
-# that step is a SKIP.  The PGO=0 builds have build directories of their
-# own, so a release build after it does not start over.
+# charges; else, with a usable /dev/kvm, an emulator
+# (scripts/android-avd.sh), without the mic check (it has no audio
+# devices), stopped however the job ends; else that step is a SKIP.
+#
+# The PGO=0 qemus have build directories of their own, so a release build
+# after apps does not start over.  The rest is shared with the release
+# builds: the Android qemu's dependencies, the stages (build/desktop-qemu-*,
+# build/desktop-site, build/android-qemu, build/android-site), the packages
+# (build/desktop-dist, build/android-apk) and android/app/build.  So apps
+# never runs at the same time as a release build, and its PGO=0 packages
+# replace the release packages of the same target: build those after it.
 #
 # lint is the unit tests, bash -n, node --check, py_compile, the page's
 # preload list, bundle-dist's page lists, the compose files and the
@@ -72,6 +81,7 @@ SKIP=""
 LIST=0
 DRY_RUN=0
 ADB_RELAY="${ADB_RELAY:-tcp:172.17.0.1:5037}"
+APP_CAPS="${APP_CAPS:-0x77f}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -270,7 +280,7 @@ gate_apps_desktop() {
 gate_apps_android() {
   gate_step env PGO=0 bash "$ROOT/scripts/build-android.sh" qemu site apk test &&
     gate_step bash "$ROOT/scripts/android-bionic.sh" x86_64 &&
-    gate_step node "$ROOT/tools/page-proto-check.mjs" --qemu "$GATE_BUILD/android-bionic/x86_64/qemu" &&
+    gate_step node "$ROOT/tools/page-proto-check.mjs" --qemu "$GATE_BUILD/android-bionic/x86_64/qemu" --caps "$APP_CAPS" &&
     gate_android_device
 }
 
@@ -281,35 +291,46 @@ gate_apk() {
   echo "${f:-$GATE_BUILD/android-apk/pmb887x-*-$1-debug.apk}"
 }
 
+# the app force-stopped when the job's shell exits, however it does, so
+# that a phone is not left emulating
 gate_device_phone() {  # <adb> <serial> <abi>
-  local rc=0
+  local stop rc=0
+  stop="timeout 5 env ADB_SERVER_SOCKET=$ADB_RELAY $(printf %q "$1") -s $(printf %q "$2") shell am force-stop io.github.siemens_mobile_hacks.pmb887x"
+  [ "${GATE_DRY_RUN:-0}" = 1 ] || trap "$stop" EXIT
   gate_step env ADB_SERVER_SOCKET="$ADB_RELAY" node "$ROOT/tools/android-smoke.mjs" --device "$2" --apk "$(gate_apk "$3")" || rc=$?
-  gate_step timeout 5 env ADB_SERVER_SOCKET="$ADB_RELAY" "$1" -s "$2" shell am force-stop io.github.siemens_mobile_hacks.pmb887x
+  [ "${GATE_DRY_RUN:-0}" = 0 ] || echo "+ $stop   (on the job's exit)"
   return "$rc"
 }
 
-# the emulator has an adb server of its own, here, not the relay's
+# The emulator has an adb server of its own, here, not the relay's.  It is
+# stopped when the job's shell exits, however it does: a boot that timed
+# out and the job's time limit too (the emulator runs in a session of its
+# own, out of the cleanup's reach).  It has no audio devices (-no-audio):
+# the mic check, which needs an input device, is left out.
 gate_device_emulator() {
-  local serial=SERIAL rc=0
+  local serial=SERIAL stop rc=0
+  stop="bash $(printf %q "$ROOT/scripts/android-avd.sh") stop"
   gate_step bash "$ROOT/scripts/android-avd.sh" setup || return
   echo "+ bash $ROOT/scripts/android-avd.sh start"
   if [ "${GATE_DRY_RUN:-0}" = 0 ]; then
+    trap "$stop" EXIT
     serial="$(bash "$ROOT/scripts/android-avd.sh" start)" || return 1
     serial="${serial##*$'\n'}"
+    echo "device step: the emulator, without the mic check" >"$GATE_NOTE"
   fi
-  gate_step env -u ADB_SERVER_SOCKET node "$ROOT/tools/android-smoke.mjs" --device "$serial" --apk "$(gate_apk x86_64)" || rc=$?
-  gate_step bash "$ROOT/scripts/android-avd.sh" stop
+  gate_step env -u ADB_SERVER_SOCKET node "$ROOT/tools/android-smoke.mjs" --device "$serial" --apk "$(gate_apk x86_64)" --skip mic || rc=$?
+  [ "${GATE_DRY_RUN:-0}" = 0 ] || echo "+ $stop   (on the job's exit)"
   return "$rc"
 }
 
 gate_android_device() {
-  local adb="$GATE_BUILD/android-sdk/platform-tools/adb" serial abi
+  local adb="$GATE_BUILD/android-sdk/platform-tools/adb" serial abi kvm
   [ -x "$adb" ] || adb=adb
   if [ "${GATE_DRY_RUN:-0}" = 1 ]; then
     echo "+ timeout 5 env ADB_SERVER_SOCKET=$ADB_RELAY $adb devices"
     echo "if that lists a phone SERIAL, its ABI from getprop ro.product.cpu.abi:"
     gate_device_phone "$adb" SERIAL ABI | sed 's/^/  /'
-    echo "else if /dev/kvm exists (here: $([ -e /dev/kvm ] && echo yes || echo no)):"
+    echo "else if /dev/kvm is read- and writable (here: $([ -r /dev/kvm ] && [ -w /dev/kvm ] && echo yes || echo no)):"
     gate_device_emulator | sed 's/^/  /'
     echo "else: the device step is a SKIP"
     return 0
@@ -319,12 +340,14 @@ gate_android_device() {
     abi="$(ADB_SERVER_SOCKET="$ADB_RELAY" timeout 5 "$adb" -s "$serial" shell getprop ro.product.cpu.abi | tr -d '\r')"
     echo "gate: the phone $serial ($abi) over $ADB_RELAY"
     gate_device_phone "$adb" "$serial" "$abi"
-  elif [ -e /dev/kvm ]; then
+  elif [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
     echo "gate: no phone over $ADB_RELAY; an emulator, with /dev/kvm"
     gate_device_emulator
   else
-    echo "gate: no phone over $ADB_RELAY and no /dev/kvm: the device step is skipped"
-    echo "device step SKIP: no phone over adb, no /dev/kvm" >"$GATE_NOTE"
+    kvm="no /dev/kvm"
+    [ ! -e /dev/kvm ] || kvm="/dev/kvm not read- and writable"
+    echo "gate: no phone over $ADB_RELAY and $kvm: the device step is skipped"
+    echo "device step SKIP: no phone over adb, $kvm" >"$GATE_NOTE"
   fi
 }
 
@@ -334,7 +357,7 @@ GATE_BUILD="$(realpath -m -- "${WEB_BUILD:-$ROOT/build}")"
 export -f gate_firefox gate_lint_sh lint_js_file gate_lint_js gate_lint_py gate_lint_handoff gate_lint_compose \
   gate_step gate_apps_web gate_apps_desktop gate_apps_android gate_apk gate_device_phone gate_device_emulator \
   gate_android_device
-export ROOT DIST ADB_RELAY GATE_BUILD
+export ROOT DIST ADB_RELAY APP_CAPS GATE_BUILD
 
 in_list() { case ",$2," in *,"$1",*) return 0 ;; *) return 1 ;; esac; }
 

@@ -27,6 +27,8 @@ speed. Everything else is reference.
 |---|---|
 | `scripts/ninja-fast.sh` | incremental rebuild + deploy to `site/dist`, or to `$WEB_DIST` |
 | `scripts/gate.sh quick\|keep\|close` | builds the native references from `qemu/` as checked out, then every correctness gate, run concurrently, one verdict table |
+| `scripts/gate.sh lint` | the static checks, no builds, seconds: unit tests, `bash -n`, `node --check`, `py_compile`, the page's lists, the compose files |
+| `scripts/gate.sh apps` | the page (`quick`), the desktop app and the Android app (doc/android.md, "Testing without the phone") built with `PGO=0` and checked side by side; not alongside a release build |
 | `tools/perf/swab.sh` | paired free-run A/B of two dists built with `tools/perf/freerun.diff` |
 | `tools/perf/bootab.sh` | paired boot A/B of two dists, paced as on the page |
 | `tools/lockstep-wasm.mjs` | wasm vs native value lockstep; refuses a reference built from other sources |

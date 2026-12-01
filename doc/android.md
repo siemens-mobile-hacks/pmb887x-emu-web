@@ -467,12 +467,16 @@ finds, in this order:
 
 1. **The phone**, when `adb devices` through the host's relay
    (`ADB_SERVER_SOCKET=tcp:172.17.0.1:5037`) lists one. The gate
-   force-stops the app afterwards, so the phone charges.
-2. **An x86_64 emulator**, when `/dev/kvm` exists: Android 15 (API 35)
-   with Google APIs, headless, KVM-accelerated, SwiftShader as its GPU,
-   running the x86_64 APK. Unlike the arm64 emulator of
-   [android-emulator.md](android-emulator.md), it is not translated, so it
-   runs at the host's speed.
+   force-stops the app afterwards, so the phone charges, also when the
+   run is cut short.
+2. **An x86_64 emulator**, when `/dev/kvm` is read- and writable:
+   Android 15 (API 35) with Google APIs, headless, KVM-accelerated,
+   SwiftShader as its GPU, running the x86_64 APK. Unlike the arm64
+   emulator of [android-emulator.md](android-emulator.md), it is not
+   translated, so it runs at the host's speed. It has no audio devices
+   (`-no-audio`), so the gate leaves out the *mic* check (`--skip mic`) and
+   notes that under the table. The gate stops the emulator however the job
+   ends.
 3. **Otherwise the step is skipped**, shown as a yellow SKIP under the
    verdict table. A skip never fails the gate.
 
@@ -484,7 +488,7 @@ scripts/android-avd.sh setup    # the emulator, the image (about 2 GB) and the A
 scripts/android-avd.sh start    # boots it and prints its serial, emulator-5580
 node tools/android-smoke.mjs --device emulator-5580 \
   --apk build/android-apk/pmb887x-<version>-x86_64-debug.apk
-scripts/android-avd.sh stop
+scripts/android-avd.sh stop     # the emulator, its helpers and the adb server
 ```
 
 The emulator uses this host's own adb server, not the relay, so these
