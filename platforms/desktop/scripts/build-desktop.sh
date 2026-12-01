@@ -339,7 +339,9 @@ stage_linux() {
     die "$bin needs glibc $floor, newer than Ubuntu 24.04's $NOBLE_GLIBC: something of the host's got in"
   noble_run "$QSTAGE"
   out="$("${NOBLE_RUN[@]}" --list "$bin")" || die "the 24.04 root's dynamic linker cannot load $bin"
-  ! grep -v -e "=> $NOBLE_ROOT/" -e "=> $QSTAGE/lib/" -e linux-vdso <<<"$out" ||
+  # under qemu-aarch64 the list now and then starts with an object of no
+  # name, " (0x...)": no file, so nothing from outside
+  ! grep -v -e "=> $NOBLE_ROOT/" -e "=> $QSTAGE/lib/" -e linux-vdso -e '^[[:space:]]*(0x[0-9a-f]*)$' <<<"$out" ||
     die "$bin loads libraries from outside the 24.04 root and lib/"
   run_checks "${NOBLE_RUN[@]}" "$bin"
   note "qemu: $bin ($(du -h "$bin" | cut -f1); glibc $floor; lib/: $(ls "$QSTAGE/lib" | tr '\n' ' '))"
