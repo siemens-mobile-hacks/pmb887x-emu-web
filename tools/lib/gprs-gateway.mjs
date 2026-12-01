@@ -5,9 +5,10 @@
 //
 //   const gw = await startGateway({ run });   ...   await gw.close();
 //
-// dir is the gprs-gw checkout (default ../bts-emulator/gprs-gw next to this
-// repository, else the one in the platforms/web/deploy/gprs-gw/bts-emulator
-// submodule), run a directory for the helper build, log and state, and
+// dir is the gprs-gw checkout. By default it is the bts-emulator submodule
+// the gateway's Docker image is built from, so a test runs the same pinned
+// gateway on any machine; BTS_EMULATOR_DIR points it at a working copy of
+// bts-emulator instead. run is a directory for the helper build, log and state, and
 // hostLoopback lets the phone's slirp reach this host's loopback, which the
 // real gateway never allows (gprscheck's host page lives there). A gateway
 // already listening on the address is used as it is and left running.
@@ -17,10 +18,17 @@ import net from "node:net";
 import path from "node:path";
 import { ROOT } from "./root.mjs";
 
-const SIBLING_DIR = path.join(ROOT, "..", "bts-emulator", "gprs-gw");
-const SUBMODULE_DIR = path.join(ROOT, "platforms", "web", "deploy", "gprs-gw", "bts-emulator", "gprs-gw");
-export const GATEWAY_DIR = fs.existsSync(path.join(SIBLING_DIR, "server.mjs")) || !fs.existsSync(path.join(SUBMODULE_DIR, "server.mjs"))
-  ? SIBLING_DIR : SUBMODULE_DIR;
+const SUBMODULE = "platforms/web/deploy/gprs-gw/bts-emulator";
+export const GATEWAY_DIR = process.env.BTS_EMULATOR_DIR
+  ? path.resolve(process.env.BTS_EMULATOR_DIR, "gprs-gw")
+  : path.join(ROOT, SUBMODULE, "gprs-gw");
+
+// a fresh clone has the submodule empty; fetching it here saves every
+// caller from failing on the first run with "no gprs-gw checkout"
+function ensureSubmodule(dir) {
+  if (dir !== path.join(ROOT, SUBMODULE, "gprs-gw") || fs.existsSync(path.join(dir, "server.mjs"))) return;
+  spawnSync("git", ["-C", ROOT, "submodule", "update", "--init", SUBMODULE], { stdio: "inherit" });
+}
 
 const listening = (host, port) => new Promise((res) => {
   const s = net.connect(Number(port), host, () => { s.destroy(); res(true); });
@@ -35,6 +43,7 @@ export async function startGateway({ dir = GATEWAY_DIR, run, listen = "127.0.0.1
     fs.writeFileSync(log, `a gateway was already listening on ${listen}\n`);
     return { log, close() {} };
   }
+  ensureSubmodule(dir);
   for (const f of ["slirp-pipe.c", "server.mjs"])
     if (!fs.existsSync(path.join(dir, f))) throw new Error(`no gprs-gw checkout at ${dir} (${f} missing)`);
   const helper = path.join(run, "slirp-pipe");

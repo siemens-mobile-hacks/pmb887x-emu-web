@@ -110,9 +110,10 @@ gateway, `gprs-gw` (branch `gprs-gw` of
   phone counts as 127.0.0.1 against the per-address limits above.
 
 `node tools/checks/gprscheck.mjs --web` checks it end to end: it builds the helper
-and starts the gateway from a bts-emulator checkout next to this repository,
-else from the `platforms/web/deploy/gprs-gw/bts-emulator` submodule
-(`--gateway`, on `--gateway-listen`, which must be serve.mjs's `GPRS_GW`),
+and starts the gateway from the `platforms/web/deploy/gprs-gw/bts-emulator`
+submodule, the same pinned gateway the Docker image runs (checked out on
+first use; `BTS_EMULATOR_DIR` or `--gateway` use a working copy instead)
+on `--gateway-listen`, which must be serve.mjs's `GPRS_GW`,
 lets that one slirp reach this host's loopback, which the real gateway
 never does, and the phone fetches an 8 KB page from `tools/lib/gprs-host.mjs`
 (about 2 min 30 s), with the profile change below. `--phone` picks the

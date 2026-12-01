@@ -18,7 +18,7 @@
 // --web: the page on PORT (serve.mjs) boots the flash with its GSM option and
 // relays the phone's GPRS to /gprs, which serve.mjs passes to its GPRS_GW
 // (default 127.0.0.1:5751). There the tool runs bts-emulator's GPRS gateway
-// from --gateway (default: tools/lib/gprs-gateway.mjs GATEWAY_DIR)
+// from --gateway (default: the bts-emulator submodule, or BTS_EMULATOR_DIR)
 // on --gateway-listen, which must be that GPRS_GW, with its slirp allowed
 // onto this host's loopback, which the real gateway never is.
 //
