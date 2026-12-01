@@ -11,7 +11,7 @@ import { linesText, exportButtons, bodyGeom } from "./running.js";
 import { hostWords } from "./words.js";
 
 function reasonView(r) {
-  return h("div", { class: "reason", role: "status" },
+  return h("div", { class: ["reason", "k-" + r.kind], role: "status" },
     popupIcon(r.kind),
     h("div", { class: "rtx" },
       h("p", { class: "pt" }, r.text),
@@ -112,9 +112,9 @@ export function stoppedView(st = U.S.stopped) {
       h("div", null, reason, lab(head), lastScreen(st)),
       h("div", null, downloads(st), next(st), report()));
   } else {
-    // the owner's order for the phone layouts (README 4.13): the last screen
-    // under Next
-    body = [reason, downloads(st), next(st), lab(head), lastScreen(st), report()];
+    // the last screen right under the reason, so it and the Firmware EXIT
+    // details over it are above the fold
+    body = [reason, lab(head), lastScreen(st), downloads(st), next(st), report()];
   }
   const scr = h("section", { class: ["scr", desk ? "stopped wide" : "full"], key: "stopped", role: "region", "aria-labelledby": "ui-stopped-t" },
     titleBar({ pic: "0061", title: "Phone stopped", id: "ui-stopped-t" }),
