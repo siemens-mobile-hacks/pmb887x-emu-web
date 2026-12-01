@@ -251,7 +251,7 @@ function phoneBody({ fullscreen = false } = {}) {
   h("i", { class: "slot", "aria-hidden": "true" }),
   h("div", { class: "srow" },
     raw(B.auxLeft),
-    h("div", { class: "lcdbox" }, raw(B.lcdWrap)),
+    h("div", { class: ["lcdbox", U.s.paused ? "paused" : ""] }, raw(B.lcdWrap)),
     raw(B.auxRight)),
   raw(B.keypad));
 }
@@ -407,17 +407,21 @@ export function tickRun() {
 }
 
 const runTime = () => fmtRun(U.S.run?.secs ?? 0);
+// the bars' run time: "Paused 3:12" while paused, the time alone otherwise
+const barTime = () => U.s?.paused ? `Paused ${runTime()}` : runTime();
+const barLabel = () => `${U.s?.paused ? "Paused" : "Run time"}, ${spokenRun(U.S.run?.secs ?? 0)}`;
 
-// "Running 3:12", or "Booting" before the first frame
+// "Running 3:12" ("Paused 3:12"), or "Booting" before the first frame
 export function runTitle({ slow = true } = {}) {
   const run = U.S.run;
   if (!run?.firstFrame) return "Booting";
+  if (U.s?.paused) return `Paused ${runTime()}`;
   return `Running ${runTime()}${slow && U.s?.slow ? " · slow" : ""}`;
 }
 // a popup's, read at each draw: no "· slow", for which a popup's title bar
 // on a phone has no room
 export const popTitle = () => runTitle({ slow: false });
-const runLabel = () => U.S.run?.firstFrame ? `Running, ${spokenRun(U.S.run.secs ?? 0)}` : "Booting";
+const runLabel = () => U.S.run?.firstFrame ? `${U.s?.paused ? "Paused" : "Running"}, ${spokenRun(U.S.run.secs ?? 0)}` : "Booting";
 
 /* ---------------- Stop, Stopping, Phone not responding ---------------- */
 
@@ -550,10 +554,16 @@ document.addEventListener("fullscreenchange", () => {
 /* ---------------- sections shared by the controls and the panels ---------------- */
 
 function stopBtn() {
-  const run = U.S.run;
-  const stopping = !!run?.stopAt;
-  return greenBtn({ text: stopping ? "Stopping…" : "Stop", disabled: stopping, test: "stop",
+  const { s } = U;
+  const stopping = !!U.S.run?.stopAt;
+  const stop = greenBtn({ text: stopping ? "Stopping…" : "Stop", disabled: stopping, test: "stop",
     iconEl: stopping ? null : h("i", { class: "stq" }), onClick: askStop });
+  if (!s.pauseSupported) return stop;
+  // Pause beside Stop where the engine can hold the guest
+  return h("div", { class: "gb2" },
+    greenBtn({ text: s.paused ? "Resume" : "Pause", disabled: stopping, test: "pause",
+      iconEl: icon(s.paused ? "px12-play" : "px12-pause", "p12"), onClick: () => U.B.setPaused(!s.paused) }),
+    stop);
 }
 
 function iconRow() {
@@ -1039,7 +1049,7 @@ function statusBar() {
   // centred on the bar where it fits there whole, else in the room between
   // the two groups (afterDraw)
   return h("div", { class: ["stbar", S.barFree?.stbar ? "zfree" : ""], key: "stbar", onClick: open },
-    zones(left, h("b", { class: "rt", "aria-label": `Run time, ${spokenRun(S.run?.secs ?? 0)}` }, runTime()), right));
+    zones(left, h("b", { class: "rt", "aria-label": barLabel() }, barTime()), right));
 }
 
 // Both bars' left group: the signal, the number, the GPRS picture. Notes
@@ -1048,7 +1058,7 @@ function barLeft(n, bar) {
   const { s, S } = U;
   const showNum = n.number && n.number !== "–" && n.number !== "waiting…";
   S.barIn ??= {};
-  S.barIn[bar] = [n.sig?.fw ?? n.sig?.crop ?? "", showNum ? n.number : "", !!(s.cardRun), s.micSupported, s.micOn, s.soundSupported, s.soundOn, S.run?.name ?? "", n.hideGprsIcon].join("|");
+  S.barIn[bar] = [n.sig?.fw ?? n.sig?.crop ?? "", showNum ? n.number : "", !!(s.cardRun), s.micSupported, s.micOn, s.soundSupported, s.soundOn, S.run?.name ?? "", n.hideGprsIcon, !!s.paused].join("|");
   return (ghost) => [
     n.sig ? h("span", { role: ghost ? null : "img", "aria-label": ghost ? null : n.label, class: "sigp" }, sigPic(n)) : null,
     showNum ? h("b", { class: ["num", n.numberDim ? "dim" : ""] }, n.number) : null,
@@ -1063,7 +1073,7 @@ function topBar(width) {
   return h("div", { class: ["topbar", S.barFree?.topbar ? "zfree" : ""], key: "topbar", style: { width: 2 * Math.round(width / 2) + "px" } },
     zones(left, [
       h("i", { class: "sep" }),
-      h("b", { class: "rt", "aria-label": `Run time, ${spokenRun(S.run?.secs ?? 0)}` }, runTime()),
+      h("b", { class: "rt", "aria-label": barLabel() }, barTime()),
       h("span", { class: "fw" }, fontSafe(S.run?.name ?? "", true)),
       h("i", { class: "sep" })], right));
 }

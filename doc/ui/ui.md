@@ -35,6 +35,27 @@ There is no other UI, no flag and no toggle.
   screen's top edge, off by default, and **Copy diagnostics**). The title
   reads `Running 3:12 · slow` once the guest has run under 0.80× real time
   for three seconds.
+- **Pause** sits beside Stop, the two green buttons side by side, where the
+  engine can hold its guest (`B.s.pauseSupported`: the engine has
+  `setPaused`, a native qemu with the `PAUSE` cap or a wasm dist with
+  `wasm_pause`). Paused, the button reads Resume, the screen dims under
+  "Paused" (the firmware font), and the titles and the bars' run time read
+  `Paused 3:12`, the run time held with the guest clock. Only Resume
+  resumes: a tap on the screen does not. Keys pressed while paused are
+  dropped, not kept for later; a key held at Pause goes up first, and
+  typing still to go is dropped. The stall check and the slow warning skip
+  the held time, and the HUD's lag starts over at Resume (`setPaused` in
+  app.js). The web pauses on its own while its tab is hidden, but only on
+  a touch-first device (`(hover: none) and (pointer: coarse)`, read when
+  the tab goes hidden: phones and tablets), only after the first frame and
+  not once Stop was pressed; back in view it resumes only that pause.
+  `blur` and `focus` never pause, and a desktop browser, a touchscreen
+  laptop's too, runs on hidden or minimised, as the desktop app does. The
+  user's Pause and this one are two flags (`userPaused`, `autoPaused`)
+  and the guest is held while either is set, so neither undoes the other.
+  The Android app pauses in the background itself (its shell, not this
+  rule) and coming back leaves a user's Pause in place
+  (doc/native/android.md).
 - When a run ends, **Phone stopped** shows why, the last screen and the
   downloads.
 

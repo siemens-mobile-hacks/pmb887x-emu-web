@@ -337,6 +337,10 @@ UI free to move to SolidJS: nothing in the engines, the bridge or the shell
 knows what draws the UI.
 
 **What the native engine does:**
+- **Pause.** With `PAUSE`, `setPaused(on)` posts `{ t: "pause", on }` on
+  the port; the host builds the `PAUSE` message (`bridge.mjs`
+  `Session.pause`, `Link.kt`). The desktop app pauses only for the user,
+  never on its own (a minimised window runs on).
 - **Members by caps.** A member whose feature the qemu lacks is not
   defined, so `app.js`'s checks (`m.cardWrites`, `m.micPut`, ...) take the
   path they take on a wasm dist without the export.
@@ -447,6 +451,7 @@ when it comes in: under wine the probe took seconds.
 | `BANKED` | nothing visible: the bridge leaves `vcpu-timers-bank` and `vcpu-timers-idle-lead` out of `-accel` | no |
 | `HALTS` | the HUD's halt/s | no |
 | `MUTE` (the output mute) | Sound, before Start and while running, and its status-bar icon | with the output mute |
+| `PAUSE` | Pause beside Stop (`setPaused`; the page asks with `{ t: "pause", on }` and the host builds `PAUSE`, section 9) | no |
 | (none) instruction count | the HUD's MIPS; the stall check watches the guest clock instead | no native engine has it |
 
 ## 9. The host: bridge and Electron shell

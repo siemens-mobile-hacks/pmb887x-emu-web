@@ -382,6 +382,12 @@ of its seconds on cores 0–5 (section 7).
 - `onStart` does the reverse, in reverse order: the page's sound and a mic
   that was on resume, and the HUD's lag starts over, so the time away does
   not count as lag.
+- The page's Pause (beside Stop) asks the shell with `{ t: "pause", on }`.
+  `Link.kt` holds qemu while the app is off screen or the user paused, and
+  sends `PAUSE` for the two together, so `onStart` does not resume a run
+  the user paused, and Resume while away does not run it either. The
+  page's own hidden-tab pause is for the wasm engine only and never runs
+  here.
 - A configuration change (rotation, font size) never recreates the
   activity, which would end the runs. An overlay switched on `android` (a
   theme's) still does on Android 11: the Motorola relaunched the activity

@@ -29,7 +29,8 @@ export const nativeOptions = {
 export const CAP = {
   KEYS_TIMED: 0x1, ACCESSORY: 0x2, CARD: 0x4, MIC: 0x8, RELAY: 0x10,
   GSM_STATE: 0x20, BANKED: 0x40, HALTS: 0x80, MUTE: 0x100, REC_AUDIO: 0x200,
-  // the shell's, not the page's: the Android app pauses qemu while off screen
+  // the host builds PAUSE: the page asks for it ({ t: "pause" }), and the
+  // Android app pauses qemu while off screen besides
   PAUSE: 0x400,
 };
 
@@ -212,6 +213,9 @@ export class NativeEngine {
     }
     // where the page plays the sound, the page mutes it
     if (has(CAP.MUTE) && !this.pageAudio) this.setMuted = (on) => this.mute(on);
+    if (has(CAP.PAUSE)) {
+      this.setPaused = (on) => { if (this.running) this.port.postMessage({ t: "pause", on: !!on }); };
+    }
     if (has(CAP.REC_AUDIO)) {
       this.setRec = (on) => this.rec(on);
       this.setAudioSink = (fn) => { this.audioSink = fn; };

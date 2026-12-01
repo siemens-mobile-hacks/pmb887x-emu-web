@@ -116,6 +116,15 @@ let firstFrameV = null;
 let litV = null;
 let blankHint = false;
 const BLANK_HINT_NS = 20e9;
+// Pause (an engine with setPaused: a native qemu with the PAUSE cap, a wasm
+// one with wasm_pause): qemu stops the guest and its clock. Keys pressed
+// meanwhile are dropped: qemu's ring would keep them for the moment the
+// phone runs again, a burst nobody meant. The user's Pause and the web's
+// own on a hidden tab (autoPaused) hold it each, so neither undoes the
+// other; the Android app's background pause is its shell's (Link.kt).
+let userPaused = false;
+let autoPaused = false;
+const guestHeld = () => userPaused || autoPaused;
 // the last run was ended by forceStop()
 let lastForced = false;
 // what reading the picked fullflash said (applyFullflashFile)
@@ -1247,6 +1256,8 @@ async function boot({ restart = false } = {}) {
   firstFrameV = null;
   litV = null;
   blankHint = false;
+  userPaused = false;
+  autoPaused = false;
   lastForced = false;
   let report = null;
   setEmuState("booting");
@@ -1726,6 +1737,8 @@ function onGuestExit(code) {
   // below can touch the canvas
   uiEmit("beforeexit", { code });
   running = false;
+  userPaused = false;
+  autoPaused = false;
   if (acc?.dev) accChoice.set(acc.dev, acc.plugged);
   acc = null;
   gprsNet?.stop();
@@ -3252,6 +3265,9 @@ function hudTick() {
   const m = liveEmu();
   const native = m?.kind === "native";
   if (!(m?.insns || native)) return;
+  // a clock held on purpose is neither a stall nor a slow phone; the
+  // samples start over at Resume (setPaused)
+  if (guestHeld()) { hudLast = null; stallMark = null; stallMs = 0; return; }
   const s = { t: performance.now(), v: m.vclock(), insns: m.insns ? m.insns() : null,
     fb: m.fbUpdates(), halts: m.halts ? m.halts() : native ? null : 0, paint: paintMs };
   // virtual time already on the clock when this window opened: lag is wall
@@ -3474,7 +3490,7 @@ let lastRelease = null;
 // against the page; keysTaken() dates the release when it is in.
 function sendKey(phoneKey, down, after) {
   const m = liveEmu();
-  if (!m) return;
+  if (!m || guestHeld()) return;
   const lnx = KEY_TO_LINUX[phoneKey];
   if (lnx == null) return;
   if (after == null) m.sendKey(lnx, down);
@@ -3563,6 +3579,53 @@ function syncLcdSoft() {
   box.hidden = !show;
   if (!show) releaseLcdSoft();
 }
+
+// Pause and Resume: the user's (Pause beside Stop) or the web's own on a
+// hidden tab. What is held goes up first, while keys still reach the phone;
+// typing still to go is dropped (its waits end, guestWait).
+function holdGuest(user, auto) {
+  const m = liveEmu();
+  if (!m?.setPaused) return;
+  const was = guestHeld();
+  const now = user || auto;
+  if (now && !was) {
+    releaseHeldKeys();
+    releaseLcdSoft();
+    for (const btn of document.querySelectorAll(KEY_SELECTOR)) {
+      if (btn.classList.contains("pressed")) btn.dispatchEvent(new PointerEvent("pointercancel"));
+    }
+  }
+  userPaused = user;
+  autoPaused = auto;
+  if (now !== was) {
+    m.setPaused(now);
+    if (!now) {
+      // the time held is not lag (as onAway's return)
+      lagT0 = performance.now();
+      lagV0 = null;
+    }
+  }
+  render();
+}
+const setPaused = (on) => holdGuest(!!on, autoPaused);
+
+// A web run on a touch-first device (a phone, a tablet) pauses while its
+// tab is hidden, as an app in the background would, and comes back only
+// from that pause. A mouse-first one does not: clicking away or minimising
+// leaves a desktop browser's run going, as in the desktop app. The native
+// engine is left alone: the Android shell pauses its own. Not before the
+// first frame, nor once Stop was pressed.
+document.addEventListener("visibilitychange", () => {
+  const m = liveEmu();
+  if (!m || m.kind === "native") return;
+  if (!document.hidden) {
+    if (autoPaused) holdGuest(userPaused, false);
+    return;
+  }
+  if (firstFrameV == null || progStep === "stopping") return;
+  if (!matchMedia("(hover: none) and (pointer: coarse)").matches) return;
+  holdGuest(userPaused, true);
+});
 
 function releaseLcdSoft() {
   for (const btn of $("lcd-soft").querySelectorAll(".pressed")) {
@@ -3692,7 +3755,7 @@ let typeBusy = false;
 
 // resolves false if the guest went away (or was replaced) meanwhile
 async function guestWait(m, ms, from = m.vclock()) {
-  while (liveEmu() === m) {
+  while (liveEmu() === m && !guestHeld()) {
     if (m.vclock() - from >= ms * 1e6) return true;
     await new Promise((r) => setTimeout(r, 5));
   }
@@ -3701,7 +3764,7 @@ async function guestWait(m, ms, from = m.vclock()) {
 
 // resolves once the phone has every queued key edge (false as guestWait)
 async function keysTaken(m) {
-  while (liveEmu() === m) {
+  while (liveEmu() === m && !guestHeld()) {
     if (!m.keysQueued()) {
       if (lastRelease?.m === m && lastRelease.queued) {
         lastRelease = { ...lastRelease, at: m.keyLastAt(), queued: false };
@@ -4073,6 +4136,8 @@ const uiBridge = {
       dlWhat, dlLoaded, dlTotal, esnPct,
       errorMsg, errorFinal, startBlocked, errorRetry: !!errorRetry,
       exitReport, slow, stalled, stallSince: stallMark?.t ?? null, fatalMsg, blankScreen: blankHint,
+      // Pause: an engine that can hold its guest (setPaused)
+      paused: userPaused, pauseSupported: running && !!liveEmu()?.setPaused,
       detect: detectInfo, bootKeyMode, ranDevice, ranOwnKeys, ownSizeWrong: ffMode === "own" ? ownSizeProblem() : null,
       siemensMode: siemensMode(), siemensKeys: siemensKeysApply(), esnCached: cachedEsnCount(),
       cardDir: cardDir?.name ?? null, cardImage: cardImage && { name: cardImage.name, size: cardImage.bytes.length },
@@ -4169,6 +4234,7 @@ const uiBridge = {
   start: () => startRun(),
   restart: () => startRun({ restart: true }),
   stop,
+  setPaused,
   forceStop() { const m = liveEmu(); if (m) forceStop(m); },
   vclock() {
     const m = liveEmu();

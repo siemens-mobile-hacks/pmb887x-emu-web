@@ -514,6 +514,8 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
 .gb:disabled img { opacity: .45; }
 .gb .bi { width: 28px; height: 28px; }
 .gb .stq { display: inline-block; width: 24px; height: 24px; background: #e0301e; border: 2px solid #000; }
+.gb2 { display: flex; gap: 6px; }
+.gb2 .gb { flex: 1 1 0; min-width: 0; }
 .wg { display: inline-block; width: 14px; white-space: pre; }
 .showmore { display: flex; justify-content: center; }
 .prow { position: relative; }
@@ -723,6 +725,9 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
 /* the row is the screen box's height, whatever the side keys would like */
 .pbody .srow { display: grid; grid-template-columns: var(--side) auto var(--side); grid-template-rows: var(--lh); column-gap: 6px; align-items: start; }
 .pbody .lcdbox { position: relative; background: #000; }
+/* Paused: the screen dimmed, over its tap zones too (a tap does not resume) */
+.pbody .lcdbox.paused::after { content: "Paused"; position: absolute; inset: 0; z-index: 3; display: flex; align-items: center;
+  justify-content: center; background: rgba(0,0,0,.55); color: #fff; font: 30px/34px "S75 Medium"; letter-spacing: 1px; }
 .pbody .lcd-wrap { width: var(--lw); height: var(--lh); }
 .pbody .aux-keys-left { justify-self: end; }
 .pbody .aux-keys-right { justify-self: start; }
