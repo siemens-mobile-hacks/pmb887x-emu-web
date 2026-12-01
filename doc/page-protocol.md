@@ -16,7 +16,9 @@ the page calls the exports in shared memory. Both builds share the same core
 `ui/page-ipc.c`; this fork's features are reached through `ui/page-fork.c`,
 which upstream's qemu does not have.
 
-Design and reasons: [native-ui.md](native/native-ui.md).
+Design and reasons: [native-ui.md](native/native-ui.md). qemu's own
+description of the stream, without the hosts and the fork's features, is
+`docs/interop/page-protocol.rst` on the qemu branch `ui` (`qemu-native/`).
 
 ## Starting qemu
 

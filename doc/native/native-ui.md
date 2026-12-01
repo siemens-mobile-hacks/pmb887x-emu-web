@@ -194,34 +194,38 @@ line (qemu branch `wasm-browser-port`):
 **On upstream master: the qemu branch `ui`**, siemens-mobile-hacks', the
 `qemu-native/` submodule ([README.md](../README.md), "Sources and pins"), one
 commit per mechanism, first written on `827e5a7e62` as the local branch
-`page-upstream`:
+`page-upstream`, rebased onto smh/master `96ef1208ad`, and rewritten after an
+upstream maintainer's review (2026-12-01: fork markers out, the fix-up
+commits folded into the commits they fix, the protocol documented in
+`docs/interop/page-protocol.rst` and `qemu-options.hx`, no trailers):
 
-| Commit | Adds | HELLO caps |
-|---|---|---|
-| `e2107d0dc6` | `ui/page.c`, `page.h`, `page-ipc.c` as of the fork's `e0fe2217ae`; `CONFIG_PAGE_DISPLAY`; the QAPI display `page` | `0x3`: KEYS_TIMED, ACCESSORY |
-| `ea7a7084e9` | the output mute (`audio_set_output_muted`), `MUTE` | `0x103` |
-| `ef4607512f` | `REC`, `REC_AUDIO` | `0x303` |
-| `accfb26674` | `REC_AUDIO`'s `END` (the fork's `d5cdf391b9`) | `0x303` |
-| `2cbf926f74` | `PAUSE` (`d7cdfa36b1`) | `0x703` |
-| `2cdf7771da` | `token-secret=`, the Windows link's token (`9be6615d90`) | `0x703` |
-| `87073bf522` | a paused qemu sends no `STATUS` and polls the console every 3 s; the relay goes on after a backlog (`b781d4a2ce`) | `0x703` |
-| `d58f11952e` | the key ring's comments: drained under the BQL (`354c7fbd99`) | `0x703` |
+| Commit | Adds | From the fork | HELLO caps |
+|---|---|---|---|
+| `1273e0ffea` | `ui/page.c`, `page.h`, `page-ipc.c`; `CONFIG_PAGE_DISPLAY`; the QAPI display `page`; the protocol document | `e0fe2217ae`, with `b781d4a2ce`'s relay half and `354c7fbd99` | `0x3`: KEYS_TIMED, ACCESSORY |
+| `060f2489fa` | the output mute (`audio_set_output_muted`) | | |
+| `d3dcbe53be` | `MUTE` | | `0x103` |
+| `c5d48b81e3` | `REC`, `REC_AUDIO` | | `0x303` |
+| `a5b140583c` | `REC_AUDIO`'s `END` | `d5cdf391b9` | `0x303` |
+| `f38d2f4db8` | `PAUSE`; paused, no `STATUS` and no console poll | `d7cdfa36b1`, with `b781d4a2ce`'s `PAUSE` half | `0x703` |
+| `81784f575a` | `token-secret=`, the Windows link's token | `9be6615d90` | `0x703` |
+| `7c9bdca45c` | builds without POSIX shared memory | `896e04e2d4` (`upstream-posix-shm`) | |
+| `73ae4ca94b` | Android's heap tags off | `72f5f518de`, `1269c74c13`, `39d41265ae`, `ed723d6f85`, `24456b8d36` | |
+| `07a57dc89f` | macOS's `sys/mount.h` without IOKit | `d252f67213` | |
+| `64f73ca0ac` | no `__try1` handler around Windows' `closesocket` | `7bf3040bcb` | |
+| `3b4e1e4bb8` | the wasm audiodev | `4f3bc15b3a`, `9b7f9c3398`, `6e821e08b6`, `ab1b086728`, `e1d27d837b`, `a357f7ab05` | |
+| `42c5ff9953` | the CFI flash writeback BH | merge `d7fab9092f` | |
+| `fce933374b` | the SD card's wasm I/O | `9280184fb8`, `c4c0a62371` | |
 
-Rebased onto smh/master `96ef1208ad`, they start `ui`. It boots only with
-bsp `e0a5937`, the board data of upstream's keypad rework
+It boots only with bsp `e0a5937`, the board data of upstream's keypad rework
 (`key-matrix`/`key-switch` devices in place of the `[keyboard]` tables);
-the fork merges the same pair. On top,
-`ui` has the fork's changes that leave qemu's core alone and fix no bug
-(2026-11-30, up to `d2ad187be2`): builds without POSIX shared memory,
-Android's heap tags off, macOS's `sys/mount.h`, no `__try1` handler around
-Windows' `closesocket`, and the wasm audiodev, the CFI flash writeback BH,
-the SD card's wasm I/O and the Asyncify onlylist
-([wasm-fast-paths.md](../web/wasm-fast-paths.md), "Moved to ui"). The fork merges
-`ui` (`02a18a16c8`).
+the fork merges the same pair. The commits from `7c9bdca45c` on are the
+fork's changes that leave qemu's core alone and fix no bug
+([wasm-fast-paths.md](../web/wasm-fast-paths.md), "Moved to ui"). The
+Asyncify onlylist stays on the fork. The fork merges `ui` (`9053e6d07b`).
 
 - **The code is the fork's.** `ui/page.c`, `page.h` and `page-ipc.c` are
-  the fork's (`41f1722973`) byte for byte: the fork took upstream's
-  comments, which name the browser build from outside. The mute differs by
+  the fork's (`41f1722973`) code; since the review their comments on `ui`
+  differ from the fork's copies, which the merge kept. The mute differs by
   the fork's `PMB887X-WEB FEATURE` markers only, `qapi/ui.json` by them and
   the wasm display. `PageFeatures` stays: it is how a tree adds the card,
   mic, relay and cell state, and it is NULL here.
