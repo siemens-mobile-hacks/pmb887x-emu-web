@@ -1195,7 +1195,6 @@ function onExit({ code, forced, lastLog }) {
 // file had (null: a preset, or not a Siemens own file)
 function exitNext(keys) {
   if (keys === "as-is") return "Its keys may not match the IMEI and ESN. Launch another phone, pick Recalculate keys under Own fullflash and start it again. If it still stops, the fullflash may be damaged.";
-  if (keys) return "Restart it once. If it stops again, try Run as is under Own fullflash: the fullflash may be damaged, or not need new keys.";
   return "Restart it once. If it stops again, the fullflash may be damaged.";
 }
 
