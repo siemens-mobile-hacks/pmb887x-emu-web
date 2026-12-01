@@ -45,5 +45,5 @@ if [ -z "${SELF:-}" ]; then
   fi
 fi
 
-node "$ROOT/tools/lockstep.mjs" --runs "$RUNS" --par "$RUNS" \
+node "$ROOT/tools/checks/lockstep.mjs" --runs "$RUNS" --par "$RUNS" \
   --insns "$INSNS" --label "${LABEL:-gate}" "${EXTRA[@]+"${EXTRA[@]}"}"

@@ -24,7 +24,7 @@ DIR="$ROOT/tests/tcg-isa"
 WEB_DIR="$ROOT"
 source "$ROOT/scripts/build-dirs.sh"
 # the playwright browsers are downloaded into tools/chrome; default to
-# them, as tools/parbench.sh does
+# them, as tools/bench/parbench.sh does
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$ROOT/tools/chrome}"
 JIT="${QEMU_JIT:-$NATIVE_BUILD/qemu-system-arm}"
 TCI="${QEMU_TCI:-$NATIVE_TCI_BUILD/qemu-system-arm}"
@@ -162,7 +162,7 @@ else
   else
     echo "== serve.mjs on port $PORT_TCG, image site/dist/${IMG##*/}"
     run_wasm_leg "wasm64 (page, ${TCGISA_DIST:-dist})" "${TCGISA_DIST:-dist}" \
-        tcgisa.mjs "$T/wasm64.log" || fail=1
+        checks/tcgisa.mjs "$T/wasm64.log" || fail=1
     kill "$SRV" 2>/dev/null || true
     SRV=""
   fi

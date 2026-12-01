@@ -7,7 +7,7 @@
 #
 # A build dir is resolved to the source it was configured from.  The wasm
 # deploys write this into the dist (qemu-source.txt), and
-# tools/lockstep-wasm.mjs compares it with the native reference's source:
+# tools/checks/lockstep-wasm.mjs compares it with the native reference's source:
 # a reference built from other code diverges on every guest-timing change —
 # or agrees with code the dist no longer has.
 set -euo pipefail

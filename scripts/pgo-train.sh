@@ -2,7 +2,7 @@
 # scripts/build-desktop.sh (doc/android.md section 3, doc/native-ui.md
 # section 10): the page's presets (site/fullflashes.js), each file pinned by
 # SHA-256, booted one after another on an instrumented qemu by
-# tools/pgo-train.mjs for PGO_GUEST seconds of guest time each.
+# tools/build/pgo-train.mjs for PGO_GUEST seconds of guest time each.
 #
 # Expects BUILD and BSP_DIR (scripts/build-dirs.sh).
 
@@ -19,7 +19,7 @@ PGO_TRAIN=(
   "lg-ke800 KE800v11b.bin 8393d82336bb380efcba2037844633682af0d3fc88af44c5ced05421dbd16137 KE800v11b.bin.cfi-efa c1c79e8f006ad6ceb119ef28e703ca643e5d9ba76fa3c1fc067fcea0935aeb6f"
   "lg-ke970 KE970v10d.bin 87ea47f6b1cf9dde68d34ad3567840fa53f4a06bf747ad5b77eb907b4e652e55 KE970v10d.bin.cfi-efa 55ba7207e818b6c30b2b3cdcc2d726a3baee76554fe98e56a88e5e85007df43f"
 )
-PGO_TOOL="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tools/pgo-train.mjs"
+PGO_TOOL="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tools/build/pgo-train.mjs"
 
 # what a profile's key takes from the training: this file and the tool
 pgo_train_id() {

@@ -9,12 +9,12 @@
 #
 # apps builds and checks the three products side by side: web is the quick
 # gate; desktop builds Linux's package with PGO=0 (scripts/build-desktop.sh)
-# and runs tools/desktop-smoke.mjs on it; android builds both ABIs' APKs with
+# and runs tools/platform/desktop-smoke.mjs on it; android builds both ABIs' APKs with
 # PGO=0 and the JVM tests (scripts/build-android.sh), runs
-# tools/page-proto-check.mjs on the x86_64 qemu on bionic
+# tools/platform/page-proto-check.mjs on the x86_64 qemu on bionic
 # (scripts/android-bionic.sh), expecting the HELLO caps APP_CAPS (default
 # 0x703, ui's qemu: the qemu-native/ submodule), then
-# tools/android-smoke.mjs on a device: the phone, when adb through the
+# tools/platform/android-smoke.mjs on a device: the phone, when adb through the
 # Docker host's relay (ADB_RELAY, default tcp:172.17.0.1:5037) lists one,
 # force-stopped afterwards so that it charges; else, with a usable /dev/kvm,
 # an emulator
@@ -105,7 +105,7 @@ PORT_TCG=$((PORT + 13))
 # efa-web, ui-acceptance and ffboot take the server from the environment
 export PORT
 # the playwright browsers are downloaded into tools/chrome; default to
-# them, as tools/parbench.sh does
+# them, as tools/bench/parbench.sh does
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$ROOT/tools/chrome}"
 
 # name | tiers | needs the browser server | time limit (s) | command
@@ -140,32 +140,32 @@ JOBS=(
   "sh|lint|no|120|gate_lint_sh"
   "js|lint|no|120|gate_lint_js"
   "py|lint|no|120|gate_lint_py"
-  "preloads|lint|no|60|node '$ROOT/tools/page-preloads.mjs' --check"
+  "preloads|lint|no|60|node '$ROOT/tools/build/page-preloads.mjs' --check"
   "bundle|lint|no|60|bash '$ROOT/scripts/bundle-dist.sh' --check"
   "handoff|lint|no|60|gate_lint_handoff"
   "compose|lint|no|120|gate_lint_compose"
   "opsuite|quick keep close|no|600|PORT_TCG=$PORT_TCG WASM=1 TCGISA_DIST=$DIST bash '$ROOT/scripts/run-tcg-isa.sh'"
-  "boot-s75|quick keep close|yes|600|node '$ROOT/tools/bootcheck.mjs' --port $PORT --dist $DIST --secs 150 --flash s75"
-  "boot-el71|quick keep close|yes|600|node '$ROOT/tools/bootcheck.mjs' --port $PORT --dist $DIST --secs 150 --flash el71"
-  "boot-ke800|quick keep close|yes|600|node '$ROOT/tools/bootcheck.mjs' --port $PORT --dist $DIST --secs 150 --flash ke800"
-  "boot-cx70|quick keep close|yes|600|node '$ROOT/tools/bootcheck.mjs' --port $PORT --dist $DIST --secs 150 --flash cx70"
-  "boot-ke970|quick keep close|yes|600|node '$ROOT/tools/bootcheck.mjs' --port $PORT --dist $DIST --secs 150 --flash ke970"
-  "key-s75|keep close|yes|300|node '$ROOT/tools/earlykey.mjs' --port $PORT --dist $DIST --board s75"
-  "key-el71|keep close|yes|300|node '$ROOT/tools/earlykey.mjs' --port $PORT --dist $DIST --board el71"
-  "key-ke800|keep close|yes|300|node '$ROOT/tools/earlykey.mjs' --port $PORT --dist $DIST --board ke800"
-  "key-cx70|keep close|yes|300|node '$ROOT/tools/earlykey.mjs' --port $PORT --dist $DIST --board cx70"
-  "key-ke970|keep close|yes|300|node '$ROOT/tools/earlykey.mjs' --port $PORT --dist $DIST --board ke970"
+  "boot-s75|quick keep close|yes|600|node '$ROOT/tools/checks/bootcheck.mjs' --port $PORT --dist $DIST --secs 150 --flash s75"
+  "boot-el71|quick keep close|yes|600|node '$ROOT/tools/checks/bootcheck.mjs' --port $PORT --dist $DIST --secs 150 --flash el71"
+  "boot-ke800|quick keep close|yes|600|node '$ROOT/tools/checks/bootcheck.mjs' --port $PORT --dist $DIST --secs 150 --flash ke800"
+  "boot-cx70|quick keep close|yes|600|node '$ROOT/tools/checks/bootcheck.mjs' --port $PORT --dist $DIST --secs 150 --flash cx70"
+  "boot-ke970|quick keep close|yes|600|node '$ROOT/tools/checks/bootcheck.mjs' --port $PORT --dist $DIST --secs 150 --flash ke970"
+  "key-s75|keep close|yes|300|node '$ROOT/tools/checks/earlykey.mjs' --port $PORT --dist $DIST --board s75"
+  "key-el71|keep close|yes|300|node '$ROOT/tools/checks/earlykey.mjs' --port $PORT --dist $DIST --board el71"
+  "key-ke800|keep close|yes|300|node '$ROOT/tools/checks/earlykey.mjs' --port $PORT --dist $DIST --board ke800"
+  "key-cx70|keep close|yes|300|node '$ROOT/tools/checks/earlykey.mjs' --port $PORT --dist $DIST --board cx70"
+  "key-ke970|keep close|yes|300|node '$ROOT/tools/checks/earlykey.mjs' --port $PORT --dist $DIST --board ke970"
   "native|keep close|no|900|node '$ROOT/tests/run.mjs' --label gate --timeout 240"
-  "lockstep-wasm|keep close|yes|600|node '$ROOT/tools/lockstep-wasm.mjs' --port $PORT --dist $DIST --insns 250e6 --runs 1 --label gate-wasm"
-  "boot-ordered|close|yes|2400|node '$ROOT/tools/bootcheck.mjs' --port $PORT --dist $DIST --secs 150"
+  "lockstep-wasm|keep close|yes|600|node '$ROOT/tools/checks/lockstep-wasm.mjs' --port $PORT --dist $DIST --insns 250e6 --runs 1 --label gate-wasm"
+  "boot-ordered|close|yes|2400|node '$ROOT/tools/checks/bootcheck.mjs' --port $PORT --dist $DIST --secs 150"
   "lockstep-native|close|no|1800|bash '$ROOT/scripts/run-lockstep.sh'"
-  "lockstep-full|close|yes|1500|node '$ROOT/tools/lockstep-wasm.mjs' --port $PORT --dist $DIST --insns 2.5e9 --runs 3 --par 3 --label gate-close"
+  "lockstep-full|close|yes|1500|node '$ROOT/tools/checks/lockstep-wasm.mjs' --port $PORT --dist $DIST --insns 2.5e9 --runs 3 --par 3 --label gate-close"
   "firefox|close|yes|600|gate_firefox"
-  "detect|close|no|300|node '$ROOT/tools/detect-check.mjs'"
-  "efa-web|close|yes|300|PORT=$PORT node '$ROOT/tools/efa-web.mjs' && PORT=$PORT node '$ROOT/tools/efa-web.mjs' noefa"
-  "ui|close|yes|600|PORT=$PORT node '$ROOT/tools/ui-acceptance.mjs' --flash s75"
-  "card|close|yes|600|node '$ROOT/tools/cardcheck.mjs' --port $PORT --dist $DIST --flash el71"
-  "cardfolder|close|yes|600|node '$ROOT/tools/cardfoldercheck.mjs' --port $PORT --dist $DIST --flash s75"
+  "detect|close|no|300|node '$ROOT/tools/checks/detect-check.mjs'"
+  "efa-web|close|yes|300|PORT=$PORT node '$ROOT/tools/checks/efa-web.mjs' && PORT=$PORT node '$ROOT/tools/checks/efa-web.mjs' noefa"
+  "ui|close|yes|600|PORT=$PORT node '$ROOT/tools/checks/ui-acceptance.mjs' --flash s75"
+  "card|close|yes|600|node '$ROOT/tools/checks/cardcheck.mjs' --port $PORT --dist $DIST --flash el71"
+  "cardfolder|close|yes|600|node '$ROOT/tools/checks/cardfoldercheck.mjs' --port $PORT --dist $DIST --flash s75"
   "web|apps|no|3600|gate_apps_web"
   "desktop|apps|no|7200|gate_apps_desktop"
   "android|apps|no|10800|gate_apps_android"
@@ -179,7 +179,7 @@ gate_firefox() {
   tmp="$(mktemp)"
   # tee rather than capture: a two-minute job whose log stays empty until
   # it exits is indistinguishable from a hung one.
-  BROWSER=firefox PORT="$PORT" MAX=120 node "$ROOT/tools/ffboot.mjs" --flash s75 "$DIST" 2>&1 | tee "$tmp"
+  BROWSER=firefox PORT="$PORT" MAX=120 node "$ROOT/tools/checks/ffboot.mjs" --flash s75 "$DIST" 2>&1 | tee "$tmp"
   progress="$(grep -o 'progress=.*' "$tmp" | tail -1 | cut -d= -f2-)"
   errors="$(grep -o 'errors=[0-9]*' "$tmp" | tail -1 | cut -d= -f2)"
   rm -f "$tmp"
@@ -275,13 +275,13 @@ gate_apps_desktop() {
   local dir=linux-unpacked
   [ "$(uname -m)" != aarch64 ] || dir=linux-arm64-unpacked
   gate_step env PGO=0 bash "$ROOT/scripts/build-desktop.sh" --target linux qemu site pack &&
-    gate_step xvfb-run -a node "$ROOT/tools/desktop-smoke.mjs" --app "$ROOT/build/desktop-dist/$dir/pmb887x-desktop"
+    gate_step xvfb-run -a node "$ROOT/tools/platform/desktop-smoke.mjs" --app "$ROOT/build/desktop-dist/$dir/pmb887x-desktop"
 }
 
 gate_apps_android() {
   gate_step env PGO=0 bash "$ROOT/scripts/build-android.sh" qemu site apk test &&
     gate_step bash "$ROOT/scripts/android-bionic.sh" x86_64 &&
-    gate_step node "$ROOT/tools/page-proto-check.mjs" --qemu "$GATE_BUILD/android-bionic/x86_64/qemu" --caps "$APP_CAPS" &&
+    gate_step node "$ROOT/tools/platform/page-proto-check.mjs" --qemu "$GATE_BUILD/android-bionic/x86_64/qemu" --caps "$APP_CAPS" &&
     gate_android_device
 }
 
@@ -298,7 +298,7 @@ gate_device_phone() {  # <adb> <serial> <abi>
   local stop rc=0
   stop="timeout 5 env ADB_SERVER_SOCKET=$ADB_RELAY $(printf %q "$1") -s $(printf %q "$2") shell am force-stop io.github.siemens_mobile_hacks.pmb887x"
   [ "${GATE_DRY_RUN:-0}" = 1 ] || trap "$stop" EXIT
-  gate_step env ADB_SERVER_SOCKET="$ADB_RELAY" node "$ROOT/tools/android-smoke.mjs" --device "$2" --apk "$(gate_apk "$3")" || rc=$?
+  gate_step env ADB_SERVER_SOCKET="$ADB_RELAY" node "$ROOT/tools/platform/android-smoke.mjs" --device "$2" --apk "$(gate_apk "$3")" || rc=$?
   [ "${GATE_DRY_RUN:-0}" = 0 ] || echo "+ $stop   (on the job's exit)"
   return "$rc"
 }
@@ -319,7 +319,7 @@ gate_device_emulator() {
     serial="${serial##*$'\n'}"
     echo "device step: the emulator, without the mic check" >"$GATE_NOTE"
   fi
-  gate_step env -u ADB_SERVER_SOCKET node "$ROOT/tools/android-smoke.mjs" --device "$serial" --apk "$(gate_apk x86_64)" --skip mic || rc=$?
+  gate_step env -u ADB_SERVER_SOCKET node "$ROOT/tools/platform/android-smoke.mjs" --device "$serial" --apk "$(gate_apk x86_64)" --skip mic || rc=$?
   [ "${GATE_DRY_RUN:-0}" = 0 ] || echo "+ $stop   (on the job's exit)"
   return "$rc"
 }

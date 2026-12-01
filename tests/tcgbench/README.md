@@ -54,11 +54,11 @@ make -C tests/tcgbench            # tcgbench.bin (SYS_EXIT) + tcgbench-wasm.bin 
 make -C tests/tcgbench install    # -> site/dist/tcgbench.bin (page: ?suite=dist/tcgbench.bin)
 make -C tests/tcgbench quick install   # + tcgbench-quick*.bin (ITERS_DIV=4) -> site/dist/tcgbench-quick.bin
 
-SUITE=quick node tools/tcgbench.mjs                      # ÷4 smoke image, 40 ms poll
+SUITE=quick node tools/bench/tcgbench.mjs                      # ÷4 smoke image, 40 ms poll
 
-node tools/tcgbench.mjs                                  # native-jit + dist (wasm64)
-LEGS=native-jit,native-tci,dist,dist-x node tools/tcgbench.mjs
-RUNS=3 node tools/tcgbench.mjs                           # medians
+node tools/bench/tcgbench.mjs                                  # native-jit + dist (wasm64)
+LEGS=native-jit,native-tci,dist,dist-x node tools/bench/tcgbench.mjs
+RUNS=3 node tools/bench/tcgbench.mjs                           # medians
 ```
 
 - Legs: `native-jit` / `native-tci` (spawned, `-serial stdio` streamed,

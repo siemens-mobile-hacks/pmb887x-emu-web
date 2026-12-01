@@ -1,7 +1,7 @@
 #!/bin/bash
 # The desktop app's Windows x64 build under wine on this Linux host
 # (doc/native-ui.md, section 10): the packaged app with its window on Xvfb,
-# the page and a booted phone, checked by tools/desktop-smoke.mjs; and its
+# the page and a booted phone, checked by tools/platform/desktop-smoke.mjs; and its
 # NSIS installer, installed, run and uninstalled silently.
 #
 #   scripts/desktop-wine.sh [setup|smoke|bridge|installer]... [-- desktop-smoke options]
@@ -121,7 +121,7 @@ need_wine() {
 }
 
 smoke_app() {
-  node "$WEB_DIR/tools/desktop-smoke.mjs" --app "$1" --wine "$WINE" ${smoke_args[@]+"${smoke_args[@]}"}
+  node "$WEB_DIR/tools/platform/desktop-smoke.mjs" --app "$1" --wine "$WINE" ${smoke_args[@]+"${smoke_args[@]}"}
 }
 
 smoke() {
@@ -156,7 +156,7 @@ bridge() {
   out="$(mktemp)"
   for t in "desktop-bridge-check.mjs --qemu $wq" "page-proto-check.mjs --qemu $wq --mute"; do
     # shellcheck disable=SC2086
-    (cd "$WEB_DIR" && "$WINE" "$node" tools\\$t > "$out" 2>&1) || rc=1
+    (cd "$WEB_DIR" && "$WINE" "$node" tools\\platform\\$t > "$out" 2>&1) || rc=1
     grep -v "XDG_RUNTIME_DIR" "$out" || true
   done
   rm -f "$out"

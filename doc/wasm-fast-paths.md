@@ -117,8 +117,8 @@ file the comment.
 1. Delete what the **Remove** column names. Afterwards,
    `git -C qemu-wasm diff 0539060008 -- <file>` should have lost exactly those hunks.
 2. Rebuild with `scripts/ninja-fast.sh`, then run `scripts/gate.sh keep` and
-   lockstep on S75 and EL71 (`tools/lockstep-wasm.mjs`, and the native
-   `scripts/run-lockstep.sh`). Run `tools/lockstep-wasm.mjs` once more with
+   lockstep on S75 and EL71 (`tools/checks/lockstep-wasm.mjs`, and the native
+   `scripts/run-lockstep.sh`). Run `tools/checks/lockstep-wasm.mjs` once more with
    `LS_QARGS="-rtc base=2000-01-01T00:00:00,clock=vm"`: its default arguments,
    which the gate uses, add `one-insn-per-tb=on`, and with one instruction per
    TB there are no superblocks and no io_recompile rewinds. Export

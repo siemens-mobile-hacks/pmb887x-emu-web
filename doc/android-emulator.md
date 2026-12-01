@@ -39,7 +39,7 @@ What else was tried, with the message each attempt ended in:
 | 30.6.5, 30.3.5 | the same with API 30; `No 'PCI' bus found for device 'virtio_input_multi_touch_pci_1'` with API 29 |
 | 30.2.2 with the API 30 image | `Can't get kernel version from the kernel image file` |
 | Images below API 29 | Chromium 157 declares `minSdkVersion` 29 |
-| Chromium 160.0.8155.0 (trunk, r1741244) | runs the page; a busy worker never answers `Profiler.enable`, so `tools/wprof2.mjs` hangs. Desktop Linux 160 does the same, 157 and 153 do not |
+| Chromium 160.0.8155.0 (trunk, r1741244) | runs the page; a busy worker never answers `Profiler.enable`, so `tools/bench/wprof2.mjs` hangs. Desktop Linux 160 does the same, 157 and 153 do not |
 
 ## What works
 
@@ -49,7 +49,7 @@ scripts/setup-android-emu.sh install
 scripts/setup-android-emu.sh start
 scripts/setup-android-emu.sh browser 'http://127.0.0.1:8080/?suite=dist/tcgbench-quick.bin'
 curl http://127.0.0.1:9222/json/version
-PROF_ATTACH=9222 node tools/wprof2.mjs 45 "" 10000
+PROF_ATTACH=9222 node tools/bench/wprof2.mjs 45 "" 10000
 scripts/setup-android-emu.sh stop
 ```
 
@@ -63,7 +63,7 @@ scripts/setup-android-emu.sh stop
   SharedArrayBuffer present, `navigator.platform` `Linux armv81`).
 - **It computes correctly:** the six `tcgbench-quick` checksums printed
   (`alu` … `mix`) equal the desktop's.
-- **`tools/wprof2.mjs` attaches** with `PROF_ATTACH=9222` and an interval of
+- **`tools/bench/wprof2.mjs` attaches** with `PROF_ATTACH=9222` and an interval of
   10000 us or more (~28 samples/s per thread). Two defects: the page's main
   thread usually misses wprof2's 5 s timeout, and the vCPU thread loses its
   call stacks (leaf frames hang under `js-to-wasm`). Cause not found.
@@ -143,7 +143,7 @@ Android. Still 10–30x slower than desktop.
 ```bash
 scripts/setup-android-emu.sh linux-install
 scripts/setup-android-emu.sh linux-browser 'http://127.0.0.1:8080/?suite=dist/tcgbench-quick.bin'
-PROF_ATTACH=9333 node tools/wprof2.mjs 20 "" 1000
+PROF_ATTACH=9333 node tools/bench/wprof2.mjs 20 "" 1000
 scripts/setup-android-emu.sh linux-stop
 ```
 
@@ -158,7 +158,7 @@ scripts/setup-android-emu.sh linux-stop
 
 - **The spread between runs was not explained.** Rates are from the first
   minute of the suite; no run was taken to its end.
-- **`tools/wprof2.mjs` works properly here:** all five sessions answer, a
+- **`tools/bench/wprof2.mjs` works properly here:** all five sessions answer, a
   1000 us interval is fine, and the vCPU thread keeps its stacks
   (`cpu_tb_exec ← tcg_cpu_exec ← mttcg_cpu_thread_fn`). Checked with the
   trap handler on.

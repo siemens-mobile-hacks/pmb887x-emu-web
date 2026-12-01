@@ -146,7 +146,7 @@ the authoritative list; in outline:
   the pmb887x devices, the DSP translator and the timers: every one is
   listed in [wasm-fast-paths.md](wasm-fast-paths.md).
 - **The lockstep fold** (`W64_LOCKSTEP*`), the b-side of
-  `tools/lockstep-wasm.mjs`.
+  `tools/checks/lockstep-wasm.mjs`.
 
 #### Fork features (not upstream's, kept on purpose)
 
@@ -307,7 +307,7 @@ region, and the UI places them in the phone body it draws. All the CSS is
   aspect ratio is board data: `B.panel()` reads it from the board config
   (its LCD0 size, or the size of the panel type it names), or from the
   guest's own framebuffer once it is running, which is then remembered for
-  that board. `tools/uidiff.mjs` compares two builds' keypad geometry
+  that board. `tools/checks/uidiff.mjs` compares two builds' keypad geometry
   normalised by the screen box.
 - `boards.tar` unpacked into `/boards`; qemu args (`-display wasm
   -audio wasm,… -accel
@@ -351,7 +351,7 @@ region, and the UI places them in the phone body it draws. All the CSS is
   last frame the phone drew and requests the guest's shutdown; Phone
   stopped then shows that last screen with the parsed dump in a popup over
   it, kept (`window.__ui.exit`) until the next Start.
-  `tools/exitcheck.mjs` drives the whole path.
+  `tools/checks/exitcheck.mjs` drives the whole path.
 - URL params (see [diagnostics.md](diagnostics.md)): `?dist=<dir>`
   runs another build output (A/B snapshots), `?suite=` boots a bare-metal
   image headlessly (the UI then shows only its LCD and Stop),
@@ -405,7 +405,7 @@ test plugins, `test-plugins/`) for each one alone.
   the very tree the wasm builds compile; the emscripten parts are inert)
   — much faster than wasm; used by the test suite, the lockstep
   reference leg and quick experiments. It writes `qemu-source.txt` next
-  to the binary, and `tools/lockstep-wasm.mjs` refuses a reference whose
+  to the binary, and `tools/checks/lockstep-wasm.mjs` refuses a reference whose
   stamp is missing or differs from the dist's (`--no-ref-check` for a
   deliberate cross-version comparison, `--a-bin` for another build).
 - `scripts/build-native-tci.sh` → `build/qemu-native-tci-build/`, native
@@ -437,19 +437,19 @@ a quiet host.
 |---|---|---|
 | unit tests | the page modules' pure logic (board configs, device rules, keyboards, OTP words, exit reports, browser names) | `node --test tests/unit/*.test.mjs` |
 | native boot suite | s75/el71/c81/ke800/ke970 boot-init/progress/no-exit | `node tests/run.mjs` |
-| browser boot gate | s75/el71/ke800/ke970/cx70 boot on a wasm dist (progress in executed insns) | `node tools/bootcheck.mjs` |
-| early key | a key delivered before the machine exists does not kill the module | `node tools/earlykey.mjs --board <b>` |
+| browser boot gate | s75/el71/ke800/ke970/cx70 boot on a wasm dist (progress in executed insns) | `node tools/checks/bootcheck.mjs` |
+| early key | a key delivered before the machine exists does not kill the module | `node tools/checks/earlykey.mjs --board <b>` |
 | guest op-suite | (value, NZCV) cases byte-identical across every backend built, the wasm64 page leg included | `scripts/run-tcg-isa.sh` |
-| lockstep | whole-boot cross-backend value equality (regs + SRAM/SDRAM digests) against a native reference built from the dist's own source (`qemu-source.txt`); full 2.5e9-insn gate | `scripts/run-lockstep.sh`, `tools/lockstep-wasm.mjs` |
-| Firefox smoke | the module budget, by its effect: no page errors, and the guest is still executing after 120 s (`progress=ok`) | `BROWSER=firefox node tools/ffboot.mjs` |
-| page checks (`close` tier) | device detection, the LG EFA flow, the layout | `tools/detect-check.mjs`, `tools/efa-web.mjs`, `tools/ui-acceptance.mjs` |
+| lockstep | whole-boot cross-backend value equality (regs + SRAM/SDRAM digests) against a native reference built from the dist's own source (`qemu-source.txt`); full 2.5e9-insn gate | `scripts/run-lockstep.sh`, `tools/checks/lockstep-wasm.mjs` |
+| Firefox smoke | the module budget, by its effect: no page errors, and the guest is still executing after 120 s (`progress=ok`) | `BROWSER=firefox node tools/checks/ffboot.mjs` |
+| page checks (`close` tier) | device detection, the LG EFA flow, the layout | `tools/checks/detect-check.mjs`, `tools/checks/efa-web.mjs`, `tools/checks/ui-acceptance.mjs` |
 
 | benchmark | what it measures | driver |
 |---|---|---|
-| scenebench | EL71 scenarios: stopwatch redraw speed, music playback dropouts, idle host CPU; SL65 MIDI and video; S75 J2ME games (Bobby Carrot, Tower Bloxx) with sound | `tools/scenebench.mjs` |
+| scenebench | EL71 scenarios: stopwatch redraw speed, music playback dropouts, idle host CPU; SL65 MIDI and video; S75 J2ME games (Bobby Carrot, Tower Bloxx) with sound | `tools/bench/scenebench.mjs` |
 | free-run A/B | paired A/B on pinned cores with the guest clock running free (both dists built with `tools/perf/freerun.diff`) | `tools/perf/swab.sh` |
-| boot A/B | paired boots of two dists, paced as on the page: burst wall time, stretched and silent audio, lag | `tools/perf/bootab.sh` (`tools/bootbench.mjs`) |
-| parbench | scenebench A/B with every run of every dist started at once | `tools/parbench.sh` |
-| tcgbench | per-phase backend bench on versatilepb, with the device-tax mirrors | `tools/tcgbench.mjs` |
+| boot A/B | paired boots of two dists, paced as on the page: burst wall time, stretched and silent audio, lag | `tools/perf/bootab.sh` (`tools/bench/bootbench.mjs`) |
+| parbench | scenebench A/B with every run of every dist started at once | `tools/bench/parbench.sh` |
+| tcgbench | per-phase backend bench on versatilepb, with the device-tax mirrors | `tools/bench/tcgbench.mjs` |
 
 Method, cost model and history: [performance.md](performance.md).

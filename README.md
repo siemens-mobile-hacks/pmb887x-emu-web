@@ -82,7 +82,7 @@ node tools/dev/serve.mjs  # http://127.0.0.1:8080 (COOP/COEP headers for pthread
 
 `serve.mjs` keeps a gzip'd sidecar of the wasm (dist: ~12 MB → ~4 MB
 on the wire; `GZIP=0` disables) and revalidates with ETags, so repeat
-visits skip the re-download (`tools/loadbench.mjs` measures the startup
+visits skip the re-download (`tools/bench/loadbench.mjs` measures the startup
 path). The page also prefetches the engine wasm (plus the small Siemens
 keys tool) in the background once the page itself is up — fetched *and*
 compiled ahead of time, so Start only instantiates; the page shows
@@ -90,7 +90,7 @@ nothing of it. A Start that beats the download rides the very same
 in-flight fetch out (Please wait says "Downloading emulator", Cancel
 aborts), and
 a failed prefetch falls back to the loader fetching at boot as before
-(`tools/engine-prefetch-web.mjs` covers the flow end to end).
+(`tools/checks/engine-prefetch-web.mjs` covers the flow end to end).
 
 Everything runs client-side: the picked fullflash is written into the
 emscripten MEMFS, board configs are unpacked from `site/dist/boards.tar`
@@ -156,10 +156,10 @@ library's own code, and the sweep re-expresses its BKEY/HASH method over the
 same batched MD5 primitive (25 M candidates/s per core) without the
 std::thread pool a browser cannot host. The module is also the Siemens half
 of the page's device detection (below).
-`node tools/recalc-check.mjs` exercises it against a real fullflash without a
-browser; `node tools/keysboot.mjs` boots one through every mode. Device
-detection has its own pair: `node tools/detect-check.mjs` (headless, every
-dump in `fullflashes/`) and `node tools/detect-web.mjs` (through the page,
+`node tools/checks/recalc-check.mjs` exercises it against a real fullflash without a
+browser; `node tools/checks/keysboot.mjs` boots one through every mode. Device
+detection has its own pair: `node tools/checks/detect-check.mjs` (headless, every
+dump in `fullflashes/`) and `node tools/checks/detect-web.mjs` (through the page,
 including the boards.tar wiring).
 
 ## Native (Linux) build
@@ -193,7 +193,7 @@ removed when qemu exits; `SERIAL=path` keeps it.
 `build-native.sh` builds `qemu-wasm/` as it is checked out — the same tree the
 wasm builds compile — and writes `qemu-source.txt` (HEAD plus a hash of
 any uncommitted diff and untracked files in `qemu-wasm/`,
-`scripts/qemu-source-id.sh`) next to the binary; `tools/lockstep-wasm.mjs`
+`scripts/qemu-source-id.sh`) next to the binary; `tools/checks/lockstep-wasm.mjs`
 refuses a native reference whose stamp does not match the dist's. The stamp
 covers `qemu-wasm/` only: the board configs (`bsp/`) and the page are not in it.
 So the native build carries the whole fork series too.
@@ -305,12 +305,12 @@ still points one run at another binary.
     tcg-isa/            guest op-suite (bare-metal ARM926 versatilepb image
                         asserting (value, NZCV) per op class; runs on native
                         JIT, native TCI and the wasm page, byte-compared):
-                        scripts/run-tcg-isa.sh is the gate, tools/tcgisa*.mjs
+                        scripts/run-tcg-isa.sh is the gate, tools/checks/tcgisa.mjs
                         drive the page leg, `?suite=dist/tcgisa.bin` boots it
-    lockstep.c (+ tools/lockstep*.mjs, scripts/run-lockstep.sh)
+    lockstep.c (+ tools/checks/lockstep*.mjs, scripts/run-lockstep.sh)
                         whole-boot cross-backend value equality (per-epoch
                         register + memory digests) — see tests/README.md
-    tcgbench/ (+ tools/tcgbench.mjs)
+    tcgbench/ (+ tools/bench/tcgbench.mjs)
                         fast-iteration perf bench on versatilepb: per-phase
                         backend A/B + the device mirrors
     run.mjs             native boot suite (s75/el71/c81/ke800/ke970) and the A/B
@@ -329,7 +329,8 @@ still points one run at another binary.
                         qemu with -display page: main.mjs, preload.cjs,
                         bridge.mjs (doc/native-ui.md, doc/page-protocol.md);
                         `cd desktop && npm install && npx electron .`
-  tools/                headless-browser test/bench/probe helpers (playwright);
+  tools/                headless-browser test/bench/probe helpers (playwright),
+                        in checks/ bench/ probes/ dev/ build/ platform/ lib/;
                         the ones that matter are listed in doc/diagnostics.md.
                         Test fullflash path lives in tools/testflash.local.json
                         (gitignored — copy from tools/testflash.local.json.example).
@@ -428,21 +429,21 @@ real time in the browser. Three pieces keep that from coming out as stutter:
   V8 has compiled it before a real stream first needs it. The ring header
   counts the frames skipped or replayed (`drainedMs`, `cutMs` and
   `stretchedMs` in
-  `tools/scenebench.mjs`).
+  `tools/bench/scenebench.mjs`).
 
 Muting is *not* the same as having no audiodev: the backend keeps consuming
 at the nominal rate when nobody is listening, so a mute drops audio instead of
 stalling the phone. `?sound=off` leaves the machine without an audiodev at
 all, which is what the benchmarks use.
 
-Verify with `tools/audioprobe.mjs` (`TOGGLE_AT=` exercises mute/unmute):
+Verify with `tools/probes/audioprobe.mjs` (`TOGGLE_AT=` exercises mute/unmute):
 
 ```sh
-TESTFLASH=fullflashes/KE800-v11b.bin node tools/audioprobe.mjs
+TESTFLASH=fullflashes/KE800-v11b.bin node tools/probes/audioprobe.mjs
 ```
 
 A video capture records the sound too, also while the speaker is muted (the
-mute then only closes the speaker's gain). `tools/recprobe.mjs` plays a MIDI
+mute then only closes the speaker's gain). `tools/checks/recprobe.mjs` plays a MIDI
 on the SL65, records it with the page's button and checks the file with
 ffprobe/ffmpeg (`--unmuted` for the other case).
 
@@ -512,7 +513,7 @@ rules, the measuring method, the cost model, closed ideas and history.
   `tools/perf/swab.sh <scene> <distA> <distB>` (paired free-run A/B of two
   builds on pinned cores; both dists need `tools/perf/freerun.diff`) or
   `tools/perf/bootab.sh` for the boot.
-- `node tools/scenebench.mjs <scene>` runs the scenarios (`stopwatch`,
+- `node tools/bench/scenebench.mjs <scene>` runs the scenarios (`stopwatch`,
   `music`, `idle` on the EL71, `midi` and `video` on the SL65, `bobby` and
   `towerblox` on the S75) and measures sound as well: dropouts and
   silenced time while the guest plays.
@@ -526,4 +527,4 @@ rules, the measuring method, the cost model, closed ideas and history.
   native lockstep, the 2.5e9 lockstep, Firefox, device detection, the EFA
   page test and the UI checks.
 - Profiling: V8 `--prof` with `tools/perf/v8tick.py`, or
-  `tools/wprof2.mjs` (per-worker CDP profiles).
+  `tools/bench/wprof2.mjs` (per-worker CDP profiles).

@@ -45,7 +45,7 @@ history), and no phone attaches to GPRS until something on it uses it.
 
 Nothing to start: press Start. About 23 s later (EL71,
 this host) the idle screen shows "CC 001 NC 01", the signal bars and the GPRS
-icon. `tools/gsmcheck.mjs` boots a phone with the option and checks that it
+icon. `tools/checks/gsmcheck.mjs` boots a phone with the option and checks that it
 registers (the status icons against `tools/test_targets/el71v41_gsm_idle.png`),
 that the page opened no socket but its GPRS relay, and that the phone still
 answers keys a minute later.
@@ -109,11 +109,11 @@ gateway, `gprs-gw` (branch `gprs-gw` of
   gateway behind it needs `GPRS_GW_TRUSTED_PROXIES=1`; without it every
   phone counts as 127.0.0.1 against the per-address limits above.
 
-`node tools/gprscheck.mjs --web` checks it end to end: it builds the helper
+`node tools/checks/gprscheck.mjs --web` checks it end to end: it builds the helper
 and starts the gateway from a bts-emulator checkout next to this repository
 (`--gateway`, on `--gateway-listen`, which must be serve.mjs's `GPRS_GW`),
 lets that one slirp reach this host's loopback, which the real gateway
-never does, and the phone fetches an 8 KB page from `tools/gprs-host.mjs`
+never does, and the phone fetches an 8 KB page from `tools/lib/gprs-host.mjs`
 (about 2 min 30 s), with the profile change below. `--phone` picks the
 firmware whose menus the keys walk (`el71`, `s75`, `cx70`, `sl65`); a phone
 that does not get through is a SKIP (exit 2) naming where it stops, and
@@ -136,9 +136,9 @@ gateway is involved. Not worked around; the check records where they stop.
 With `-object gsm-bts,id=gsm0,netdev=net0` and a slirp netdev
 (`-netdev user,id=net0`), the cell hands the phone's IP packets to qemu's
 network: the phone gets 10.0.2.15, DNS 10.0.2.3, and reaches the host at
-10.0.2.2. `tools/gprscheck.mjs` checks it end to end (natively verified on
+10.0.2.2. `tools/checks/gprscheck.mjs` checks it end to end (natively verified on
 EL71; `--phone` as above): it serves a
-page on the host (`tools/gprs-host.mjs`), points the browser's online
+page on the host (`tools/lib/gprs-host.mjs`), points the browser's online
 profile at the bare GPRS connection, opens `http://10.0.2.2:<port>` from
 Internet ▸ Enter URL, answers "Go online", and passes when the host gets the
 browser's GET and the page shows on the LCD (about 2 min 15 s). It needs a
@@ -263,7 +263,7 @@ revision, 23d7df3200):
   (`gsm_air_*`, the DSP's signal level) took 39 ms. No other worker ran any
   GSM function, and the run has the same number of workers as one without
   the option.
-- **`tools/scenebench.mjs`, option off against on, same dist, runs
+- **`tools/bench/scenebench.mjs`, option off against on, same dist, runs
   alternated** (browser CPU in host cores; vratio = guest seconds per wall
   second):
 
@@ -277,7 +277,7 @@ revision, 23d7df3200):
   | slow host, idle, 2 runs: cpu | 0.136, 0.149 | 0.142, 0.143 | 0.063, 0.066 |
   | slow host, stopwatch, 3 runs: vratio | 0.809 (0.794-0.826) | 0.811 (0.712-0.830) | 0.979 (0.948-0.988) |
 
-  "Slow host" is `CORES=0-3 SPIN=2 tools/slowhost.sh`: the browser gets about
+  "Slow host" is `CORES=0-3 SPIN=2 tools/bench/slowhost.sh`: the browser gets about
   a third of each of four cores. (CDP's `Emulation.setCPUThrottlingRate` was
   tried first; Chromium refuses it for workers, so it slows the page's main
   thread and not the vCPU: vratio stayed 1 in all three columns.)

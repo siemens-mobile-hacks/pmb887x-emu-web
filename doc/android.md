@@ -10,10 +10,10 @@ the fork's features. Decisions the owner has taken are in section 11.
 
 | Part | State |
 |---|---|
-| qemu for Android (section 3) | `scripts/build-android-qemu.sh` builds arm64-v8a and x86_64. On Android 10's own bionic in this container (`scripts/android-bionic.sh`), both pass all 21 checks of `tools/page-proto-check.mjs`, `PAUSE` and `END` included (arm64 under qemu-user). |
+| qemu for Android (section 3) | `scripts/build-android-qemu.sh` builds arm64-v8a and x86_64. On Android 10's own bionic in this container (`scripts/android-bionic.sh`), both pass all 21 checks of `tools/platform/page-proto-check.mjs`, `PAUSE` and `END` included (arm64 under qemu-user). |
 | The page (section 6) | `site/native-link.js`, the worklet's feed mode, `pageAudio`, the `open()` and `save()` seams; unit tests. No-ops on the web and on desktop. |
 | The app (section 5) | `android/` (Gradle, Kotlin) and `scripts/build-android.sh` build the debug and release APKs of both ABIs; the JVM tests pass, `Bridge.kt` on the test vectors `desktop/bridge.mjs` is tested against. |
-| On a phone (section 7) | On a Motorola One 5G Ace (Android 11, 2026-11-29) `tools/android-smoke.mjs` passes all 26 checks, the R8 release build's included, and `page-proto-check --adb` its 21; GPRS works end to end. The Pixel 8 Pro runs it with sound. With qemu on the fast cores the app runs stopwatch and towerblox 1.4x as fast as the page in Chrome, and bobby in real time (x0.807 in Chrome). |
+| On a phone (section 7) | On a Motorola One 5G Ace (Android 11, 2026-11-29) `tools/platform/android-smoke.mjs` passes all 26 checks, the R8 release build's included, and `page-proto-check --adb` its 21; GPRS works end to end. The Pixel 8 Pro runs it with sound. With qemu on the fast cores the app runs stopwatch and towerblox 1.4x as fast as the page in Chrome, and bobby in real time (x0.807 in Chrome). |
 
 ## 1. Why
 
@@ -125,7 +125,7 @@ plain values from `B.s`.
 - **PGO and ThinLTO** (`PGO=1`, the default). An instrumented x86_64 build
   boots the page's six presets (CX70, EL71, SL65, S75, KE800, KE970) on
   Android 10's bionic on the build host (`scripts/android-bionic.sh
-  --wrap`, `scripts/pgo-train.sh`, `tools/pgo-train.mjs`), each until its
+  --wrap`, `scripts/pgo-train.sh`, `tools/build/pgo-train.mjs`), each until its
   guest clock (the `STATUS` record's) reaches 40 s: every preset's boot to
   its idle home screen and 15 s or more there. A preset that takes over
   300 s of wall time for it fails the build. Guest time, not wall time, so
@@ -175,7 +175,7 @@ one.
 
 **Two protocol additions**, both in `ui/page-ipc.c` (the upstreamable
 core, not `page-fork.c`), in [page-protocol.md](page-protocol.md) and checked
-by `tools/page-proto-check.mjs`:
+by `tools/platform/page-proto-check.mjs`:
 
 | Message | Payload | Cap | What it does |
 |---|---|---|---|
@@ -194,7 +194,7 @@ once the link is up).
   `QEMU_CLOCK_VIRTUAL` (`audio/noaudio.c:52`,
   `audio/audio-mixeng-be.c:610, 1476, 1746`), so the mix arrives in guest
   time, as the wasm ring is filled.
-- **The tap already works without a backend:** `tools/page-proto-check.mjs`
+- **The tap already works without a backend:** `tools/platform/page-proto-check.mjs`
   checks `REC_AUDIO` on a run with `-audio none`.
 
 **The worklet gets a second producer.** `site/audio-worklet.js` reads a ring
@@ -356,7 +356,7 @@ of its seconds on cores 0–5 (section 7).
   Kotlin. Both put the host's display and sound first.
 - `tests/fixtures/native-args.json` holds that command line, the caps and
   the expected output (or refusal) for 24 cases and 15 run paths, written
-  by `tools/gen-native-args.mjs` from `bridge.mjs` and read through.
+  by `tools/dev/gen-native-args.mjs` from `bridge.mjs` and read through.
 - `tests/unit/native-args-vectors.test.mjs` and the JVM tests
   (`android/app/src/test/.../BridgeTest.kt`) both run it, so the two cannot
   drift.
@@ -424,19 +424,19 @@ the picked file's `content://` URI and copy it itself (Android's
   its system images (API 29, the minimum: the `system` dynamic partition and
   its flattened runtime APEX, where bionic lives) and writes a wrapper per ABI:
   x86_64 runs with its interpreter pointed at that linker, arm64 under
-  qemu-aarch64. `tools/page-proto-check.mjs --qemu
+  qemu-aarch64. `tools/platform/page-proto-check.mjs --qemu
   build/android-bionic/<abi>/qemu` then runs all of its checks on bionic's
   libc, linker, setjmp and the coroutines. It is not a phone: no app
   SELinux domain, no seccomp filter, no pointer tagging, and the kernel is
   the host's.
-- **qemu on the phone:** `tools/page-proto-check.mjs --adb [--device S]`
+- **qemu on the phone:** `tools/platform/page-proto-check.mjs --adb [--device S]`
   pushes the build for the phone's ABI and the board files to
   `/data/local/tmp/pmb-proto` (the shell user may run binaries there),
   starts qemu over `adb shell` with TCP chardevs (`server=on`) that the
   tool reaches through the adb server, runs every check but `--mute`, and
   removes the directory. In the shell's domain, not the app's: the app is
-  `tools/android-smoke.mjs`'s.
-- **The app:** `tools/android-smoke.mjs [--device S] [--apk FILE] [--only
+  `tools/platform/android-smoke.mjs`'s.
+- **The app:** `tools/platform/android-smoke.mjs [--device S] [--apk FILE] [--only
   a,b]` (`--list` names the checks; [diagnostics.md](diagnostics.md) has
   the summary). It drives the page in the app's WebView over its DevTools
   socket, tunnelled through the adb server (`tools/lib/adb.mjs`, so neither
@@ -487,7 +487,7 @@ hangs it. The emulator by hand:
 ```
 scripts/android-avd.sh setup    # the emulator, the image (about 2 GB) and the AVD
 scripts/android-avd.sh start    # boots it and prints its serial, emulator-5580
-node tools/android-smoke.mjs --device emulator-5580 \
+node tools/platform/android-smoke.mjs --device emulator-5580 \
   --apk build/android-apk/pmb887x-<version>-x86_64-debug.apk
 scripts/android-avd.sh stop     # the emulator, its helpers and the adb server
 ```
@@ -515,7 +515,7 @@ APK unless noted, 2026-11-29, battery 11–23 %, in short batches.
 | | The first Start after `pm clear` (the Pixel's EL71 report) | a probe sampling `__ui.state`, `emuState`, the progress step, `dlLoaded` and the Please wait text every 250 ms, with the repo requests from DevTools' network events | Motorola: "Downloading EL71v41 x of 64 MiB" for all 24 s of the download, then "Booting" for 1.6 s (0.8 s reading the cache back, 0.3 s to qemu's first frame); from the cache "Booting" lasts 0.55 s. No download runs under "Booting". Pixel: not connected in this session |
 | Own fullflash | Own fullflash… through Android's picker | smoke `picker` | pass: detected `siemens-s75`, first frame 1.2 s after Start |
 | | An LG fullflash with its `.cfi-efa`, both in one pick | smoke `lg` (a long press, then the second file) | pass: KE800, `lg-ke800` with its EFA, boots |
-| | A Firmware EXIT report (`BROKEN)S66_no_recalc.bin`, as `tools/exitcheck.mjs`: the S65 board, keys as they are) | smoke `exit` | pass: EXIT 0002:0EF6 on the screen 5 s after Start |
+| | A Firmware EXIT report (`BROKEN)S66_no_recalc.bin`, as `tools/checks/exitcheck.mjs`: the S65 board, keys as they are) | smoke `exit` | pass: EXIT 0002:0EF6 on the screen 5 s after Start |
 | Boards | Presets to a lit LCD | smoke `boards` (`--boards`) | pass: EL71, SL65, S75v40, KE970 and CX70 (x0.70–1.11 in the 3 s after the first frame), and the own S75 and KE800 above |
 | LCD and keys | The LCD, the guest clock, timed keys, the serial tap, the UI by the caps | smoke `run` | pass: last edge 301–319 guest ms after sending |
 | | Taps on the page's keypad (`input tap` at the key's place on the screen) | smoke `keypad` | pass: 2 edges per tap, the LCD changes |
@@ -532,7 +532,7 @@ APK unless noted, 2026-11-29, battery 11–23 %, in short batches.
 | Accessory | Plugging one | smoke `accessory` | pass: data cable to USB cable and back |
 | Network | The cell, and the run's DNS servers | smoke `gsm` | pass: the EL71 registers by guest 9 s; `resolv.conf` has the phone's servers |
 | | The DNS servers following the network | smoke `dns` (opt-in: Wi-Fi off at Start, then on) | pass: none at Start, the network's two once Wi-Fi was back |
-| | GPRS end to end | smoke `gprs`: `tools/gprscheck.mjs`'s S75 walk; the page served here, reached through `adb reverse` from slirp's 10.0.2.2 | pass: registered 17 s after Start, `GET /` from `SIE-S75/40 UP.Browser/7.1.0.e.20` at 136 s |
+| | GPRS end to end | smoke `gprs`: `tools/checks/gprscheck.mjs`'s S75 walk; the page served here, reached through `adb reverse` from slirp's 10.0.2.2 | pass: registered 17 s after Start, `GET /` from `SIE-S75/40 UP.Browser/7.1.0.e.20` at 136 s |
 | | A public URL | | not run: a native run shows the page no traffic, and the WAP browser opens no HTTPS site of today |
 | Lifecycle | Home | smoke `pause` (qemu's CPU every 250 ms) | pass: idle 1.4 s after the key, 0 ticks in 4 s; running 0.36 s after `am start`; the guest moved 2.58 s while qemu ran 2.9 s |
 | | Recents | smoke `pause` | pass: idle 0.8 s after, back in 0.37 s |
@@ -587,7 +587,7 @@ closed stream as their end; the second build runs, with sound.
     io.github.siemens_mobile_hacks.pmb887x)`
   - then `SCENEBENCH_CDP=http://127.0.0.1:9223
     SCENEBENCH_PAGE=https://appassets.androidplatform.net/ node
-    tools/scenebench.mjs stopwatch app --runs 1 --measure 30 --keyscale 3
+    tools/bench/scenebench.mjs stopwatch app --runs 1 --measure 30 --keyscale 3
     --flash <EL71v41lg91.bin>`.
 
 By hand, before section 5's fast cores: the CX70 ran at x0.24–0.41 on the
@@ -644,7 +644,7 @@ median of five rounds) on a C81 boot, which the profile never saw, and to
 
 The build as the script now makes it (qemu `9be6615d90`, trained on the
 presets) passes `page-proto-check` on Android 10's bionic (API 29, ELF TLS), 21 of 21 on both
-ABIs, and on the Motorola every check of `tools/android-smoke.mjs`
+ABIs, and on the Motorola every check of `tools/platform/android-smoke.mjs`
 (2026-11-30).
 
 **The app against Chrome**, measured 2026-11-29 23:43 to 2026-11-30 00:23.
@@ -798,7 +798,7 @@ the boot decides. It spreads ±4 % run to run.
   retrained), A/B'd at 04:28–04:40 against the same APK with the landed
   API-28 qemu, battery 45–46 %: the KE970 boot x0.790 and 0.860 against
   0.791 and 0.772 (+5.5 %). The APK passes `page-proto-check` on Android
-  10's bionic, 21 of 21 on both ABIs, and `tools/android-smoke.mjs` on the
+  10's bionic, 21 of 21 on both ABIs, and `tools/platform/android-smoke.mjs` on the
   Motorola: 47 of 47 in its second run; in the first, `back` found the run
   idle on return (and `trim` timed out after it), then passed three times
   alone, with this qemu and with the landed one.
@@ -860,7 +860,7 @@ guest clock). The phone at 72–75 %, on USB, saver off, thermal 0, cpu6 at
   Two profiles of the same tree, trained hours apart, differ by 3 % on the
   KE970 boot: the one trained here for this check, and the one in
   `build/android-deps/pgo` that the 14:42 APK carries.
-- **Why a profile varies:** the training (now `tools/pgo-train.mjs`) ran each preset
+- **Why a profile varies:** the training (now `tools/build/pgo-train.mjs`) ran each preset
   for 40 s of wall time on a paced guest, so a busy host (this one runs
   other agents' builds) got less of each boot into the profile. It now
   stops each preset at 40 s of guest time (below).
@@ -896,7 +896,7 @@ phone was not connected (the host's adb server listed no device).
   clock, so it does not count.
 
 The web and desktop gates are unchanged: `gate.sh keep` and `close`,
-`tools/ui-acceptance.mjs`, `tools/desktop-smoke.mjs`, and a web A/B for
+`tools/checks/ui-acceptance.mjs`, `tools/platform/desktop-smoke.mjs`, and a web A/B for
 every page change that touches the audio path.
 
 ## 8. Packaging
@@ -954,12 +954,12 @@ over adb.
 2. **Page:** `native-link.js`, the `open()` seam, the worklet's feed mode
    with `pageAudio`, and `save()`; the desktop's recording sound through the
    same mode (native-ui.md § 12, item 4). *Built.*
-   - Gate: unit tests, `gate.sh close`, `tools/ui-acceptance.mjs`,
-     `tools/desktop-smoke.mjs` (which now checks a recording's sound), and
-     `tools/audioprobe.mjs` on the web's audio path.
+   - Gate: unit tests, `gate.sh close`, `tools/checks/ui-acceptance.mjs`,
+     `tools/platform/desktop-smoke.mjs` (which now checks a recording's sound), and
+     `tools/probes/audioprobe.mjs` on the web's audio path.
 3. **The app:** `android/`, `Bridge.kt` on the shared vectors, the WebView
    shell, pause on leaving. *Built.*
-   - Gate: the JVM tests (they pass); `tools/android-smoke.mjs` on a phone
+   - Gate: the JVM tests (they pass); `tools/platform/android-smoke.mjs` on a phone
      (all 26 checks pass on the Motorola, 2026-11-29), on every build.
 4. **Release:** `scripts/build-android.sh release` makes the per-ABI APKs
    with R8, unsigned until the release key exists. The device gates run on

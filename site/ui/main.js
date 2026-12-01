@@ -153,7 +153,7 @@ function draw() {
   U.phoneDrawn = false;
   root.className = ["ui", U.layout === "desktop" ? "lay-desk" : "lay-phone", U.land ? "land" : "", U.S.dragging ? "drag" : ""].filter(Boolean).join(" ");
   patch(root, view());
-  // the bundle's prerendered start screen (tools/prerender.mjs) is done
+  // the bundle's prerendered start screen (tools/build/prerender.mjs) is done
   if (!draw.done) { draw.done = true; for (const el of document.querySelectorAll(".ui-pre")) el.remove(); }
   syncInert();
   // the control that opened what just closed, now that it is usable again

@@ -1,4 +1,4 @@
-// Every picture under assets/ (tools/page-preloads.mjs writes this list),
+// Every picture under assets/ (tools/build/page-preloads.mjs writes this list),
 // loaded once the start screen is up (main.js preloadPictures)
 export const PICTURES = [
   "crops/chk_off.webp",

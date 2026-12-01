@@ -7,9 +7,8 @@
 //   QEMU_NATIVE_TCI_BUILD  the TCI build ($WEB_BUILD/qemu-native-tci-build)
 //   TEST_PLUGINS_DIR       the test plugins' .so files ($WEB_BUILD/test-plugins)
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "./root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const env = (name) => (process.env[name] ? path.resolve(process.env[name]) : "");
 
 export const BUILD = env("WEB_BUILD") || path.join(ROOT, "build");

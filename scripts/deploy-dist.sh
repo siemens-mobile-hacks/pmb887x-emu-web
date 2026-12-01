@@ -4,7 +4,7 @@
 #   - the engine files by temp name + rename: the server may be serving
 #     the previous ones, and a plain cp can hand out a torn wasm
 #   - no stale .gz sidecar, which serve.mjs would prefer over the new file
-#   - qemu-source.txt, what tools/lockstep-wasm.mjs matches the native
+#   - qemu-source.txt, what tools/checks/lockstep-wasm.mjs matches the native
 #     reference against
 #   - the two site/dist/ assets outside qemu's ninja graph, which the page
 #     reads next to any dist: boards.tar and the Siemens key module

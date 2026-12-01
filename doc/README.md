@@ -63,7 +63,7 @@ Fixes to upstream code that stay on `wasm-browser-port`: they never go on `ui` a
 | `scripts/gate.sh apps` | the page (`quick`), the desktop app and the Android app (doc/android.md, "Testing without the phone") built with `PGO=0` and checked side by side; not alongside a release build |
 | `tools/perf/swab.sh` | paired free-run A/B of two dists built with `tools/perf/freerun.diff` |
 | `tools/perf/bootab.sh` | paired boot A/B of two dists, paced as on the page |
-| `tools/lockstep-wasm.mjs` | wasm vs native value lockstep; refuses a reference built from other sources |
+| `tools/checks/lockstep-wasm.mjs` | wasm vs native value lockstep; refuses a reference built from other sources |
 | `scripts/run-tcg-isa.sh` | the guest op-suite on every built backend, serial logs byte-compared |
 | `scripts/run-lockstep.sh` | native JIT-vs-TCI value lockstep over full boots |
 | `scripts/build-qemu-wasm64.sh` | the wasm64 build and deploy on their own, from `qemu-wasm/` as checked out (`build-qemu.sh` adds the first submodule checkout and the bsp sync; neither moves a checkout) |

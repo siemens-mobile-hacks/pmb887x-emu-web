@@ -13,7 +13,7 @@
 # builds compile (the emscripten parts are inert natively).  The JIT binary
 # is the reference of every native gate (tests/run.mjs, the lockstep
 # drivers), so it must be built from exactly what the dist under test was
-# built from; tools/lockstep-wasm.mjs checks that through
+# built from; tools/checks/lockstep-wasm.mjs checks that through
 # scripts/qemu-source-id.sh.  It used to build a worktree at a qemu pin kept
 # apart from the submodule, which nothing kept in step: the gate then compared
 # new dists against month-old code.
@@ -62,7 +62,7 @@ cd "$OUT"
 MESON="$OUT/pyvenv/bin/meson"
 if [ "$MODE" = jit ]; then
   # slirp (libslirp-dev) is the network behind the GSM cell's GPRS that
-  # tools/gprscheck.mjs uses
+  # tools/checks/gprscheck.mjs uses
   [ -f Makefile ] || "$SRC/configure" \
     --target-list=arm-softmmu \
     --disable-docs --disable-werror --enable-slirp
@@ -83,7 +83,7 @@ ID="$(bash "$ROOT/scripts/qemu-source-id.sh" "$SRC")"
 # first run can fail on a generated-qapi-header race (dsp_core.cpp compiled
 # before qapi-types-error.h existed) — a second ninja pass resolves it
 ninja -j"$(nproc)" qemu-system-arm || ninja -j"$(nproc)" qemu-system-arm
-# what tools/lockstep-wasm.mjs matches against the dist's qemu-source.txt;
+# what tools/checks/lockstep-wasm.mjs matches against the dist's qemu-source.txt;
 # by rename, so a reader never sees it half written
 echo "$ID" > qemu-source.txt.tmp
 mv -f qemu-source.txt.tmp qemu-source.txt

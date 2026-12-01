@@ -10,7 +10,7 @@
 #   BUNDLE_TESTS=1  ...              + tcgisa/tcgbench test images
 #   BUNDLE_SYMBOLS=1 ...             + qemu-system-arm.js.symbols (profiling)
 #   BUNDLE_OUT=dir GZIP_LEVEL=6 ...  alternate destination / faster gzip
-#   PRERENDER=0 ...                  no prerendered start screen (tools/prerender.mjs)
+#   PRERENDER=0 ...                  no prerendered start screen (tools/build/prerender.mjs)
 #   scripts/bundle-dist.sh --check   the page lists below only, no build outputs
 #                                    needed (scripts/gate.sh lint)
 #
@@ -67,7 +67,7 @@ for f in $page $images $ui; do
   [ -f "$SITE/$f" ] || fail "site/$f missing"
 done
 # index.html's modulepreload list must name the page's modules as they are
-node "$WEB_DIR/tools/page-preloads.mjs" --check || fail "run node tools/page-preloads.mjs"
+node "$WEB_DIR/tools/build/page-preloads.mjs" --check || fail "run node tools/build/page-preloads.mjs"
 [ -f "$SITE/ui/main.js" ] || fail "site/ui/main.js missing"
 # a page file added to site/ but not to the lists above would only be
 # missed in production
@@ -133,11 +133,11 @@ fi
 # -------------------------------------------------------------- prerender --
 
 # The start screen in index.html, shown before the scripts are in on a slow
-# link (tools/prerender.mjs: playwright-core and its chromium, as the other
+# link (tools/build/prerender.mjs: playwright-core and its chromium, as the other
 # tools). PRERENDER=0 ships the page without it.
 if [ "${PRERENDER:-1}" = 1 ]; then
-  (cd "$WEB_DIR/tools" && node prerender.mjs "$OUT") ||
-    fail "prerender failed (tools/prerender.mjs; PRERENDER=0 bundles without the prerendered start screen)"
+  (cd "$WEB_DIR/tools" && node build/prerender.mjs "$OUT") ||
+    fail "prerender failed (tools/build/prerender.mjs; PRERENDER=0 bundles without the prerendered start screen)"
 fi
 
 # ------------------------------------------------------------ gz sidecars --

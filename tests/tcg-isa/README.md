@@ -10,7 +10,7 @@ one stream, three uses:
    exact op class + operands when something diverges;
 2. **cross-backend diffing** — the `# name: v=XXXXXXXX f=NZCV` dump
    lines make the whole run byte-comparable (native JIT vs native TCI vs
-   the wasm page — `tools/tcgisa.mjs <port> <dist>` drives any page leg,
+   the wasm page — `tools/checks/tcgisa.mjs <port> <dist>` drives any page leg,
    and `scripts/run-tcg-isa.sh` runs every backend that is built);
 3. **emulator-semantics canary** — rare/unpredictable corners are pinned
    to this qemu's behavior (see below), so a backend change that alters
@@ -35,7 +35,7 @@ build/qemu-native-build/qemu-system-arm -M versatilepb \
 
 On the wasm page: `make install` then open
 `http://127.0.0.1:8080/?suite=dist/tcgisa.bin` (or
-`node tools/tcgisa.mjs 8080 dist out.log` headlessly).
+`node tools/checks/tcgisa.mjs 8080 dist out.log` headlessly).
 
 ## Machine & conventions
 

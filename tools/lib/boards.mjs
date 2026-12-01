@@ -3,9 +3,10 @@
 // sidecar that goes in next to the image.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
+import { ROOT } from "./root.mjs";
 
-export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+export { ROOT };
 export const FULLFLASH_DIR = path.join(ROOT, "fullflashes");
 
 export const FULLFLASHES = {

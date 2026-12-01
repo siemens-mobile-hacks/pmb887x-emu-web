@@ -18,7 +18,7 @@
 #
 # The quick substitute, not Android: the Linux arm64 build of the same
 # Chromium milestone under qemu-user, wasm trap handler off as on Android.
-# Several times the emulator's page speed, up in seconds, tools/wprof2.mjs
+# Several times the emulator's page speed, up in seconds, tools/bench/wprof2.mjs
 # keeps its call stacks.
 #   scripts/setup-android-emu.sh linux-install        qemu-user, arm64 libraries, headless Chromium
 #   scripts/setup-android-emu.sh linux-browser [url]  start it on <url>, DevTools on LINUX_DEVTOOLS_PORT
@@ -61,7 +61,7 @@ IMG_DIR=system-images/android-29/default/arm64-v8a
 # Chromium 157.0.8103.0, V8 15.7.112: two commits past the M157 branch point
 # (1717349), M157 being Android stable in 2026-11.  Not trunk: in r1741244
 # (160.0.8155.0) a busy worker no longer answers Profiler.enable, on desktop
-# Linux too, and tools/wprof2.mjs needs that.
+# Linux too, and tools/bench/wprof2.mjs needs that.
 CHROMIUM_REV=1717351
 CHROMIUM_SHA=393a9c7984849790bbc393917a7ea29468d3b11c0483e5f8addada6386696edf
 GOOGLE_REPO=https://dl.google.com/android/repository

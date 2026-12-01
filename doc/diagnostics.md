@@ -1,12 +1,18 @@
 # Diagnostics toolkit
 
 Everything here lives in `tools/` and drives the page with playwright-core.
+It is sorted into `checks/` (the gate's and other end-to-end checks),
+`bench/` (benchmarks and profilers), `probes/` (cost studies and one-off
+probes), `dev/` (the session daemon, tracers, the dev server), `build/`
+(what the build and the bundle run), `platform/` (the desktop and Android
+app checks) and `lib/` (the shared modules); `perf/` holds the perf-run
+scripts and `test_targets/` the reference pictures.
 `npm ci` in that dir installs the package (pinned in its lockfile), not the
 browsers; they live in `tools/chrome`, put there once with
 `PLAYWRIGHT_BROWSERS_PATH=$PWD/chrome npx playwright-core install
 chromium-headless-shell firefox` (run in `tools/`), and every tool needs
 `PLAYWRIGHT_BROWSERS_PATH` pointing there. `scripts/gate.sh`,
-`scripts/run-tcg-isa.sh` and `tools/parbench.sh` set it themselves; for
+`scripts/run-tcg-isa.sh` and `tools/bench/parbench.sh` set it themselves; for
 any other tool, `export PLAYWRIGHT_BROWSERS_PATH=$PWD/tools/chrome` from
 the repo root. Most tools
 take the test fullflash from `tools/testflash.local.json` (copy the
@@ -31,9 +37,9 @@ option they do not know (exit 2).
 | `?qargs=<args>` | append raw qemu arguments (e.g. `qargs=-d exec -D /exec.log`). One that carries its own `-accel` replaces the default `-accel tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on`: lockstep-wasm passes its `-accel` with `vcpu-timers-deterministic=on` (the clock without real time, unpaced) this way |
 | `?env=NAME=VAL` | extra environment for the build (repeatable) — what qemu still reads is its own section below |
 | `?suite=<url>` | boot a bare-metal versatilepb image instead of a phone (`dist/tcgisa.bin`, `dist/tcgbench.bin`) |
-| `?lockstep=1` (+ `ls-*`) | built-in guest-state fold on the wasm64 backend — the b-side of `tools/lockstep-wasm.mjs`; `ls-*` params (`insns`, `period`, `epoch`, `meminsns`, `mem`, `from`, `to`) set the insn budget and grid |
+| `?lockstep=1` (+ `ls-*`) | built-in guest-state fold on the wasm64 backend — the b-side of `tools/checks/lockstep-wasm.mjs`; `ls-*` params (`insns`, `period`, `epoch`, `meminsns`, `mem`, `from`, `to`) set the insn budget and grid |
 | `?sound=off` | no audiodev at all. lockstep-wasm uses it, because the native leg it is compared with boots without one. The benchmarks keep sound on: bootbench and scenebench measure the audio |
-| `?serialpoll=1` | don't tap the serial log's MEMFS ops — read the file on a 1 Hz timer instead (the page's fallback path; `SERIAL_POLL=1 tools/exitcheck.mjs` takes it through the EXIT checks) |
+| `?serialpoll=1` | don't tap the serial log's MEMFS ops — read the file on a 1 Hz timer instead (the page's fallback path; `SERIAL_POLL=1 tools/checks/exitcheck.mjs` takes it through the EXIT checks) |
 
 Fullflash, device, IMEI/ESN, SIM, operator, startup and the Siemens key mode
 are set on the start screen and the screens it opens (Own fullflash,
@@ -85,8 +91,8 @@ build (`tools/perf/swab.sh`), and a census is a temporary patch
 
 | Variable | Effect |
 |---|---|
-| `W64_LOCKSTEP`, `W64_LOCKSTEP_*` | the page's built-in guest-state fold; set by `?lockstep=1` + `ls-*` and driven by `tools/lockstep-wasm.mjs`, not set by hand |
-| `QEMU_COSTACK=1` | logs every distinct stack at a coroutine switch, for `tools/asyncify-audit.mjs` (lessons.md, Emscripten runtime) |
+| `W64_LOCKSTEP`, `W64_LOCKSTEP_*` | the page's built-in guest-state fold; set by `?lockstep=1` + `ls-*` and driven by `tools/checks/lockstep-wasm.mjs`, not set by hand |
+| `QEMU_COSTACK=1` | logs every distinct stack at a coroutine switch, for `tools/probes/asyncify-audit.mjs` (lessons.md, Emscripten runtime) |
 | `PMB887X_BOARD`, `PMB887X_STARTUP`, `PMB887X_FLASH0_OTP0/1`, `PMB887X_FLASH0_EFA_FILE` | set by the page (and `run-native.sh`) from the device, the startup mode, IMEI and ESN (Advanced) and the EFA sidecar (`hw/arm/pmb887x/board.c`, `board/startup.c`, `board/memory.c`) |
 | `PMB887X_MEMORY_TIMING=1`, `PMB887X_WAIT_FOR_SERIAL=1`, `QEMU_ARM_STOP_ON_EXCP` | upstream board options (`hw/arm/pmb887x/board.c`) |
 
@@ -185,16 +191,16 @@ Benchmarks:
 
 | Script | Purpose |
 |---|---|
-| `tools/scenebench.mjs` | scenario benchmark, one fresh browser per run: `stopwatch`, `music`, `idle` (EL71), `midi`, `video` (SL65), `bobby`, `towerblox` (S75). Navigation is checked against `tools/test_targets/<phone>_*.png` and redone on a dropped key. Scenes, metrics and options are in performance.md, Benchmarks |
+| `tools/bench/scenebench.mjs` | scenario benchmark, one fresh browser per run: `stopwatch`, `music`, `idle` (EL71), `midi`, `video` (SL65), `bobby`, `towerblox` (S75). Navigation is checked against `tools/test_targets/<phone>_*.png` and redone on a dropped key. Scenes, metrics and options are in performance.md, Benchmarks |
 | `tools/perf/swab.sh` | **the A/B meter for a mechanism change**: `swab.sh <scene> <distA> <distB> [pairs 1-4] [measure s]` runs both legs of a scene at once on pinned physical cores, sides alternating, with V8's bounds checks forced and the guest clock free-running. Both dists must be built with `tools/perf/freerun.diff` |
-| `tools/perf/bootab.sh`, `tools/bootbench.mjs` | paired boot A/B, paced as on the page: burst wall time, stretched and silent audio, lag |
-| `tools/parbench.sh` | `parbench.sh bobby dist-a,dist-b 4 30` runs every run of every dist as a concurrent single-run scenebench. The guest falls behind real time under the contention, which hides costs of the real-time regime; keep runs × dists ≤ ~8 |
-| `tools/slowhost.sh`, `tools/dutyhost.sh` | slow-host models for big effects: pinned cores shared with spinners, or the whole process tree stopped and resumed |
-| `tools/tcgbench.mjs` | per-phase backend bench on versatilepb (`tests/tcgbench`), with the `mmiopoll`/`rampoll`/`mmiow` device-tax mirrors |
-| `tools/idlebench.mjs` | boot to the idle screen in a fresh browser per run, with guest-work milestones and A/B ratios between dists (`BANK=<s>` sets `?bank=`, a dist may be `<dir>@<query>`) |
-| `tools/uibench.mjs`, `tools/keylag.mjs` | per-board steady state (MIPS, v/wall, fps); key-press response latency per board |
-| `tools/loadbench.mjs` | startup path (download, compile, instantiate) |
-| `tools/ab.mjs` | parallel boot-survival A/B of query variants against the deployed dist (`scripts/iterate.sh` uses it) |
+| `tools/perf/bootab.sh`, `tools/bench/bootbench.mjs` | paired boot A/B, paced as on the page: burst wall time, stretched and silent audio, lag |
+| `tools/bench/parbench.sh` | `parbench.sh bobby dist-a,dist-b 4 30` runs every run of every dist as a concurrent single-run scenebench. The guest falls behind real time under the contention, which hides costs of the real-time regime; keep runs × dists ≤ ~8 |
+| `tools/bench/slowhost.sh`, `tools/bench/dutyhost.sh` | slow-host models for big effects: pinned cores shared with spinners, or the whole process tree stopped and resumed |
+| `tools/bench/tcgbench.mjs` | per-phase backend bench on versatilepb (`tests/tcgbench`), with the `mmiopoll`/`rampoll`/`mmiow` device-tax mirrors |
+| `tools/bench/idlebench.mjs` | boot to the idle screen in a fresh browser per run, with guest-work milestones and A/B ratios between dists (`BANK=<s>` sets `?bank=`, a dist may be `<dir>@<query>`) |
+| `tools/bench/uibench.mjs`, `tools/bench/keylag.mjs` | per-board steady state (MIPS, v/wall, fps); key-press response latency per board |
+| `tools/bench/loadbench.mjs` | startup path (download, compile, instantiate) |
+| `tools/bench/ab.mjs` | parallel boot-survival A/B of query variants against the deployed dist (`scripts/iterate.sh` uses it) |
 
 Gates — `scripts/gate.sh` runs these; the individual commands are worth
 knowing only for reproducing one failure:
@@ -265,7 +271,7 @@ when `WEB_BUILD` is.
 name; pass `-debug-channels …` after the fullflash, as an extra
 argument. `-device gsm-sim` plugs into the board's empty
 `iso7816-slot`.) Under the lockstep tools' `-accel` (`LOCKSTEP_ACCEL` in
-`tools/lockstep.mjs`, with `vcpu-timers-deterministic=on`; on the page
+`tools/checks/lockstep.mjs`, with `vcpu-timers-deterministic=on`; on the page
 through `?qargs=`, natively as an extra argument) a wasm run replays the
 native run's instruction stream: diff the trace sequences (`COM_SET` →
 `DSP_CFR cleared` → `SCU_DSP_INT` → …) between the native build and

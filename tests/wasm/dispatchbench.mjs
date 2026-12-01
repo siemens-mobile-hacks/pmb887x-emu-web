@@ -49,7 +49,7 @@
 const CFG = (typeof process !== 'undefined' && process.env)
     ? process.env : (globalThis.DB_CFG || {});
 const NFUNC = Number(CFG.DB_NFUNC || 256);
-/* the one default for node and tools/dispatchbench.mjs (Chromium) alike;
+/* the one default for node and tools/probes/dispatchbench.mjs (Chromium) alike;
  * DB_PAD=0 is the empty-body, mechanism-only reading */
 const PAD = Number(CFG.DB_PAD ?? 32);
 /* how many modules the cross-module variants spread NFUNC functions over;

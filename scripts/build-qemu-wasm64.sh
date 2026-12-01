@@ -102,4 +102,4 @@ echo "== deploy -> $DIST"
 bash scripts/deploy-dist.sh "$BUILD_DIR" "$DIST" "$SRC_ID"
 # The lockstep fold reads the insn budget + grid from the URL (ls-* params).
 ls -la "$DIST"/qemu-system-arm.{js,wasm}
-echo "== done. Serve: node tools/dev/serve.mjs   Run: cd tools && node lockstep-wasm.mjs --runs 3"
+echo "== done. Serve: node tools/dev/serve.mjs   Run: node tools/checks/lockstep-wasm.mjs --runs 3"

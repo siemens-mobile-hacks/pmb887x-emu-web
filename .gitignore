@@ -18,8 +18,11 @@ node_modules
 # self-signed dev cert for LAN https (tools/dev/serve.mjs)
 /tools/dev/.serve-cert/
 
-# test artifacts (headless-browser screenshots)
+# test artifacts (headless-browser screenshots), wherever in tools/ they are
+# written; test_targets/ holds the committed references
 /tools/*.png
+/tools/*/*.png
+!/tools/test_targets/*.png
 
 # local test fullflash config
 /tools/testflash.local.json
@@ -28,8 +31,7 @@ node_modules
 *.bin
 
 # session daemon artifacts
-tools/.session*
-tools/.serve.log
+/tools/.session*
 
 # test suite run artifacts (the plugins build into build/test-plugins)
 tests/results/

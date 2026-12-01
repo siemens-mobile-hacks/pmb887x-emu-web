@@ -55,10 +55,10 @@
 <!-- app.js and every module it imports, fetched at once, but only when the
      stylesheet (this script waits for it) and the start screen's fonts are in,
      or 3 s on: on a slow link the scripts would share the line with them and
-     hold the first paint up. The list: tools/page-preloads.mjs -->
+     hold the first paint up. The list: tools/build/page-preloads.mjs -->
 <script id="boot">
 {
-  const modules = [/* modules: tools/page-preloads.mjs */ "keyboards.js", "siemensfw.js", "fullflashes.js", "recalc.js", "gprs-net.js", "gsm-relay.js", "mic.js", "engine-wasm.js", "sdcard.js", "ua.js", "settings.js", "gsm-badge.js", "otp.js", "exit-report.js", "boards.js", "app.js", "ui/vdom.js", "ui/fontcps.js", "ui/ctx.js", "ui/icons.js", "ui/widgets.js", "ui/pictures.js", "ui/format.js", "ui/words.js", "ui/prestart.js", "ui/help.js", "ui/running.js", "ui/stopped.js", "ui/scrollbars.js", "ui/main.js"];
+  const modules = [/* modules: tools/build/page-preloads.mjs */ "keyboards.js", "siemensfw.js", "fullflashes.js", "recalc.js", "gprs-net.js", "gsm-relay.js", "mic.js", "engine-wasm.js", "sdcard.js", "ua.js", "settings.js", "gsm-badge.js", "otp.js", "exit-report.js", "boards.js", "app.js", "ui/vdom.js", "ui/fontcps.js", "ui/ctx.js", "ui/icons.js", "ui/widgets.js", "ui/pictures.js", "ui/format.js", "ui/words.js", "ui/prestart.js", "ui/help.js", "ui/running.js", "ui/stopped.js", "ui/scrollbars.js", "ui/main.js"];
   const go = () => {
     document.documentElement.classList.remove("fonts-wait");
     for (const href of modules) document.head.append(Object.assign(document.createElement("link"), { rel: "modulepreload", href }));

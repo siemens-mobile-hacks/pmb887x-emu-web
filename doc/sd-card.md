@@ -76,10 +76,10 @@ mcopy -i card.img@@1M new.txt ::Misc/            # any host-side change
 - **Asyncify.** The slot realizes the card when it binds its port, and `sd_realize`'s `blk_getlength` runs a
   coroutine, so that path (`qdev_bus_port_bind`, `bus_port_connect`, `sd_*`) is in `configs/meson/asyncify-only.txt`,
   with `wasm_card_bh`, `pmb887x_card_set_inserted` and the assist's held insert `cd_insert_bh`. Checked with
-  `tools/cardcheck.mjs --costack` + `tools/asyncify-audit.mjs` (2026-11-27: S75, EL71, nothing missing).
-- `tools/cardcheck.mjs --card <image>` boots a phone with the card in the page and runs out, in, a quick out+in, the
+  `tools/checks/cardcheck.mjs --costack` + `tools/probes/asyncify-audit.mjs` (2026-11-27: S75, EL71, nothing missing).
+- `tools/checks/cardcheck.mjs --card <image>` boots a phone with the card in the page and runs out, in, a quick out+in, the
   clean unmount and a remount, each to the state the firmware must reach.
-- `tools/cardfoldercheck.mjs` runs folder mode (the folder picker answered with an origin-private folder): a file added
+- `tools/checks/cardfoldercheck.mjs` runs folder mode (the folder picker answered with an origin-private folder): a file added
   after boot must reach the card on Refresh contents, and the phone must read the card again. Both are close-tier gate jobs (`card`, `cardfolder`).
 
 ## Verified (2026-11-27, upstream MCI + sd-slot + the card assist)
@@ -89,8 +89,8 @@ mcopy -i card.img@@1M new.txt ::Misc/            # any host-side change
 | native EL71 (`rr_ff_el71_stock.bin`), monitor `qom-set` out, mcopy, `change`, in | removal seen and card read again after 1 call each; CMD17 reads after the insert |
 | native S75 (`S75v40lg1.bin`, a card-detect pin) | the same, 1 call each; no double rescan from the CD line |
 | native EL71, QMP burst out+eject+change+in in one go | "insert held until the firmware has seen the removal", then both done |
-| browser S75 (`s75_working…bin`) and EL71, `tools/cardcheck.mjs` | out, in, out+in, unmount (sent to the firmware), remount: PASS |
-| browser S75, `tools/cardfoldercheck.mjs` | a file added after boot: notice on focus, Sync card puts it on the card, phone reads it in 3 s: PASS |
+| browser S75 (`s75_working…bin`) and EL71, `tools/checks/cardcheck.mjs` | out, in, out+in, unmount (sent to the firmware), remount: PASS |
+| browser S75, `tools/checks/cardfoldercheck.mjs` | a file added after boot: notice on focus, Sync card puts it on the card, phone reads it in 3 s: PASS |
 
 The 2026-11-23 checks of the phone with a card (My stuff lists the card, a picture opens, the phone copies a file onto
 the card and `fsck.fat` is clean, Format card) were made with the fork's own MCI model, which upstream's replaced on
@@ -208,7 +208,7 @@ message 0x18 to the memory card file system process 0x4100 with drive 4,
 - Not found (0 or 2+ matches), no CARDSRV timer or hook: state 3, the old way (out/in only, with the note).
 - The FS refuses the unmount while a file on the card is open; the assist does not see that (the reply goes to no
   process), so the change then goes on as before, with the note.
-- Verified in the browser (dist-jit, EL71v45 `el71-23oct-full.bin`, tools/cardcheck.mjs): every push "clean unmount:
+- Verified in the browser (dist-jit, EL71v45 `el71-23oct-full.bin`, tools/checks/cardcheck.mjs): every push "clean unmount:
   true", no note, the phone reads the card again in 1.9-3.6 s, all checks pass. With the card tab open the explorer
   goes back to the phone memory tab on each push (as with "Eject card"). E71 and NSG phones: the pattern matches
   (E71v45 A0091EAA, S75v52 A0092A94, S68v52 A0092A04), the sync itself not run there.

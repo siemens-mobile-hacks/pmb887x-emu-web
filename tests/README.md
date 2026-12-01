@@ -9,7 +9,7 @@ it up automatically).
 
 Sibling suites in this directory (each with its own README): `tcg-isa/`
 (the guest op-suite, gate `scripts/run-tcg-isa.sh`) and `tcgbench/` (the
-versatilepb perf bench + device-tax mirrors, `tools/tcgbench.mjs`); both
+versatilepb perf bench + device-tax mirrors, `tools/bench/tcgbench.mjs`); both
 build on `baremetal/` (startup, linker script, compiler flags).
 `wasm/dispatchbench.mjs` is a standalone node microbenchmark of the
 wasm64 TB-to-TB transition (no build, no page; options in its header).
@@ -103,9 +103,9 @@ verdicts are in (fast path); the `--timeout` deadline is the worst case.
 ## Lockstep (cross-backend value equality)
 
 Whole-boot, value-level comparison of guest state between two TCG
-backends; `tools/lockstep-wasm.mjs` runs the same comparison against the
+backends; `tools/checks/lockstep-wasm.mjs` runs the same comparison against the
 wasm page. The gate forces `one-insn-per-tb`, so it cannot see
-multi-instruction-TB bugs: `tools/bootcheck.mjs` and the `LS_QARGS` run of
+multi-instruction-TB bugs: `tools/checks/bootcheck.mjs` and the `LS_QARGS` run of
 `lockstep-wasm.mjs` cover those (doc/performance.md, Lockstep).
 
 ```bash
@@ -116,7 +116,7 @@ bash scripts/sync-bsp.sh
 scripts/run-lockstep.sh                  # the gate: 3 full S75 boots
 RUNS=1 INSNS=300e6 scripts/run-lockstep.sh   # quick smoke
 SELF=1 scripts/run-lockstep.sh           # harness self-check (JIT vs JIT)
-node tools/lockstep.mjs --corrupt 67108864 --insns 100e6   # positive control
+node tools/checks/lockstep.mjs --corrupt 67108864 --insns 100e6   # positive control
 ```
 
 - **Plugin** `tests/lockstep.c` (built to `build/test-plugins/lockstep.so`,
@@ -127,14 +127,14 @@ node tools/lockstep.mjs --corrupt 67108864 --insns 100e6   # positive control
   one M-line of SRAM/SDRAM digests per 2^23. Sampling is keyed on *executed guest instructions*, not TB
   boundaries (TB partitioning is TCG-internal — see the plugin header
   for the three qemu properties this design owes to).
-- **Driver** `tools/lockstep.mjs`: boots the fullflash on both binaries
+- **Driver** `tools/checks/lockstep.mjs`: boots the fullflash on both binaries
   under `-accel tcg,thread=multi,vcpu-timers=on,vcpu-timers-deterministic=on,
   cross-page-links=on,one-insn-per-tb=on -rtc base=2000-01-01T00:00:00,
   clock=vm` (`LOCKSTEP_ACCEL`) until both sides reach `--insns`, quits via the HMP monitor,
   byte-diffs the digest streams (+ serial logs), and saves both sides'
   final screendump next to the results JSON
   (`lockstep-<label>-<stamp>-run<N>-{a,b}.png`; the wasm gate
-  `tools/lockstep-wasm.mjs` adds the browser page + LCD crops as
+  `tools/checks/lockstep-wasm.mjs` adds the browser page + LCD crops as
   `-b.png`/`-b-lcd.png`). On divergence it
   re-runs both sides with a dense per-insn dump window over the
   divergent epoch and reports the exact first differing insn + register

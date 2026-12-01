@@ -1,5 +1,5 @@
 #!/bin/bash
-# An x86_64 Android emulator for tools/android-smoke.mjs when no phone is at
+# An x86_64 Android emulator for tools/platform/android-smoke.mjs when no phone is at
 # hand (doc/android.md section 7, "Testing without the phone"): Android 15
 # (API 35) with Google APIs, headless, on KVM, its GPU SwiftShader.  The app's
 # x86_64 APK runs on it; scripts/gate.sh apps takes it when adb lists no
@@ -21,7 +21,7 @@
 # registers with an adb server of this host's (ADB_SERVER_SOCKET is ignored:
 # the Docker host's relay cannot reach it), so its tools run without
 # ADB_SERVER_SOCKET:
-#   node tools/android-smoke.mjs --device emulator-5580 --apk build/android-apk/pmb887x-<version>-x86_64-debug.apk
+#   node tools/platform/android-smoke.mjs --device emulator-5580 --apk build/android-apk/pmb887x-<version>-x86_64-debug.apk
 #
 # start needs /dev/kvm, read- and writable: a container is started with
 # --device /dev/kvm.  BOOT_TIMEOUT (default 600) is how long start waits.

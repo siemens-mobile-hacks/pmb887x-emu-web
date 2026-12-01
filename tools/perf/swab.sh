@@ -40,11 +40,11 @@ trap 'stop_runs HUP 1' HUP
 trap 'stop_runs INT 2' INT
 trap 'stop_runs TERM 15' TERM
 leg_a() {
-  PORT=$pa SCENEBENCH_CHROME_ARGS="$bf ${ARGS_A:-}" taskset -c "$ca" node tools/scenebench.mjs "$sc" "$A" --runs 1 --measure "$m" > "$out/a$p.log" 2>&1 &
+  PORT=$pa SCENEBENCH_CHROME_ARGS="$bf ${ARGS_A:-}" taskset -c "$ca" node tools/bench/scenebench.mjs "$sc" "$A" --runs 1 --measure "$m" > "$out/a$p.log" 2>&1 &
   runs+=($!)
 }
 leg_b() {
-  PORT=$pb SCENEBENCH_CHROME_ARGS="$bf ${ARGS_B:-}" taskset -c "$cb" node tools/scenebench.mjs "$sc" "$B" --runs 1 --measure "$m" > "$out/b$p.log" 2>&1 &
+  PORT=$pb SCENEBENCH_CHROME_ARGS="$bf ${ARGS_B:-}" taskset -c "$cb" node tools/bench/scenebench.mjs "$sc" "$B" --runs 1 --measure "$m" > "$out/b$p.log" 2>&1 &
   runs+=($!)
 }
 for p in $(seq 1 "$n"); do

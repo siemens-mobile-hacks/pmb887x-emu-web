@@ -19,11 +19,11 @@ scripts/bundle-dist.sh          # → dist/ (see -- usage header for flags)
 another partial rebuild, run it yourself before deploying `dist/`.
 
 The bundle's `index.html` carries the start screen prerendered for the
-desktop, phone and landscape layouts (`tools/prerender.mjs`, run by the
+desktop, phone and landscape layouts (`tools/build/prerender.mjs`, run by the
 bundler with `playwright-core` and its chromium from `tools/`), so a slow
 link shows it before the scripts are in; `PRERENDER=0` bundles without it.
 The bundler also stops when the module list in `index.html`'s loader is
-stale (`node tools/page-preloads.mjs` rewrites it).
+stale (`node tools/build/page-preloads.mjs` rewrites it).
 
 Ships exactly what the page loads. The list is `page`, `ui` and `images` at
 the top of `scripts/bundle-dist.sh`, which refuses to bundle while a

@@ -584,7 +584,7 @@ function boardLabel(dev) {
   return BOARD_NAME_FIXUPS[dev] ?? readBoardName(dev + ".toml") ?? dev;
 }
 
-window.__boardCpu = boardCpu;   // tools/ui-acceptance.mjs
+window.__boardCpu = boardCpu;   // tools/checks/ui-acceptance.mjs
 
 /* ---- GSM network ---- */
 
@@ -753,7 +753,7 @@ async function applyFullflashFile(file) {
  * tests/tcg-isa, installed to dist/tcgisa.bin) instead of a phone: the
  * suite prints TAP + value dumps on the PL011 and then parks, since a
  * semihosting exit from the vCPU thread would tear the page down first;
- * tools/tcgisa.mjs reads the serial log up to its "# result:" line. */
+ * tools/checks/tcgisa.mjs reads the serial log up to its "# result:" line. */
 /* ?dist=<dir>: which build output to run (default dist/; tools point
  * this at side-by-side builds).  boards.tar is always served from dist/.
  * Only a directory name under site/ is taken, anything else blocks Start;
@@ -1525,7 +1525,7 @@ async function boot({ restart = false } = {}) {
         run.setEnv("PMB887X_FLASH0_OTP0", otp0);
         run.setEnv("PMB887X_FLASH0_OTP1", otp1);
         // ?lockstep=1: built-in guest-state fold (wasm64 backend; read by
-        // tools/lockstep-wasm.mjs) — env-driven twin of the
+        // tools/checks/lockstep-wasm.mjs) — env-driven twin of the
         // tests/lockstep.c plugin. Extra ls-* params map to
         // W64_LOCKSTEP_* (insns, period, epoch, meminsns, mem, from, to).
         if (!NATIVE && QS.get("lockstep")) {
@@ -1574,7 +1574,7 @@ async function boot({ restart = false } = {}) {
   const netLocal = !emu.netAttach && emu.netLocal;
   if (gsm && (emu.netAttach || (netLocal && emu.gsmState))) {
     gprsNet = new GprsNet(emu, { onChange: onGprsChange, local: netLocal });
-    window.__gprsNet = gprsNet; // debugging and tools/gprscheck.mjs --web
+    window.__gprsNet = gprsNet; // debugging and tools/checks/gprscheck.mjs --web
     gprsNet.start();
     renderGprs();
   }
@@ -2842,7 +2842,7 @@ const mic = new Mic({ onEnd: () => render() });
 window.__mic = mic;   // debugging and headless checks
 
 // Everything above is module-scoped, so a harness driving the page has no
-// other way to ask whether the context actually started (tools/audioprobe.mjs).
+// other way to ask whether the context actually started (tools/probes/audioprobe.mjs).
 window.__audio = () => ({
   state: audioCtx?.state ?? null,
   rate: audioCtx?.sampleRate ?? 0,
@@ -4230,7 +4230,7 @@ import("./ui/main.js")
   .catch((e) => console.error("[ui]", e))
   .finally(uiShown);
 
-// ?suite= runs headlessly (tools/tcgisa.mjs): the same path as pressing
+// ?suite= runs headlessly (tools/checks/tcgisa.mjs): the same path as pressing
 // Start. Last, so the whole page is wired before it fires.
 if (SUITE_URL) {
   startRun();

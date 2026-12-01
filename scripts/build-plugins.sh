@@ -4,7 +4,7 @@
 # $WEB_BUILD/test-plugins):
 #
 #   insncount.so   tests/run.mjs (the native gate job)
-#   lockstep.so    tools/lockstep.mjs, tools/lockstep-wasm.mjs
+#   lockstep.so    tools/checks/lockstep.mjs, tools/checks/lockstep-wasm.mjs
 #
 #   scripts/build-plugins.sh
 #

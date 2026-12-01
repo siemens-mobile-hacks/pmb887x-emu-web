@@ -31,7 +31,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ppmFileToPng } from "../tools/ppm2png.mjs";
+import { ppmFileToPng } from "../tools/lib/ppm2png.mjs";
 import { NATIVE_JIT_BIN, testPlugin } from "../tools/lib/build-dirs.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url)) + "/..";

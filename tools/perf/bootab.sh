@@ -1,5 +1,5 @@
 #!/bin/bash
-# Paired boot A/B with tools/bootbench.mjs, all pairs at once: pair p boots
+# Paired boot A/B with tools/bench/bootbench.mjs, all pairs at once: pair p boots
 # leg A and leg B together on two whole physical cores each, A/B core sides
 # and which leg starts first alternating between pairs (the core sets of
 # tools/perf/swab.sh).  The boot
@@ -46,11 +46,11 @@ trap 'stop_runs HUP 1' HUP
 trap 'stop_runs INT 2' INT
 trap 'stop_runs TERM 15' TERM
 leg_a() {
-  PORT=$pa BOOTBENCH_CHROME_ARGS="$bf ${ARGS_A:-}" taskset -c "$ca" python3 tools/perf/reap.py node tools/bootbench.mjs "$ph" "$A" --runs 1 --after 0 $warm > "$out/a$p.log" 2>&1 &
+  PORT=$pa BOOTBENCH_CHROME_ARGS="$bf ${ARGS_A:-}" taskset -c "$ca" python3 tools/perf/reap.py node tools/bench/bootbench.mjs "$ph" "$A" --runs 1 --after 0 $warm > "$out/a$p.log" 2>&1 &
   runs+=($!)
 }
 leg_b() {
-  PORT=$pb BOOTBENCH_CHROME_ARGS="$bf ${ARGS_B:-}" taskset -c "$cb" python3 tools/perf/reap.py node tools/bootbench.mjs "$ph" "$B" --runs 1 --after 0 $warm > "$out/b$p.log" 2>&1 &
+  PORT=$pb BOOTBENCH_CHROME_ARGS="$bf ${ARGS_B:-}" taskset -c "$cb" python3 tools/perf/reap.py node tools/bench/bootbench.mjs "$ph" "$B" --runs 1 --after 0 $warm > "$out/b$p.log" 2>&1 &
   runs+=($!)
 }
 for p in $(seq 1 "$n"); do

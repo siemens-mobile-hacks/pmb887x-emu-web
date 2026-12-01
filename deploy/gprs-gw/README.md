@@ -5,7 +5,7 @@ message) to `/gprs`. Behind that path runs bts-emulator's GPRS gateway,
 `gprs-gw/server.mjs`: every connection gets its own `slirp-pipe` helper
 (libslirp, QEMU's `-netdev user`: phone 10.0.2.15, DNS 10.0.2.3) that opens
 ordinary TCP and UDP sockets to the Internet. `doc/gsm-network.md` describes
-the whole path. `tools/gprs-gateway.mjs` in this repository is not a second
+the whole path. `tools/lib/gprs-gateway.mjs` in this repository is not a second
 gateway: it only builds and starts the same `server.mjs` for the checks.
 
 This image runs the gateway on its own, without bts-emulator's Osmocom

@@ -3,7 +3,7 @@
  *
  * Value-level comparison of guest state between two TCG backends over
  * whole boots: native JIT vs native TCI (scripts/run-lockstep.sh), or the
- * native JIT vs the wasm64 page (tools/lockstep-wasm.mjs, whose page side
+ * native JIT vs the wasm64 page (tools/checks/lockstep-wasm.mjs, whose page side
  * folds the same digests itself).
  * The old wasm32 port died on a data divergence that PC traces could not
  * see; this plugin folds *values*.
@@ -38,7 +38,7 @@
  *    can no longer keep globals in host regs). Under -accel
  *    tcg,one-insn-per-tb=on there is nothing to keep alive and the same
  *    instrumentation runs at ~40 MIPS JIT / ~9.5 MIPS TCI. The driver
- *    (tools/lockstep.mjs) therefore boots both sides with
+ *    (tools/checks/lockstep.mjs) therefore boots both sides with
  *    one-insn-per-tb=on and -rtc base=<fixed>,clock=vm (the pmb887x RTC
  *    otherwise seeds from host time — the one real nondeterminism
  *    source found; under vcpu-timers-deterministic=on the vm clock is

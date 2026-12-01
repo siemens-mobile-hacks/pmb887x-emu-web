@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # profsplit.py <cpuprofile> <qemu-system-arm.js.symbols>
-# Splits the vCPU thread of a profile that tools/wprof2.mjs saved (PROF_SAVE)
+# Splits the vCPU thread of a profile that tools/bench/wprof2.mjs saved (PROF_SAVE)
 # by what a sample runs, TB code or the main module, and by whether a DSP
 # function is on the stack above it: the DSP's whole share of the thread.
 # The symbols must be those of the dist that was profiled.

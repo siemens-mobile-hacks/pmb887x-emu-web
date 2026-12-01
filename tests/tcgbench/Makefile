@@ -7,7 +7,7 @@
 #                           (page: ?suite=dist/tcgbench.bin)
 #   make quick           -> tcgbench-quick.bin / tcgbench-quick-wasm.bin
 #                           (ITERS_DIV=4: 4x fewer iterations per phase; the
-#                           smoke/iteration image — tools/tcgbench.mjs SUITE=quick)
+#                           smoke/iteration image — tools/bench/tcgbench.mjs SUITE=quick)
 #   make install         -> also installs tcgbench-quick.bin into site/dist
 
 BM             := ../baremetal

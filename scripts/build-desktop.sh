@@ -23,7 +23,7 @@
 #              architecture's under qemu-user), and refused if it needs a
 #              glibc newer than 2.39.
 #              $WEB_BUILD/desktop-qemu-build-T/qemu-on-noble runs the
-#              staged qemu that way (tools/page-proto-check.mjs --qemu)
+#              staged qemu that way (tools/platform/page-proto-check.mjs --qemu)
 #       win-*  llvm-mingw with MSYS2's libraries: dsound, LTO, and beside the
 #              exe the DLLs it loads that Windows lacks.  win-x64's runs its
 #              checks under wine when there is one
@@ -68,7 +68,7 @@
 #       staged site that is not site/ and the bsp as they are now, and
 #       checks each package's Electron fuses.
 #
-# Check the result: xvfb-run -a node tools/desktop-smoke.mjs --app
+# Check the result: xvfb-run -a node tools/platform/desktop-smoke.mjs --app
 #   build/desktop-dist/linux-unpacked/pmb887x-desktop   (or the AppImage)
 set -euo pipefail
 
@@ -343,7 +343,7 @@ stage_linux() {
 
 # noble_wrapper <dir> <bin>: $QBUILD/qemu-on-noble, running bin as
 # stage_linux checks the staged qemu (with dir/lib), for tools that take a
-# qemu (tools/page-proto-check.mjs --qemu, the PGO training)
+# qemu (tools/platform/page-proto-check.mjs --qemu, the PGO training)
 noble_wrapper() {
   noble_run "$1"
   printf '#!/bin/sh\nexec %s%q "$@"\n' "$(printf '%q ' "${NOBLE_RUN[@]}")" "$2" > "$QBUILD/qemu-on-noble"

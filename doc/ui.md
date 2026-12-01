@@ -15,9 +15,9 @@ and no toggle.
   side-key columns (`#aux-keys-left`, `#aux-keys-right`); plus the live
   region (`#live-region`). A loader at the end of the body waits for the
   stylesheet and the start screen's fonts (or 3 s), then modulepreloads
-  every module (the list is `tools/page-preloads.mjs`'s) and starts
+  every module (the list is `tools/build/page-preloads.mjs`'s) and starts
   `app.js`. A bundle's `index.html` also carries the start screen
-  prerendered (`tools/prerender.mjs`), which the UI drops on its first draw.
+  prerendered (`tools/build/prerender.mjs`), which the UI drops on its first draw.
 - **`site/style.css`** is the page's only stylesheet: the keypad, side
   keys, screen box and HUD first, then the UI's own rules (fonts, screens,
   rows, popups, bars, phone body).
@@ -76,7 +76,7 @@ and no toggle.
 | `format.js` | sizes, run times and data amounts as the UI writes them |
 | `words.js` | the words that differ between the page in a browser and in the desktop or Android app (`hostWords(U.s)`, by `native`, `hostName` and `shell`) |
 | `icons.js` | the pixel icons, as data URIs for CSS masks |
-| `pictures.js` | every picture under `assets/`, preloaded once the start screen is up (the list is `tools/page-preloads.mjs`'s) |
+| `pictures.js` | every picture under `assets/`, preloaded once the start screen is up (the list is `tools/build/page-preloads.mjs`'s) |
 | `fontcps.js` | the code points the S75 Medium and Small fonts draw; `fontSafe()` swaps or replaces the rest with "?" |
 | `scrollbars.js` | the firmware's drawn scroll bar on every pane that overflows (native bars are hidden there) |
 | `assets/` | `fonts/` (each face split in a core and a rest part, `scripts/split-fonts.py`), `fw/` and `crops/` (firmware pictures), `wait/` (Please wait's animation) |
@@ -217,9 +217,9 @@ recalculating the keys. Closing or reloading the tab never asks.
   [diagnostics.md](diagnostics.md)).
 - `tools/lib/page.mjs` drives the page as a user does (`pressStart`,
   `pressStop`, `loadOwnFlash`, `bootOwnFlash`, `setSettings`, `toBase`).
-  `tools/ui-acceptance.mjs` checks the UI (`SKIP_BOOT=1` without a boot,
-  `--flash s75-v40` with one); `tools/uidiff.mjs` compares the keypad
-  geometry of two servers; `tools/exitcheck.mjs` the Firmware EXIT path.
+  `tools/checks/ui-acceptance.mjs` checks the UI (`SKIP_BOOT=1` without a boot,
+  `--flash s75-v40` with one); `tools/checks/uidiff.mjs` compares the keypad
+  geometry of two servers; `tools/checks/exitcheck.mjs` the Firmware EXIT path.
 
 ## Remembered (localStorage)
 

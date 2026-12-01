@@ -8,8 +8,8 @@
 #   scripts/android-bionic.sh [x86_64] [arm64-v8a]     (default: both)
 #     -> $WEB_BUILD/android-bionic/<abi>/qemu, a wrapper taking qemu's arguments
 #
-#   node tools/page-proto-check.mjs --qemu build/android-bionic/x86_64/qemu
-#   node tools/page-proto-check.mjs --qemu build/android-bionic/arm64-v8a/qemu --secs 600
+#   node tools/platform/page-proto-check.mjs --qemu build/android-bionic/x86_64/qemu
+#   node tools/platform/page-proto-check.mjs --qemu build/android-bionic/arm64-v8a/qemu --secs 600
 #
 #   scripts/android-bionic.sh --wrap BIN OUT
 #     -> OUT, a wrapper running another x86_64 build BIN the same way (the PGO

@@ -67,7 +67,7 @@ second:
   (towerblox), se 0.6–5.6 %.
 - **The compiler.** clang with ThinLTO costs what gcc's LTO does (+0.4 %
   and +0.8 % on the two boots, both orders). clang with ThinLTO and a
-  profile trained as the Android build's is (`tools/pgo-train.mjs` on the
+  profile trained as the Android build's is (`tools/build/pgo-train.mjs` on the
   six presets) took 10–12 % less in a trial: −10.8 % and −9.8 % on the EL71
   boot, −11.5 % and −11.9 % on the KE970's, se under 1.5.
 - **PGO in the build** (2026-11-30, section 10): the Linux qemu as
@@ -156,7 +156,7 @@ older `3403936c99`.
 | Memory card at boot | `-drive if=sd` on the MEMFS image | the same on the run directory's image | yes (`hw/arm/pmb887x/mci.c`, newer than pmb887x-emu's pin) |
 | Memory card while running | `wasm_card_*` (eject, insert, unmount, sync) through card assist | `CARD`, states in `STATUS` | no (card assist is this fork's) |
 | Microphone | `getUserMedia` → `wasm_mic_put` → afe-mic | `MIC` | no (afe-mic is this fork's; upstream has no mic input) |
-| GPRS | frames over `wasm_net_*`, relayed by the page to the gateway at `/gprs` | slirp inside qemu: `-netdev user`, as pmb887x-emu (`src/main.cpp:539-540`) and `tools/gprscheck.mjs` do | yes |
+| GPRS | frames over `wasm_net_*`, relayed by the page to the gateway at `/gprs` | slirp inside qemu: `-netdev user`, as pmb887x-emu (`src/main.cpp:539-540`) and `tools/checks/gprscheck.mjs` do | yes |
 | Network state in the status bar | `wasm_gsm_state` → gsm-bts `ms-state` | `STATUS.gsm` | no (`ms-state` is this fork's) |
 | GSM relay (SMS, USSD, calls between people) | the `wasm-gsm` chardev's byte rings, relayed by `gsm-relay.js` over a WebSocket | not yet: `CHAN{relay}` is specified, but the page looks for a relay on its own origin (`relayOffered`, `site/gsm-relay.js`), and `app://` has none, so the desktop offers no relay | no (gsm-relay is this fork's) |
 | Sound | `-audio wasm`: a ring in the shared heap read by `audio-worklet.js` | qemu's own backend | yes |
@@ -237,10 +237,10 @@ the SD card's wasm I/O and the Asyncify onlylist
   from `HELLO` on as many bytes at rms 0; `REC` on from `HELLO` brought
   329904 bytes of `REC_AUDIO` at rms 68, as many as the wav backend wrote in
   that run, and none after `REC` off. The app on it: section 12, step 3.
-  `tools/page-proto-check.mjs --caps 0x703` boots it without the fork's
+  `tools/platform/page-proto-check.mjs --caps 0x703` boots it without the fork's
   options (icount in place of the banked clock, no relay): 22/22 with
   `--mute` at `4811045603` (`page-upstream` on `827e5a7e62`), and
-  `tools/desktop-smoke.mjs --qemu` on it 13/13. Without `token-secret=` the Windows app could not start on it.
+  `tools/platform/desktop-smoke.mjs --qemu` on it 13/13. Without `token-secret=` the Windows app could not start on it.
 
 **Why stock qemu isn't enough**, given that upstream's configure already turns
 VNC and the D-Bus display off (`--without-default-features`):
@@ -265,7 +265,7 @@ No shared memory is needed.
 
 **Transport:** section 9 (a Unix socket, or loopback TCP with a token on
 Windows).
-`tools/page-proto-check.mjs` checks a qemu's side of the protocol without
+`tools/platform/page-proto-check.mjs` checks a qemu's side of the protocol without
 the page: `HELLO`, the first frames and credits, `STATUS`, timed keys, the
 accessory, the relay channel, mute, recording, and the exit.
 
@@ -289,7 +289,7 @@ no new audio path. Three things need care:
   while a recording runs and plays those frames, through the audio
   worklet's feed mode ([android.md](android.md) § 4), into a node wired only
   to the MediaRecorder's destination, not to the speakers
-  (`site/app.js` `attachFeed`). `tools/desktop-smoke.mjs` checks the sound
+  (`site/app.js` `attachFeed`). `tools/platform/desktop-smoke.mjs` checks the sound
   of a recording over the power-on jingle.
 - **The mic still comes from the page** (`getUserMedia` → `MIC`) where the
   qemu has afe-mic. qemu's coreaudio backend has no capture, and the page
@@ -454,7 +454,7 @@ drive it too.
     chardev, then its sound: the host's backend (`PMB_AUDIO`), or none
     given, so qemu picks its default. The page sends neither;
   - takes `-netdev user` (slirp), as pmb887x-emu (`src/main.cpp:539-540`)
-    and `tools/gprscheck.mjs` run the cell natively, and the `page-serial`
+    and `tools/checks/gprscheck.mjs` run the cell natively, and the `page-serial`
     chardev (channel 0) with `-serial chardev:pgser`;
   - takes the `page-relay` chardev with the `RELAY` cap, else drops it with
     the gsm-bts `relay=` property;
@@ -462,7 +462,7 @@ drive it too.
     `vcpu-timers-bank` and `vcpu-timers-idle-lead` without `BANKED`;
   - turns the engine's paths (`-drive file=`, `PMB887X_BOARD`) into the
     run directory's.
-  `tests/fixtures/native-args.json` (`tools/gen-native-args.mjs`) holds
+  `tests/fixtures/native-args.json` (`tools/dev/gen-native-args.mjs`) holds
   `bridge.mjs` and the Android app's `Bridge.kt` to the same cases.
 - **A run directory** holds the engine's files: `boards/` (from the page's
   `boards.tar`, as on the web) and `data/` (the flash and its sidecars, the
@@ -561,7 +561,7 @@ drive it too.
   native engine's members by caps, keys, card commands, frames, the serial
   tap and the files at exit; `tests/unit/engine-wasm.test.mjs` the wasm
   engine's over a fake Module.
-- `tools/desktop-smoke.mjs` starts the app and attaches Playwright over
+- `tools/platform/desktop-smoke.mjs` starts the app and attaches Playwright over
   CDP once its window has loaded the page (a debugger attached while the
   window is being created, as `_electron.launch` does, hangs it now and
   then), then drives it with the helpers in `tools/lib/page.mjs`.
@@ -574,8 +574,8 @@ drive it too.
     restarts the app and boots it from the cache alone. `--qemu` picks the
     binary.
   - **Isolation.** Each run gets a profile and a temp folder of its own.
-- `tools/page-proto-check.mjs` checks qemu's side of the protocol alone
-  (section 5). `tools/desktop-bridge-check.mjs` checks `desktop/bridge.mjs`
+- `tools/platform/page-proto-check.mjs` checks qemu's side of the protocol alone
+  (section 5). `tools/platform/desktop-bridge-check.mjs` checks `desktop/bridge.mjs`
   with a qemu and no Electron: the probe, an S75 run of the page's recipe
   under a Cyrillic folder name, keys, the card ejected and inserted by its
   path, `QUIT`, the files back and the run directory gone. Both run under
@@ -600,7 +600,7 @@ are downloads pinned by URL and SHA-256 (`scripts/desktop-cross.sh`).
 |---|---|---|---|
 | qemu | built against Ubuntu 24.04's packages, clang and lld | cross-built, llvm-mingw | cross-built, zig cc, no Apple SDK |
 | packages | .deb, AppImage, x64 and arm64; glibc 2.38 and newer (Ubuntu 24.04, Debian 13) | NSIS installer and zip, x64 and arm64 | .app in a zip and a dmg, arm64 and x64, ad hoc signed |
-| checked | x64: `tools/desktop-smoke.mjs --app` on all three forms, and its qemu on 24.04's glibc and libraries; arm64: its qemu's checks under qemu-aarch64 on 24.04's, the package by inspection | x64 under wine 11.0: `tools/desktop-smoke.mjs --app --wine`, unpacked and installed | by inspection: Mach-O, imports, signatures, entitlements |
+| checked | x64: `tools/platform/desktop-smoke.mjs --app` on all three forms, and its qemu on 24.04's glibc and libraries; arm64: its qemu's checks under qemu-aarch64 on 24.04's, the package by inspection | x64 under wine 11.0: `tools/platform/desktop-smoke.mjs --app --wine`, unpacked and installed | by inspection: Mach-O, imports, signatures, entitlements |
 | CI | none | none | none |
 
 **Linux: `scripts/build-desktop.sh [--target linux-x64|linux-arm64] [qemu|site|pack|all]`.**
@@ -628,7 +628,7 @@ are downloads pinned by URL and SHA-256 (`scripts/desktop-cross.sh`).
   checks for `-display page`, `-netdev user` and the pmb887x machine;
   arm64's runs that way under qemu-aarch64.
   `build/desktop-qemu-build-linux-<arch>/qemu-on-noble` runs the staged
-  qemu the same way, for `tools/page-proto-check.mjs --qemu`.
+  qemu the same way, for `tools/platform/page-proto-check.mjs --qemu`.
 - **PGO and ThinLTO** (`PGO=1`, the default; `PGO=0` builds as before,
   with full LTO and no profile, in `build/desktop-qemu-build-linux-<arch>-nopgo`,
   so that the two kinds of build do not rebuild each other). An instrumented Linux x64 build,
@@ -637,7 +637,7 @@ are downloads pinned by URL and SHA-256 (`scripts/desktop-cross.sh`).
   so the source paths in the profile's names are the ones every build
   compiles), boots the page's six presets on this host on the 24.04 root's
   dynamic linker and libraries, 40 s of guest time each, as the Android
-  build trains (`scripts/pgo-train.sh`, `tools/pgo-train.mjs`;
+  build trains (`scripts/pgo-train.sh`, `tools/build/pgo-train.mjs`;
   [android.md](android.md) section 3). The merged profile,
   `build/desktop-pgo/qemu.profdata`, builds x64 and arm64 with ThinLTO; it
   is kept until qemu's tree, the functions of `build-desktop.sh` that build
@@ -687,7 +687,7 @@ are downloads pinned by URL and SHA-256 (`scripts/desktop-cross.sh`).
 | unpacked app | 307 MB | 392 MB | 390 MB | 289 MB | 294 MB |
 | packages | .deb 103 MB, AppImage 127 MB | installer 111 MB, zip 155 MB | installer 106 MB, zip 152 MB | dmg 115 MB, zip 122 MB | dmg 120 MB, zip 127 MB |
 
-**Checked with `tools/desktop-smoke.mjs --app`, on the fork's qemu
+**Checked with `tools/platform/desktop-smoke.mjs --app`, on the fork's qemu
 (`9be6615d90`, caps `0x77f`, 2026-11-29; the preset run on `fdf6fe0f6a`):**
 
 | Form | Checks |
@@ -707,7 +707,7 @@ packages, without Docker: it needs `GLIBC_2.38` (Electron 45 needs 2.25),
 where the qemu built on this Ubuntu 26.04 host needed `GLIBC_2.43`. So the
 packages run on Ubuntu 24.04 and newer, and on Debian 13. Checked on
 2026-11-30 (qemu `577339fc5c`): the x64 qemu on the 24.04 root's dynamic
-linker and libraries passes `tools/page-proto-check.mjs --qemu
+linker and libraries passes `tools/platform/page-proto-check.mjs --qemu
 build/desktop-qemu-build-linux-x64/qemu-on-noble`, all 23 checks (a first
 run, on a host at load 16, failed one: the guest clock did not move in the
 second after the screen lit); `linux-unpacked/` and the AppImage pass the
@@ -750,7 +750,7 @@ the noise.
   Node checks run under it too:
   - the packaged app, by `scripts/desktop-wine.sh smoke`: WineHQ's
     wine-stable 11.0 on Xvfb, a new prefix,
-    `tools/desktop-smoke.mjs --app "win-unpacked/pmb887x emulator.exe"
+    `tools/platform/desktop-smoke.mjs --app "win-unpacked/pmb887x emulator.exe"
     --wine`: 15/15, the same checks as on Linux. The Electron fuses (no
     Node mode, no `NODE_OPTIONS`, no `--inspect`, the asar checked); caps
     `0x77f`; the fullflash boots to a drawn LCD in 0.7 s on the packaged
@@ -762,7 +762,7 @@ the noise.
     the cache after a restart;
   - the app started as a user starts it (no flags, the sandbox on): its
     window shows the page;
-  - `tools/desktop-bridge-check.mjs` and `tools/page-proto-check.mjs`, by
+  - `tools/platform/desktop-bridge-check.mjs` and `tools/platform/page-proto-check.mjs`, by
     `scripts/desktop-wine.sh bridge`: Windows' Node (22.22.1, nodejs.org's
     win-x64 zip, pinned by SHA-256) against the packaged
     `qemu-system-arm.exe`. The bridge check 9/9 (caps `0x77f`, 20 s of
@@ -960,17 +960,17 @@ Each step ends on a gate; nothing moves on while a gate is red.
    `page-ipc.c`, plus the output mute and `REC_AUDIO`.** Built.
    - Gate: the wasm dist's export list is unchanged, and
      `bash scripts/gate.sh keep` is green.
-   - Gate: `tools/page-proto-check.mjs` boots an S75 natively with
+   - Gate: `tools/platform/page-proto-check.mjs` boots an S75 natively with
      `-display page` and checks the first frame, a timed key sequence and
      the serial channel.
 2. **Page: `engine-native.js`, the seams and the caps; bridge and Electron on
    Linux.** Built.
-   - Gate: the unit tests, `tools/desktop-smoke.mjs`, and for the web
-     `bash scripts/gate.sh close` and `tools/ui-acceptance.mjs`.
+   - Gate: the unit tests, `tools/platform/desktop-smoke.mjs`, and for the web
+     `bash scripts/gate.sh close` and `tools/checks/ui-acceptance.mjs`.
 3. **Upstream's qemu.** The app on a build of upstream master plus `ui/page*`
    only. Built: the qemu branch `ui` (section 4), which the apps ship.
    - Gate: it boots, and the UI shows no Refresh contents, mic, relay or
-     network state. Green (2026-11-29): `tools/desktop-smoke.mjs --qemu` on
+     network state. Green (2026-11-29): `tools/platform/desktop-smoke.mjs --qemu` on
      that build passes 12/12 with caps `0x303`. Its UI check found Sound
      alone: no Mic row, `cardLive` false (no Refresh contents), no relay,
      `netUnknown` (no signal or GPRS pictures, no Network box). The same

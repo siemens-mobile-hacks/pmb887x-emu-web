@@ -89,7 +89,7 @@ Current methods and numbers are in [performance.md](performance.md).
   128 showed it, 2026-11-10). A boot uses ~450–900 of the 6144 batches,
   but Tower Bloxx adds two or three a second, so a long game gets there.
   Test eviction with a temporary cap of 256 under
-  `tools/lockstep-wasm.mjs --insns 1e9`; below ~512 a scene cannot be
+  `tools/checks/lockstep-wasm.mjs --insns 1e9`; below ~512 a scene cannot be
   walked, the guest thrashes and drops the keys.
 - **A direct-mapped fix-once cache can thrash into a fix-never loop.** The
   barrier set was once 64 slots indexed by `pc >> 2`: two hot MMIO
@@ -158,7 +158,7 @@ Current methods and numbers are in [performance.md](performance.md).
   vCPU belongs on the list, and no block-layer coroutine may run on the
   vCPU thread (the CFI flash writeback starts from a bottom half).
   `?env=QEMU_COSTACK=1` logs every distinct stack at a switch and
-  `tools/asyncify-audit.mjs` reports MISSING and UNUSED entries. UNUSED is
+  `tools/probes/asyncify-audit.mjs` reports MISSING and UNUSED entries. UNUSED is
   only a candidate: most unobserved entries serve paths the run did not
   take. The log holds wasm function indices, so resolve it against the dist
   it came from.
@@ -351,7 +351,7 @@ Current methods and numbers are in [performance.md](performance.md).
   `tests/wasm/dispatchbench.mjs`. Only an unpredictable target sequence
   separates them, and that is not what `tb_add_jump` produces.
 - **An interpreter compiles to wasm at native speed**
-  (`tools/interp-probe.c`: 7.3 ns per op both ways). Before assuming a
+  (`tools/probes/interp-probe.c`: 7.3 ns per op both ways). Before assuming a
   native cost ratio carries over, ask which tier each side lands in.
 - **V8 caches compiled modules by their bytes.** A microbenchmark that
   compiles the same module repeatedly measures the cache. Distinct bytes
@@ -517,7 +517,7 @@ The binding method is in performance.md. These are the traps behind it.
   booting (the rewind and io barrier on a ROM device). KE800 and KE970 are
   LG firmware with an EFA sidecar. CX70 is SGOLD (`dif_v1`). The native
   suite is blind to every emscripten-gated change.
-- **`tools/bootcheck.mjs` judges progress in executed instructions**, not
+- **`tools/checks/bootcheck.mjs` judges progress in executed instructions**, not
   framebuffer updates: EL71 ends at a "set time and date?" wizard that
   never redraws. KE800 must also reach 1.5e9 instructions and KE970 1.2e9,
   because a guest parked at the LG logo still executes ~10k
@@ -626,7 +626,7 @@ The binding method is in performance.md. These are the traps behind it.
   runs at 30+30 (2026-11-13): a late hand-over had shortened a hold or a
   gap. Now the page queues a character's edges at once with their spacing
   (`wasm_send_key_after`) and a QEMU_CLOCK_VIRTUAL timer hands each one to
-  the guest. Side by side on equally throttled cores (tools/slowhost.sh,
+  the guest. Side by side on equally throttled cores (tools/bench/slowhost.sh,
   8 spinners per core, phone at 0.4× real time) the KE970 typed 6 of 16
   right with the old page code and 15 of 15 with the new; S75, SL65 and
   KE970 typed 16 of 16 each with the host stalled 60 ms in every 310. A
@@ -642,7 +642,7 @@ The binding method is in performance.md. These are the traps behind it.
   picks by strap pins (S6B33-style or Epson-style); a bsp patch for the
   sensor alone makes it draw to the bus, not the screen. CL61 and M72: the
   page's recalc rejects their dumps ("Not a recognizable Siemens fullflash
-  layout") although tools/recalc-check.mjs reads their keys; run as is,
+  layout") although tools/checks/recalc-check.mjs reads their keys; run as is,
   the M72 ends in `crypt_bfx` (0x0404) and the CL61 shows "Wrong
   Software". SK65: the page stopped answering right after boot, and its
   keypad does not work here anyway. The two benqt C81 dumps carry no
