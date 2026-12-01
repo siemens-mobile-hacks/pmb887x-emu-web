@@ -66,7 +66,7 @@ const CHECKS = [
   ["gsm", "--card-preset's phone registers on the built-in cell (without GSM_STATE: the UI drops the network state); the run's resolv.conf has the phone's DNS servers"],
   ["sound", "qemu's mix reaches the worklet and plays; END; the Sound switch; the ring's latency"],
   ["pause", "Home and the recents switcher pause the run (qemu idle, the guest clock with it); back, it runs; the user's Pause holds the clock, drops keys, and Resume runs it; paused by the user, Home and back leave it paused; the jingle across a pause"],
-  ["capture", "a recording with sound, a screenshot, Export ▸ Flash, the serial log: each through the save dialog; none left by a page that reloaded under it"],
+  ["capture", "a recording with sound, a screenshot, Export ▸ Flash, the serial log (an empty one has no dialog): each through the save dialog; none left by a page that reloaded under it"],
   ["mic", "the mic: Android's prompt denied, then allowed, and samples going to qemu; away, mic and sound let go; back, on again"],
   ["rotate", "a turn to landscape keeps the page and the run"],
   ["fullscreen", "the page's Fullscreen takes the screen; Back leaves it first"],
@@ -788,20 +788,31 @@ const steps = {
     const fl = await saveDialog(t0);
     check("capture: Export ▸ Flash", fl?.size === flashSize, fl?.path ? `${path.basename(fl.path)}: ${fl.size} of ${flashSize} bytes` : JSON.stringify(fl));
 
+    const lines = await page.evaluate(() => window.__uiCtx.B.s.serialLines);
     t0 = Date.now();
     await page.evaluate(() => window.__uiCtx.B.serialDownload());
-    const sl = await saveDialog(t0);
-    const lines = await page.evaluate(() => window.__uiCtx.B.s.serialLines);
-    check("capture: the serial log", sl?.path && (lines > 0 ? sl.size > 0 : sl.size >= 0),
-      sl?.path ? `${path.basename(sl.path)}: ${sl.size} bytes, ${lines} lines on the page` : JSON.stringify(sl));
+    let sl = null;
+    if (lines > 0) {
+      sl = await saveDialog(t0);
+      check("capture: the serial log", sl?.path && sl.size > 0,
+        sl?.path ? `${path.basename(sl.path)}: ${sl.size} bytes, ${lines} lines on the page` : JSON.stringify(sl));
+    } else {
+      // the S75 writes nothing on a healthy boot, and the page saves no empty log
+      await sleep(4000);
+      const asked = ui().some((x) => /^save$/i.test(x.text) && x.bounds);
+      if (asked) sh("input keyevent KEYCODE_BACK");
+      check("capture: the serial log", !asked,
+        asked ? "a save dialog for an empty log" : "0 lines on the page, and no save offered for them");
+    }
     const renamed = [r, shot, fl, sl].filter((x) => x?.path && !x.asOffered);
     check("capture: each saved under the name the page offered", renamed.length === 0,
       renamed.map((x) => `"${x.offered}" became "${path.basename(x.path)}"`).join("; "));
 
     // the page reloaded while the picker was up: the document the picker
-    // makes is deleted, not left empty (the run ends with the page)
+    // makes is deleted, not left empty (the run ends with the page). A
+    // screenshot, since the serial log may be empty and then has no picker
     t0 = Date.now();
-    await page.evaluate(() => window.__uiCtx.B.serialDownload());
+    await page.evaluate(() => window.__uiCtx.B.screenshot());
     const left = await saveDialog(t0, async () => {
       await page.evaluate(() => location.reload()).catch(() => {});
       await sleep(1500);
