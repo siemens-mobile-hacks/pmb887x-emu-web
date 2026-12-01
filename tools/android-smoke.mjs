@@ -776,6 +776,9 @@ const steps = {
 
   async mic() {
     await ensureRun();
+    // ui's qemu (qemu-native/) has no mic: the run check saw the page offer none
+    const caps = (await page.evaluate(() => window.pmbNative.caps())).caps;
+    if (!(caps & 0x8)) return note(`mic: the qemu has no MIC (caps 0x${caps.toString(16)}): skipped`);
     sh(`pm revoke ${PKG} android.permission.RECORD_AUDIO`);
     await sleep(500);
     // the revoke can take the app's process: then it starts again
@@ -1130,6 +1133,9 @@ const steps = {
 
   async card() {
     await ensurePage();
+    // the card's state and writes come from the card assist, which ui's qemu lacks
+    const caps = (await page.evaluate(() => window.pmbNative.caps())).caps;
+    if (!(caps & 0x4)) return note(`card: the qemu has no CARD (caps 0x${caps.toString(16)}): skipped`);
     await stopRun();
     // a FAT16 image made here, of --card-mib (16 MiB): a large one goes back
     // to the page at the run's end in pieces the app holds two of at a time
