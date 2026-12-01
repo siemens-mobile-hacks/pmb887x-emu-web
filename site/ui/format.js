@@ -1,4 +1,4 @@
-// Numbers as the UI writes them (README section 6 and 11).
+// Numbers as the UI writes them.
 
 const MiB = 1024 * 1024;
 
@@ -12,7 +12,7 @@ export function fmtSize(bytes) {
 
 // the Data row: KiB up to 1023, then MiB and GiB with one decimal
 // the unit is picked from the rounded value, so 1023.6 KiB reads "1.0 MiB",
-// never "1024 KiB" (README 11)
+// never "1024 KiB"
 export function fmtData(bytes) {
   const k = bytes / 1024;
   if (Math.round(k) < 1024) return `${Math.round(k)} KiB`;

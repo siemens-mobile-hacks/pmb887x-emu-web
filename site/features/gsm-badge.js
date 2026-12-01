@@ -1,5 +1,5 @@
-// The GPRS state the UI draws (README 6: the GPRS row and the status bar's
-// GPRS picture), from the cell's IP side (gprs-net.js). No DOM, so
+// The GPRS state the UI draws in the GPRS row and the status bar's GPRS
+// picture, from the cell's IP side (gprs-net.js). No DOM, so
 // tests/unit can drive it.
 
 // gprs-net.js's close reasons (CLOSED there), short, for the GPRS row;

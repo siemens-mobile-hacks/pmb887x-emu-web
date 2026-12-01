@@ -1,4 +1,4 @@
-// The UI's building blocks (README section 2), as h() trees.
+// The UI's building blocks, as h() trees.
 
 import { h } from "./vdom.js";
 import { iconUrl } from "./icons.js";

@@ -1,6 +1,6 @@
-// Phone stopped (README 4.13): the reason, the last screen (with the
-// Firmware EXIT popup over it), the downloads, Restart and Launch another
-// phone. No soft keys and no ✕: the screen protects the run's flash.
+// Phone stopped: the reason, the last screen (with the Firmware EXIT popup
+// over it), Restart, Launch another phone and the saves. No soft keys and
+// no ✕: the screen protects the run's flash.
 
 import { h } from "./vdom.js";
 import { U, fontSafe } from "./ctx.js";

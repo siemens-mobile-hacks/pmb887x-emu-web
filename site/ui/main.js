@@ -1,4 +1,4 @@
-// The UI (doc/s75-ui-handoff). app.js runs the
+// The UI. app.js runs the
 // emulator; this draws the screens from its state (through the bridge
 // app.js hands mount()) and acts through the bridge.
 
@@ -72,7 +72,7 @@ export function mount(B) {
 
   // The page before this UI remembered one preset ("ff-preset"): it becomes
   // the first recent phone, once. A first visit picks the first suggested
-  // phone (000).
+  // phone.
   if (store.get("ui-recent") == null) {
     const last = store.get("ff-preset");
     if (B.presets.some((p) => p.id === last)) U.S.recent = [last];
@@ -461,7 +461,7 @@ function popup(spec) {
   spec.key = "pop" + (++popupSeq);
   // one that opens on its own (a stall, a card or an error) has no history
   // entry: browsers may skip an entry pushed without a gesture on Back. Nor
-  // has a blocking error: Back leaves the page (README 11)
+  // has a blocking error: Back leaves the page
   spec.noHist = !!spec.blocking || !(navigator.userActivation?.isActive ?? true);
   S.popups.push(spec);
   S.menu = null;
@@ -661,7 +661,7 @@ function onKeyCapture(e) {
   const S = U.S;
   const now = performance.now();
   // the fullscreen view: Esc only ever leaves it, also when the browser
-  // refused fullscreen or never took the key (README 4.7); never the phone's
+  // refused fullscreen or never took the key; never the phone's
   if (e.key === "Escape" && S.fullscreen) {
     swallow(e);
     if (!e.repeat) R.leaveFullscreen();
@@ -712,7 +712,7 @@ function onKeyCapture(e) {
     if (S.menu) { swallow(e); closeMenu(); return; }
     if (S.layers.length) { swallow(e); back(); return; }
     // a control reached with Tab gives the keys back to the phone; on a
-    // Tab-focused phone key too, whose Esc is never End (README 11)
+    // Tab-focused phone key too, whose Esc is never End
     const a = document.activeElement;
     if (a && root.contains(a) && a !== document.body && a.matches(":focus-visible")) {
       swallow(e);
@@ -872,7 +872,7 @@ function onError({ msg, block, final, retry }) {
   const [a, b] = firstSentence(raw).map((t, i) => fontSafe(i === 1 ? fullStop(t) : t, i === 1));
   if (block) {
     if (S.run && !S.run.firstFrame) endRun();
-    // the page's own setup is wrong (README 11): the code's message is the
+    // the page's own setup is wrong: the code's message is the
     // small print, and a reload wouldn't help
     if (final) {
       popup({ kind: "x", title: "Phone emulator", text: hostWords(U.s).cantRun, small: fontSafe(raw, true),
@@ -1053,11 +1053,11 @@ function onStartEnded({ why }) {
 function stopPressed() {
   const S = U.S;
   // a second press: the stop is under way, and the Stopping popup comes
-  // after 5 s (README 4.6)
+  // after 5 s
   if (!S.run || S.run.stopAt) return;
   S.run.userStop = true;
   // Stop or Cancel before the first frame: the run goes back to where Start
-  // was pressed however it then ends (README 4.6)
+  // was pressed however it then ends
   S.run.stopEarly = !S.run.firstFrame;
   S.run.stopAt = performance.now();
   U.B.stop();

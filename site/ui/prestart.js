@@ -1,4 +1,4 @@
-// Everything before Start (README 4.1-4.4): Phone emulator, Phones, Own
+// Everything before Start: Phone emulator, Phones, Own
 // fullflash, Device, SIM & network, Advanced, Memory card, Keyboard and
 // Accessory, on both layouts.
 
@@ -173,7 +173,7 @@ function simValue() {
 }
 
 // the startup mode a run of this board gets: the remembered one, or Online
-// where the board doesn't define it (README 4.3)
+// where the board doesn't define it
 export function startupFor(set, dev) {
   return U.B.boardStartups(dev).includes(set.startup) ? set.startup : "ONLINE";
 }
@@ -319,7 +319,7 @@ export function phoneList({ desk = false, onPicked } = {}) {
     lab("Search:"),
     field({ id: "ui-search", value: S.search, aria: "Search phones",
       onInput: (v) => { S.search = v; U.invalidate(); } }),
-    // the own file is pinned above the phones, on both layouts (README 11)
+    // the own file is pinned above the phones, on both layouts
     s.ownBin ? (() => {
       const v = ownRow();
       v.props.onClick = () => { B.useOwn(); onPicked?.(); U.invalidate(); };
@@ -417,7 +417,7 @@ function expect({ desk = false } = {}) {
   ];
 }
 
-// ---- Device (011) ----
+// ---- Device ----
 
 function scrollOnce(el, p) {
   if (!p || p.scrolled) return;
@@ -517,7 +517,7 @@ export function advSections() {
     lab("Startup:"),
     startupRows(set, change),
     lab("IMEI (15 digits):", { id: "ui-l-imei" }),
-    // Brute-force ESN: the fullflash's own (README 11), "–" when unreadable
+    // Brute-force ESN: the fullflash's own, "–" when unreadable
     brute ? field({ id: "ui-imei", value: s.ownImei ?? "–", disabled: true, aria: "IMEI (15 digits)" })
       : settingField("imei", { title, inputmode: "numeric", maxlength: 15, aria: "IMEI (15 digits)" }),
     lab("ESN (8 hex):", { id: "ui-l-esn" }),
@@ -546,7 +546,7 @@ export function cardSections() {
       line2: !folderApi ? hostWords(s).noFolderApi(coarse) : (!desk && s.cardDir ? fname(s.cardDir) : null),
       disabled: !folderApi, onClick: () => { if (mode !== "folder") pickFolder(); } }),
     row({ kind: "radio", on: mode === "image", label: "Image file",
-      // desktop: the info box under the radios has the name (105, 696)
+      // desktop: the info box under the radios has the name
       line2: s.cardImage && !desk ? [fname(s.cardImage.name), ` · ${fmtSize(s.cardImage.size)}`] : ".img or .bin, up to 2 GB",
       onClick: () => { if (mode !== "image") pickImage(); } }),
   ];

@@ -1,5 +1,5 @@
-// Online now between pages (doc/web/gsm-relay.md "Online now", handoff README
-// 4.7): boots phones in separate browser contexts on one serve.mjs with a
+// Online now between pages (doc/web/gsm-relay.md "Online now"): boots
+// phones in separate browser contexts on one serve.mjs with a
 // relay, and checks what each page's Online now shows as the others join,
 // hide their number, change their nickname and leave.
 //

@@ -301,7 +301,7 @@ function siemensMode() {
 }
 
 // Brute-force ESN boots with the image's own IMEI and the ESN its keys
-// answer to, so that is what Advanced shows (022): read from the picked file
+// answer to, so that is what Advanced shows: read from the picked file
 // (readIdentity) once it is a Siemens one in that mode, the ESN from an
 // earlier recovery when there was one. null for what can't be read (or not
 // yet), which the UI shows as "–".
@@ -1214,7 +1214,7 @@ async function boot({ restart = false } = {}) {
   const sim = bootSettings.sim;
   const operator = String(bootSettings.operator).trim();
   // a remembered mode this board lacks starts it Online; the choice is kept
-  // for the boards that have it (README 4.3)
+  // for the boards that have it
   const startup = boardStartups(device).includes(bootSettings.startup) ? bootSettings.startup : "ONLINE";
 
   if (keyMode !== "recover-esn") {
@@ -1867,7 +1867,7 @@ let cardStateSince = 0;      // performance.now() of the last state change
 let cardPending = null;      // { sync, img }: a run's last changes no pull could write yet
 let cardFails = 0, cardRetryAt = 0;   // failed syncs in a row, and when the next may run
 let cardStep = null;         // where the last failed sync stopped: "save" (the phone's changes) or "read" (the folder)
-let cardManual = 0;          // Refresh contents' whole-refresh retries left (README 4.4)
+let cardManual = 0;          // Refresh contents' whole-refresh retries left
 const CARD_STATES = ["in", "out", "going out", "reading", "not seen by the phone"];
 // a push waits at most this long for the phone to read the card (usually
 // about a second; without the model's timer shortcut the firmware's own card
@@ -1875,7 +1875,7 @@ const CARD_STATES = ["in", "out", "going out", "reading", "not seen by the phone
 // doc/web/sd-card.md)
 const CARD_SETTLE_MS = 240000;
 
-// The card sync's log goes to the serial log (README 7): kept apart from
+// The card sync's log goes to the serial log: kept apart from
 // the guest's bytes (the EXIT scan reads those alone) and merged into what
 // the log view, Copy and Download hand out (withCardLines), each line after
 // the line the guest was printing when it came.
@@ -2229,7 +2229,7 @@ async function cardInsertNow() {
 
 // Refresh contents: the whole refresh. A failed one is tried again on the
 // schedule, CARD_MANUAL_TRIES times at most; then the background schedule
-// only saves the phone's changes (README 4.4, 11).
+// only saves the phone's changes.
 const CARD_MANUAL_TRIES = 3;
 async function cardRefresh() {
   try {
@@ -4211,7 +4211,7 @@ const uiBridge = {
 
   boards: () => boards.map((b) => ({ id: b.id, label: boardLabel(b.id) })),
   boardLabel,
-  // the startup modes the board defines (README 4.3)
+  // the startup modes the board defines
   boardStartups: (dev) => (dev && boardText.size ? boardStartups(dev) : ["ONLINE", "PTEST", "OFFLINE"]),
   panel: (dev) => panelFor(dev),
   boardHasSdSlot: (dev) => !!dev && boardText.has(dev + ".toml") && boardHasSdSlot(dev),

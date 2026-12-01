@@ -346,8 +346,7 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
 }
 
 /* ================================================================== */
-/* The UI (ui/). Values from doc/s75-ui-handoff (README section 2 and
-   mock/*.html). The fonts and pictures are the S75 firmware's and live in
+/* The UI (ui/). The fonts and pictures are the S75 firmware's and live in
    ui/assets/, so they can be swapped in one place. */
 
 /* each font in two parts (scripts/split-fonts.py): the core every page draws
@@ -394,7 +393,7 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
    act on a tap are not, so a double-click or long press there still acts */
 .ui :is(p, .ib, .topbar) { user-select: text; -webkit-user-select: text; }
 .ui :is(button, [role=button], .sk, .tt, .stbar) :is(p, .ib) { user-select: none; -webkit-user-select: none; }
-/* the phone's keys keep the page's own font, not the firmware's (README rule 8) */
+/* the phone's keys keep the page's own font, not the firmware's */
 .ui .keypad, .ui .aux-keys-left, .ui .aux-keys-right {
   font-family: system-ui, "Segoe UI", Roboto, sans-serif; font-size: 16px; line-height: normal; font-weight: 400;
   -webkit-font-smoothing: auto; -moz-osx-font-smoothing: auto; font-synthesis: weight style;
@@ -406,7 +405,7 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
 :where(.ui) p { margin: 0; }
 .ui img { image-rendering: pixelated; }
 
-/* ---------- pixel icons (icons.js, from the handoff's assets/icons; currentColor) ---------- */
+/* ---------- pixel icons (icons.js; currentColor) ---------- */
 .px { display: inline-block; flex: none; width: 18px; height: 18px; background: currentColor;
   -webkit-mask: var(--i) center / 100% 100% no-repeat; mask: var(--i) center / 100% 100% no-repeat; }
 .px.p12 { width: 24px; height: 24px; }
@@ -594,7 +593,7 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
 .pmsg .ps { margin-top: 10px; font: 24px/26px "S75 Small"; }
 .menu { position: absolute; inset: 44px 0 48px; background: #fff; overflow-y: auto; z-index: 5; display: flex; flex-direction: column; }
 .menu-open > .tt .tn, .menu-open > .tt .tic { opacity: .55; }
-/* desktop (102): a box over the bottom-left soft key, as tall as its items;
+/* desktop: a box over the bottom-left soft key, as tall as its items;
    the body stays visible */
 .lay-desk .wide > .menu { inset: auto auto 48px 0; width: 360px; max-height: calc(100% - 92px); border: 2px solid #000; border-bottom: 0;
   box-shadow: 0 -6px 18px rgba(20,30,0,.35); }
@@ -640,7 +639,7 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
 .wide .sbi { padding: 6px 24px 10px 20px; }
 .cols { display: grid; grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); column-gap: 32px; }
 .cols3 { --n: 3; }
-/* while running (102, 108; README 11): below the top bar, which stays
+/* while running: below the top bar, which stays
    visible (top 58), min(812px, window − 72px) tall, centred across; the
    condensed Help fits one screen at 1280×900. (The scrim's padding is 8px.) */
 .lay-desk .scrim > .wide { width: min(1120px, 100%); height: min(812px, calc(100% - 56px)); align-self: flex-start; margin-top: 50px; }
@@ -692,7 +691,7 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
 .ui :is(.stbar, .topbar).zfree .zs { display: flex; flex: none; min-width: 0; }
 .ui :is(.stbar, .topbar).zfree .zg { display: none; }
 .ui :is(.stbar, .topbar).zfree .zm { flex: 1; }
-/* the run time keeps the slot of its widest form, "00h00" (README 11) */
+/* the run time keeps the slot of its widest form, "00h00" */
 .ui :is(.stbar, .topbar) .rt { flex: none; min-width: var(--rt-w, 0px); }
 .ui .topbar .rt { text-align: right; }
 

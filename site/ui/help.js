@@ -1,5 +1,4 @@
-// Help (README 4.5): one wide screen on desktop (108), a list of pages on
-// the phone (029-034).
+// Help: one wide screen on desktop, a list of pages on the phone.
 
 import { h } from "./vdom.js";
 import { U } from "./ctx.js";

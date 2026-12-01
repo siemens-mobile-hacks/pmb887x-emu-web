@@ -1,7 +1,6 @@
-// The firmware's scroll bar, drawn (README 11, "Scroll bars"): a 2px track
-// and a 6px thumb at the right of every pane that overflows, as the mocks'
-// .vs. Native bars are hidden on these panes, so touch browsers (overlay
-// bars) and desktop look the same.
+// The firmware's scroll bar, drawn by the page: a 2px track and a 6px thumb
+// at the right of every pane that overflows. Native bars are hidden on these
+// panes, so touch browsers (overlay bars) and desktop look the same.
 //
 // Each bar is the last child of its pane's parent, marked __keep so the
 // view's redraws leave it in place; it is placed over the pane's right edge.

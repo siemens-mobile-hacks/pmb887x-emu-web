@@ -1,7 +1,6 @@
 // Drives the emulator page (the UI, site/ui/) through its acceptance
-// checks: the layouts (doc/s75-ui-handoff README section 3), picking a
-// phone and the settings before Start, the status bars (section 5), the
-// behaviour while running (section 6), the HUD, and a real boot.
+// checks: the layouts, picking a phone and the settings before Start, the
+// status bars, the behaviour while running, the HUD, and a real boot.
 //
 //   node tools/checks/ui-acceptance.mjs [--flash id]   # everything, including a real boot
 //   SKIP_BOOT=1 node tools/checks/ui-acceptance.mjs
@@ -200,7 +199,7 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
       return Math.abs((s.left + s.right) / 2 - innerWidth / 2) <= 1 && s.width < innerWidth && keys.includes("Start") && keys.includes("Help");
     }));
   } else {
-    // README 3/9: the phone layout's screens are the window's width, at most
+    // the phone layout's screens are the window's width, at most
     // 480px, centred
     const emu = await ev(page, () => {
       const s = document.getElementById("ui-emu").getBoundingClientRect();
@@ -602,7 +601,7 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   await page.context().close();
 }
 
-/* ---------------- errors a reload cannot fix (README 11) ---------------- */
+/* ---------------- errors a reload cannot fix ---------------- */
 // a blocking popup, no ✕ and no soft keys, the code's message (__ui.error) as
 // its small print, no "Reload" advice, and Start blocked
 const noHeaders = (page) => page.route("**/*", async (r) => {
@@ -696,7 +695,7 @@ for (const [query, what, route] of [
 }
 
 
-// README 6: the whole phone body (screen, side keys, keypad, its bottom
+// the whole phone body (screen, side keys, keypad, its bottom
 // included) is inside the window at Max zoom and at the largest Custom zoom
 // the list offers, on desktop, phone and landscape sizes; and the landscape
 // fullscreen view keeps a usable screen beside its keypad, and the portrait

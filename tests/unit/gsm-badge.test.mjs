@@ -31,7 +31,7 @@ test("gsm-badge: the badge is the link once there is one, else the cell", () => 
   assert.equal(gprsBadge(net("online", 7), { rx: true }), "online");
 });
 
-test("gsm-badge: the GPRS row of every state (README 6, 088)", () => {
+test("gsm-badge: the GPRS row of every state", () => {
   const v = (g, o = {}) => {
     const x = gprsView(g, { host: HOST, ...o });
     return [x.fw ?? x.crop, x.text, x.retry ?? null, x.label, !!x.data];

@@ -1,4 +1,4 @@
-// Running (README 3, 4.7-4.12, 5, 6): the status bar or the desktop top bar
+// Running: the status bar or the desktop top bar
 // and panels, the phone body, the controls and their screens, and the
 // popups a run can open (Stop the phone?, Phone not responding, Stopping).
 
@@ -14,7 +14,7 @@ import { hostWords } from "./words.js";
 const STALL_POPUP_AFTER = 15000;
 const STOPPING_AFTER = 5000;
 
-/* ---------------- zoom (README 6, Zoom) ---------------- */
+/* ---------------- zoom ---------------- */
 
 // Each layout keeps its own zoom: the percentages are device pixels, so a
 // desktop's 175% would be a tiny screen on a phone at 2x, and a browser's
@@ -107,7 +107,7 @@ export function bodyGeom() {
     g.shrinkX = g.padX; g.shrinkBottom = g.padBottom;
     g.availW = W - 2 * (14 + 396) - 2 * 6 - 2 * g.padX - 2 * g.side;
     // the keypad is under the screen: the whole body, its bottom included,
-    // fits below the top bar (README 6)
+    // fits below the top bar
     g.roomH = H - 58 - 14 - g.padTop - g.padBottom - g.gap - 36;
     g.availH = tiedMax(g, g.roomH, Math.max(0, g.availW / lcd.w)) * lcd.h;
   } else if (U.land) {
@@ -248,7 +248,7 @@ function phoneBody({ fullscreen = false } = {}) {
   raw(B.keypad));
 }
 
-/* ---------------- network state (README 6, Network box values) ---------------- */
+/* ---------------- network state ---------------- */
 
 // a native run's cell goes out through the host's own network
 function host() { return U.s.native ? U.s.hostName : location.host; }
@@ -319,7 +319,7 @@ function pic(p, cls) {
   return crop(p.crop, { alt: p.alt ?? "", cls });
 }
 
-// A value of parts, "local, [0451] host, retry in 6 s" (README 6): it wraps
+// A value of parts, "local, [0451] host, retry in 6 s": it wraps
 // between parts, and between a picture and its text, so a host too wide to
 // sit beside the label leaves its picture on the label's line (owner); a
 // host name never breaks, and ", retry in N s" takes a line of its own when
@@ -372,7 +372,7 @@ function networkBox(n) {
         h("span", { role: "img", "aria-label": "received" }, icon("px9-data-down")), " " + fmtData(g.bytes?.in ?? 0))]);
     }
   }
-  // full strength here with the relay down (028); only the status bars dim it
+  // full strength here with the relay down; only the status bars dim it
   rows.push(["Phone number", n.number]);
   return infoBox(rows);
 }
@@ -565,7 +565,7 @@ function audioSection() {
   ];
 }
 
-// the relay's Online now and Show my number (README 4.7, section 7):
+// the relay's Online now and Show my number:
 // shown only where the relay is offered and the phone can have a number
 function onlineSection() {
   const { s, S } = U;
@@ -610,7 +610,7 @@ function onlineBox(entries) {
   const open = S.onlineOpen;
   const id = "ui-online";
   // each entry unbroken with its comma; the space after it, outside, is
-  // where a line may break (025)
+  // where a line may break
   const box = h("p", { class: "nums", id, ref: (el) => (open ? showAll(el, entries) : fitTwoLines(el, entries)) },
     entries.flatMap((e, i) => [h("span", { class: "n" }, e + (i < entries.length - 1 ? "," : "")), i < entries.length - 1 ? " " : null]));
   const more = S.onlineCut || open;
@@ -669,7 +669,7 @@ function cardRetrySecs() {
   return Math.max(0, Math.ceil((at - performance.now()) / 1000));
 }
 
-// "Card: reading… 9 s, waiting for the phone to check its card." (041, 057)
+// "Card: reading… 9 s, waiting for the phone to check its card."
 function cardStatusText() {
   const { s } = U;
   if (s.cardState < 0) return "Card: reading…";
@@ -688,7 +688,7 @@ function cardSection({ desk } = {}) {
   // while a retry runs, the box shows the sync under way, as for any sync
   // shown once the failure popup is closed (106/107 draw the panel idle);
   // after the last full retry it has no countdown: the save-only retry
-  // goes on unshown (README 11)
+  // goes on unshown
   const lastTry = s.cardStep === "read" && !s.cardManual;
   if (cardFailed() && !s.cardBusy && !U.S.popups.some((p) => p.id === "card-failed")) {
     rows.push(["Sync", s.cardRetryAt > 0 && !lastTry ? `failed, retry in ${cardRetrySecs()} s` : "failed", "warn"]);
@@ -725,7 +725,7 @@ async function refreshCard() {
   S.cardSyncing = false;
   if (S.popups.includes(pop)) U.closePopup(pop);
   if (S.run !== run || !run) return;   // the run ended under it
-  // app.js retries a failed refresh on its schedule (README 4.4); the
+  // app.js retries a failed refresh on its schedule; the
   // popup counts down to the next try and follows what the last one did
   if (err) U.popup({ id: "card-failed", kind: "x", pic: "1203", title: "Memory card", run: true, text: "Card sync failed", small: cardFailText });
   U.invalidate();
@@ -744,7 +744,7 @@ function cardFailText() {
   return `The phone's changes stay on the card. ${when}`;
 }
 
-// a sync that succeeded closes the failure popup (README 4.4, 11)
+// a sync that succeeded closes the failure popup
 function closeCardFailed() {
   const pop = U.S.popups.find((p) => p.id === "card-failed");
   if (pop && !U.s.cardStep) U.closePopup(pop);
@@ -814,7 +814,7 @@ function diagSection({ desk } = {}) {
   ];
 }
 
-/* ---------------- serial log (059, 102) ---------------- */
+/* ---------------- serial log ---------------- */
 
 // The log view, built only while it shows. The lines already drawn stay:
 // each draw adds what came since, and only the line the guest is still
@@ -868,7 +868,7 @@ function serialMenu() {
   const item = (text, on, fn) => row({ kind: on == null ? null : "check", on, label: text, attrs: { role: "menuitem" }, onClick: fn });
   return [
     // "Copied", or "Clipboard blocked" when the browser refuses, for 1.2 s,
-    // then the menu closes (060, README 11), if it is still this one
+    // then the menu closes, if it is still this one
     item(S.serialCopied === "ok" ? "Copied" : S.serialCopied === "blocked" ? "Clipboard blocked" : "Copy", null, async () => {
       try { await navigator.clipboard.writeText(B.serialAll()); S.serialCopied = "ok"; } catch { S.serialCopied = "blocked"; }
       U.invalidate();
@@ -972,7 +972,7 @@ function gprsSlot(n) {
     ic.fw ? fw(ic.fw) : crop(ic.crop, { cls: gp.dim || gp.none ? "dim" : "" }));
 }
 
-// The bar's three zones (README 5, "Alignment"): the left group starts at
+// The bar's three zones: the left group starts at
 // the left edge, the right group ends at the right edge, and the middle is
 // centred on the bar. Each side zone also holds the other side's group,
 // hidden, so the two are as wide as the wider one needs and the middle
@@ -1085,7 +1085,7 @@ export function runningView() {
     S.layers.map((l, i) => U.layerView(l, i)));
 }
 
-// The bars' middle (README 5, "Alignment"): centred on the bar when it
+// The bars' middle: centred on the bar when it
 // fits there whole (the run time at its widest, "00h00", and the firmware
 // name uncut) beside the wider side group, else centred in the room between
 // the groups, where only then is the name cut. Measured from what is shown,
@@ -1110,8 +1110,8 @@ function barFree(bar) {
   return 2 * side + 2 * gap + mid > inner + 0.5;
 }
 
-// The run time's slot: "00h00" in its own font (README 11, "Status bar
-// slots"), measured once the font is in
+// The run time's slot: "00h00" in its own font, measured once the font
+// is in
 let rtSlot = 0;
 function measureRtSlot() {
   if (rtSlot || !document.fonts?.check?.('700 30px "S75 Medium"')) return;
