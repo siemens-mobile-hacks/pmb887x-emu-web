@@ -88,8 +88,7 @@ qemu), stays: it is part of the UI, as on desktop.
   ([page-protocol.md](../page-protocol.md)) and the caps-driven removal of rows
   (native-ui.md § 8);
 - the phone layout and touch handling (`pointer: coarse` paths,
-  `site/style.css:302`), and system Back through the page's history
-  ([s75-ui-handoff/README.md](../s75-ui-handoff/README.md):741);
+  `site/style.css:302`), and system Back through the page's history;
 - the presets: git.siepatch.dev sends `Access-Control-Allow-Origin: *`
   (checked 2026-11-29), so they download from the app's origin;
 - device detection and Siemens keys (`siemens-recalc.wasm`, single-threaded,

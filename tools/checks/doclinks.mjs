@@ -1,15 +1,12 @@
 // Every relative link in the tracked Markdown files goes somewhere: to a
 // tracked file or directory, and an #anchor to a heading or an <a id> of
 // the Markdown file it names (GitHub's heading ids).  External links are
-// not followed.  doc/s75-ui-handoff/ is never committed, so links into it
-// pass whether or not this clone has it.
+// not followed.
 //   node tools/checks/doclinks.mjs [--root DIR]   exit 1 on a broken link
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT } from "../lib/root.mjs";
-
-const UNTRACKED_OK = ["doc/s75-ui-handoff"];
 
 const args = process.argv.slice(2);
 const root = args[0] === "--root" ? path.resolve(args[1]) : ROOT;
@@ -133,7 +130,6 @@ function check(file, target) {
   dest = dest.replace(/\/$/, "");
   if (dest === ".") dest = "";
   if (dest === ".." || dest.startsWith("../")) return "outside the repository";
-  if (UNTRACKED_OK.some((d) => under(dest, d))) return null;
   const sub = submodules.find((s) => under(dest, s));
   if (sub) {
     const populated = fs.existsSync(path.join(root, sub)) && fs.readdirSync(path.join(root, sub)).length > 0;

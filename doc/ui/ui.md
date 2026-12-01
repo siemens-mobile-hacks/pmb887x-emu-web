@@ -1,11 +1,8 @@
 # The UI
 
 The page has one UI: the screens of a Siemens phone's firmware (the S75's
-fonts, pictures and green), drawn by the modules in `site/ui/`. Its
-look and behaviour were specified in `doc/s75-ui-handoff/` (kept on disk,
-not in git); the comments in `site/ui/` cite it as "README <section>",
-"rule <n>" and frame numbers (041, 106, …). There is no other UI, no flag
-and no toggle.
+fonts, pictures and green), drawn by the modules in `site/ui/`.
+There is no other UI, no flag and no toggle.
 
 ## How it is built
 

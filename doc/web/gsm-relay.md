@@ -174,7 +174,7 @@ instead.
 
 ### Online now
 
-The page's Online now (doc/s75-ui-handoff, 4.7) lists the other phones on
+The page's Online now lists the other phones on
 the relay that show their number. `O` and `o` are the page's, not the
 cell's: the page writes `O` into the cell's stream, and the cell skips `o`
 as it skips any type it does not know.

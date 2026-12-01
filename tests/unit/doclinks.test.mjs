@@ -30,7 +30,7 @@ const GOOD = {
     "# Top",
     "[guide](doc/guide.md), [its use](doc/guide.md#use), [again](doc/guide.md#use-1),",
     "[code](doc/guide.md#the-foo-bar--baz-1), [named](doc/guide.md#here), [folder](site/),",
-    "[handoff](doc/s75-ui-handoff/README.md), [web](https://example.com/x.md), [self](#top)",
+    "[web](https://example.com/x.md), [self](#top)",
     "`[not a link](nowhere.md)`",
     "```",
     "[not a link either](nowhere.md)",

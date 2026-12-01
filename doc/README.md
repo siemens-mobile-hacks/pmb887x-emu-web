@@ -52,9 +52,6 @@ At the top, what holds for every platform:
 | [native-ui.md](native/native-ui.md) | The page as the native build's UI in Electron (`platforms/desktop/`): qemu's `-display page` over a socket, the page's native engine (`site/engine/engine-native.js`), capabilities that drop what upstream's qemu lacks, packaging, the roadmap and open questions |
 | [android.md](native/android.md) | The same page and native qemu as an Android app (built 2026-11-29, working on two phones, its speed still to measure): a WebView shell with a Kotlin host (`platforms/android/`), an NDK build of qemu checked on Android's bionic, sound played by the page from qemu's mix, pause off screen, signed APKs, what is left |
 
-`s75-ui-handoff/` is the UI's design handoff. It is kept out of git, so a
-clone does not have it; links into it may not resolve.
-
 ## Sources and pins
 
 | Submodule (name) | Repository, branch | Built into |
