@@ -17,13 +17,17 @@ The Siemens/LG phone emulator runs entirely in the browser. Repo layout:
   site-src/recalc/                          emcc glue around pmb887x-emu's siemensfw library
                                             (src/siemens) → site/dist/siemens-recalc.wasm
                                             (Advanced ▸ Siemens keys + device detection)
-  site/                                     served web root (index.html / app.js / keyboards.js /
-                                            fullflashes.js / siemensfw.js); dist/ = the wasm
-                                            build, dist/ = boards.tar + key module + suite
+  site/                                     served web root: index.html / app.js /
+                                            style.css; engine/ (the engines' glue and
+                                            the audio worklet), features/ (the modules
+                                            app.js builds on), ui/ (the UI); dist/ = the
+                                            wasm build + boards.tar + key module + suite
                                             images, dist-*/ = A/B snapshots (all gitignored)
   tests/                                    native boot suite (run.mjs), tcg-isa op-suite,
                                             lockstep plugin, tcgbench perf bench
-  tools/                                    headless-browser test/probe/bench scripts
+  tools/                                    headless-browser test/probe/bench scripts, in
+                                            checks/ bench/ probes/ dev/ build/ platform/
+                                            lib/ (diagnostics.md)
   doc/                                      this documentation
 ```
 

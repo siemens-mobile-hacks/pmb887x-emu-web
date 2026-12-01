@@ -161,22 +161,24 @@ counters moves again, so a guest that recovers un-stalls.
 
 ## Scripts that matter
 
-Shared code for the tools is in `tools/lib/`: `boards.mjs` (the test
-fullflashes by short id, and `expectedBoard()`, the board the page's own
-filename rules give a file name), `page.mjs` (loading an own-file fullflash
-the way a user does; `bounded()` for a page that may be frozen),
-`argv.mjs` (`--name value` options, from a list of the tool's own; any
-other exits 2) and `build-dirs.mjs` (the native build
-directories and test plugins, with `scripts/build-dirs.sh`'s defaults and
-overrides: `WEB_BUILD`, `QEMU_NATIVE_BUILD`, `QEMU_NATIVE_TCI_BUILD`,
-`TEST_PLUGINS_DIR`). Three modules at the top of `tools/`
-are shared too: `testflash.mjs` (the test fullflash, from `TESTFLASH` or
-the gitignored `testflash.local.json`; importing it throws when neither
-names an existing file), `ppm2png.mjs` (qemu's `screendump` PPM to the PNGs
-in `tests/results`) and `gprs-gateway.mjs` (`startGateway()`: bts-emulator's
-`gprs-gw` on loopback for a test, or the one already listening there; used
-by `gprscheck.mjs --web` and `ffboot.mjs`; `await close()` returns once the
-gateway has exited, which writes its state into the run directory as it stops).
+Shared code for the tools is in `tools/lib/`: `root.mjs` (`ROOT` and
+`TOOLS`, the repository and `tools/` as absolute paths: the tools find
+flashes, builds and references from them, from any directory), `boards.mjs`
+(the test fullflashes by short id, and `expectedBoard()`, the board the
+page's own filename rules give a file name), `page.mjs` (loading an
+own-file fullflash the way a user does; `bounded()` for a page that may be
+frozen), `argv.mjs` (`--name value` options, from a list of the tool's
+own; any other exits 2), `build-dirs.mjs` (the native build directories
+and test plugins, with `scripts/build-dirs.sh`'s defaults and overrides:
+`WEB_BUILD`, `QEMU_NATIVE_BUILD`, `QEMU_NATIVE_TCI_BUILD`,
+`TEST_PLUGINS_DIR`), `testflash.mjs` (the test fullflash, from `TESTFLASH`
+or the gitignored `tools/testflash.local.json`; importing it throws when
+neither names an existing file), `ppm2png.mjs` (qemu's `screendump` PPM
+to the PNGs in `tests/results`) and `gprs-gateway.mjs` (`startGateway()`:
+bts-emulator's `gprs-gw` on loopback for a test, or the one already
+listening there; used by `gprscheck.mjs --web` and `ffboot.mjs`; `await
+close()` returns once the gateway has exited, which writes its state into
+the run directory as it stops).
 
 **Gates** (correctness — parallel-safe, run them through
 `scripts/gate.sh`) and **benchmarks** (measurement — one at a time on a
@@ -209,7 +211,7 @@ knowing only for reproducing one failure:
 |---|---|
 | `bootcheck.mjs` | the five-fullflash browser gate: boots s75/el71/ke800/ke970/cx70 on one dist and judges progress in executed instructions; on a firmware EXIT dump (`>>EXIT<<` on x75/x85, the bare `EXIT: <code>` line on the x65 CX70) or a page that went back to idle it fails the board, waits for the panic text and saves the serial tail (`tests/results/bootcheck-<dist>-<board>-serial.txt`); `--query "trace=dsp,scu&tracebuf=1"` adds page parameters to every board and saves the buffered stderr/device trace per board (`…-trace.txt`); `--flash s75,el71` boots just those boards as consecutive pages of one browser, always in the tool's own order (s75, el71, ke800, ke970, cx70, whatever order `--flash` lists them in), and no `--flash` boots all five that way: consecutive pages are their own test condition (the second page starts from cache at full speed) |
 | `earlykey.mjs` | a key event delivered at the earliest instant the export exists must not take the module down. One board per invocation |
-| `tcgisa.mjs` | drives the guest op-suite on one page leg: `node tcgisa.mjs [port] [dist] [out] [ENV=VAL…]`. `scripts/run-tcg-isa.sh` is the gate and compares each built dist against the native JIT serial log |
+| `tcgisa.mjs` | drives the guest op-suite on one page leg: `node tools/checks/tcgisa.mjs [port] [dist] [out] [ENV=VAL…]`. `scripts/run-tcg-isa.sh` is the gate and compares each built dist against the native JIT serial log |
 | `lockstep.mjs`, `lockstep-wasm.mjs` | cross-backend value-equality drivers — native JIT vs native TCI (plugin) / native JIT vs the wasm page (built-in fold); `scripts/run-lockstep.sh` is the native gate. `lockstep-wasm.mjs` refuses a reference whose `qemu-source.txt` is missing or names other qemu sources than the dist's (`--no-ref-check` skips that, `--a-bin` picks another native build). Both remove their `/tmp/lockstep-<label>-<stamp>` run dirs when every run was clean (`--keep` keeps them). The wasm leg's register and SDRAM digests are sampled at other instructions than the native leg's, so they hardly ever match; why, and what the gate checks meanwhile: performance.md, What lockstep-wasm compares |
 | `ffboot.mjs` | boot a dist in Playwright's Firefox (`BROWSER=chromium` too) — `errors=0` and `progress=ok` (guest clock ≥ 20 s, the screen drew, insns still rising over the last 20 s) |
 | `gprscheck.mjs` | `--phone el71` (default), `s75`, `cx70`, `sl65`: boot with the built-in cell, open an 8 KB page served on this host (`gprs-host.mjs`) in the phone's browser, and check that the host gets the GET and the page shows on the LCD. EL71 and S75 pass; CX70 and SL65 are a SKIP (exit 2) that says where they stop, `--try` runs them anyway. Native: a slirp netdev (needs qemu with slirp); `--web`: the page's GPRS relay through `serve.mjs` to bts-emulator's `gprs-gw`, started from a checkout next to this repository ([gsm-network.md](gsm-network.md)) |
@@ -231,7 +233,7 @@ Profiling:
 | `threadmap.mjs`, `syscallprobe.mjs` | thread census / syscall CPU attribution |
 | `asyncify-audit.mjs`, `costack-suite.mjs` | which frames the Asyncify onlylist still needs (`QEMU_COSTACK=1` is the evidence half); `costack-suite.mjs [port] [dist]` collects that evidence from the op-suite page, every distinct `[qemu] COSTACK` stack |
 | `modfloor.mjs`, `modgrow.mjs`, `modshape-probe.mjs`, `dispatch-probe.mjs`, `dispsize-probe.mjs`, `callref-probe.mjs`, `locals-probe.mjs`, `tierup-probe.mjs`, `import-probe.mjs`, `merge-probe.mjs`, `bcprobe.mjs`, `tests/wasm/dispatchbench.mjs` | synthetic V8 probes that build their own wasm modules in a page: module creation cost, dispatch mechanisms and locality, declared locals by tier, tier-up, cross-instance calls, the memory bound check by memory type (`bcprobe.mjs --chrome`). Their September results are in performance.md (Closed ideas) and lessons.md (wasm and V8) |
-| `wasmclone-probe.mjs`, `wasmcache-probe.mjs` | the AOT-cache question in two parts, `PORT=<p> node tools/<probe> [--count N] [--browsers chromium,firefox]`: whether a `WebAssembly.Module` restored from IndexedDB skips compilation and what persisting it costs, then whether Chromium's wasm code cache serves `compileStreaming` of Cache API responses. Both answered no (performance.md, Closed ideas, AOT cache). Until 2026-11-14 they compiled one module's bytes throughout; re-measured with distinct modules and a browser restart, both answered no again |
+| `wasmclone-probe.mjs`, `wasmcache-probe.mjs` | the AOT-cache question in two parts, `PORT=<p> node tools/probes/<probe> [--count N] [--browsers chromium,firefox]`: whether a `WebAssembly.Module` restored from IndexedDB skips compilation and what persisting it costs, then whether Chromium's wasm code cache serves `compileStreaming` of Cache API responses. Both answered no (performance.md, Closed ideas, AOT cache). Until 2026-11-14 they compiled one module's bytes throughout; re-measured with distinct modules and a browser restart, both answered no again |
 | `interp-probe.c` | the same TCI-shaped interpreter loop built native (`gcc -O2`) and to wasm (`emcc -O3 … -sENVIRONMENT=node`), to price an interpreted guest instruction in wasm against native (lessons.md; 7.3 ns per op both ways) |
 
 Probes and traces:
