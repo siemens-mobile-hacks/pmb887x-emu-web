@@ -2214,15 +2214,20 @@ function cardSettle(m) {
 async function cardUnmount(m) {
   if (!m.cardUnmount) return false;
   m.cardUnmount();
+  // a stopped phone answers nothing more: waiting out the timeouts on it
+  // held the card for seconds, and a Restart's boot image behind it
+  const gone = () => { if (liveEmu() !== m) throw CARD_GONE; };
   const t0 = performance.now();
   while (m.cardUnmountState() === 1) {
     if (performance.now() - t0 > 5000) return false;
     await new Promise((r) => setTimeout(r, 20));
+    gone();
   }
   if (m.cardUnmountState() !== 2) return false;
   let w = m.cardWrites(), quiet = performance.now();
   while (performance.now() - quiet < 600 && performance.now() - t0 < 8000) {
     await new Promise((r) => setTimeout(r, 50));
+    gone();
     const w2 = m.cardWrites();
     if (w2 !== w) { w = w2; quiet = performance.now(); }
   }
@@ -2254,6 +2259,7 @@ async function cardPush(m) {
   cardDirty = false;
   cardLog(`Card updated from "${cardDir.name}", the phone reads it...`);
   const st = await cardSettle(m);
+  if (liveEmu() !== m) throw CARD_GONE;
   cardLog(st === 0 ? `Card updated from "${cardDir.name}" (${new Date().toLocaleTimeString()})`
     : `Card updated from "${cardDir.name}", but the phone has not read it (${CARD_STATES[st] ?? "?"})`);
 }
