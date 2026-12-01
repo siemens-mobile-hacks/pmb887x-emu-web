@@ -503,8 +503,11 @@ pack() {
     (cd "$WEB_DIR" && npm ci)
     echo "$lock" > "$nm/.pmb-lock"
   fi
-  local out="$BUILD/desktop-dist" eb="$nm/.bin/electron-builder" version dir app
-  version="$(node -p 'require("./package.json").version')"
+  # the version is VERSION's, not package.json's: electron-builder writes it
+  # into the packed package.json and the artifacts' names
+  local out="$BUILD/desktop-dist" version eb dir app
+  version="$(tr -d '[:space:]' < "$WEB_DIR/VERSION")"
+  eb=("$nm/.bin/electron-builder" "-c.extraMetadata.version=$version")
   PRODUCT="$(node -p 'require("./package.json").build.productName')"
   mkdir -p "$out"
   case "$OS" in
@@ -517,7 +520,7 @@ pack() {
       rm -rf "${out:?}/$dir" "$out"/*-"$NOBLE_DEB".deb "$out"/*-"$appimage".AppImage
       # unpacked first, so that the .deb's glibc is the one this Electron
       # and this qemu need
-      "$eb" --linux dir "--$ARCH" --publish never
+      "${eb[@]}" --linux dir "--$ARCH" --publish never
       fuses_check "$out/$dir/pmb887x-desktop"
       mapfile -t elves < <(find "$out/$dir" -type f -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \; -print)
       floor="$(glibc_floor "${elves[@]}")"
@@ -536,7 +539,7 @@ pack() {
       deps+=("libc6 (>= $floor)")
       IFS=, read -ra libdeps <<<"${shl#shlibs:Depends=}"
       for d in "${libdeps[@]}"; do deps+=("${d# }"); done
-      "$eb" --prepackaged "$out/$dir" --linux deb AppImage "--$ARCH" --publish never "${deps[@]/#/-c.deb.depends=}"
+      "${eb[@]}" --prepackaged "$out/$dir" --linux deb AppImage "--$ARCH" --publish never "${deps[@]/#/-c.deb.depends=}"
       shl="$(dpkg-deb -f "$out"/*-"$NOBLE_DEB".deb Depends)"
       for d in "${deps[@]}"; do
         [[ ", $shl, " == *", $d, "* ]] || die "the .deb does not depend on $d"
@@ -548,7 +551,7 @@ pack() {
       dir=win-unpacked
       [ "$ARCH" = arm64 ] && dir=win-arm64-unpacked
       rm -rf "${out:?}/$dir" "$out"/*-win-"$ARCH".*
-      "$eb" --win nsis zip "--$ARCH" --publish never
+      "${eb[@]}" --win nsis zip "--$ARCH" --publish never
       fuses_check "$out/$dir/$PRODUCT.exe"
       note "packages: $(cd "$out" && ls -1 ./*-win-"$ARCH".exe ./*-win-"$ARCH".zip | xargs du -h | tr '\n' ' ')"
       ;;
@@ -556,7 +559,7 @@ pack() {
       dir=mac
       [ "$ARCH" = arm64 ] && dir=mac-arm64
       rm -rf "${out:?}/$dir" "$out"/*-mac-"$ARCH".*
-      "$eb" --mac dir "--$ARCH" --publish never
+      "${eb[@]}" --mac dir "--$ARCH" --publish never
       app="$out/$dir/$PRODUCT.app"
       [ -d "$app" ] || die "electron-builder made no $app"
       fuses_check "$app"

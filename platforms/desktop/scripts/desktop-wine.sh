@@ -48,7 +48,7 @@ OUT="$BUILD/desktop-dist"
 NODE_WIN_VER=22.22.1
 NODE_WIN_SHA=877cb93829e14fffbbc7903e7d8037336c9a79f3ea43c5d0b8c2379b79da56de
 PRODUCT="$(node -p 'require(process.argv[1]).build.productName' "$WEB_DIR/platforms/desktop/package.json")"
-VERSION="$(node -p 'require(process.argv[1]).version' "$WEB_DIR/platforms/desktop/package.json")"
+VERSION="$(tr -d '[:space:]' < "$WEB_DIR/VERSION")"
 
 die() { echo "desktop-wine: $*" >&2; exit 1; }
 say() { echo "desktop-wine: $*"; }

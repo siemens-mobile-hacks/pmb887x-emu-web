@@ -16,6 +16,9 @@ fun prop(name: String) = providers.gradleProperty(name).orNull
 val assetsDir = prop("pmb.assets")?.let(::file) ?: File(buildDir, "android-site")
 val jniLibsDir = prop("pmb.jniLibs")?.let(::file) ?: File(buildDir, "android-qemu")
 val keystore = System.getenv("PMB_KEYSTORE")
+// the repository's VERSION, X.Y.Z, when build-android.sh passes none
+val repoVersion = rootProject.file("../../VERSION").readText().trim()
+val repoVersionCode = repoVersion.split(".").map(String::toInt).let { (x, y, z) -> x * 10000 + y * 100 + z }
 
 android {
     namespace = "io.github.siemens_mobile_hacks.pmb887x"
@@ -27,8 +30,8 @@ android {
         // Android 10: qemu uses ELF TLS, which bionic has from 29 on (platforms/android/scripts/build-android-qemu.sh)
         minSdk = 29
         targetSdk = 37
-        versionCode = (prop("pmb.versionCode") ?: "1").toInt()
-        versionName = prop("pmb.version") ?: "0.1.0"
+        versionCode = prop("pmb.versionCode")?.toInt() ?: repoVersionCode
+        versionName = prop("pmb.version") ?: repoVersion
     }
 
     // qemu removed 32-bit hosts: one APK per 64-bit ABI

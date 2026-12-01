@@ -9,8 +9,8 @@
 #     or cleans a checkout: an edited file must not leak into a release
 #     artifact, and a commit not yet in a gitlink must not either)
 #   - the same goes for what this repo itself puts into the bundle or builds
-#     it with: site/, site-src/, scripts/, platforms/web/build.sh and
-#     platforms/web/scripts/
+#     it with: site/, site-src/, scripts/, platforms/web/build.sh,
+#     platforms/web/scripts/ and VERSION
 #   - PMB887X_BSP_DIR must be unset: a bsp from elsewhere is no pin
 #   - the built dist's qemu-source.txt must name the qemu gitlink exactly
 #   - build/qemu-wasm64 is wiped, so no ninja object
@@ -43,7 +43,7 @@ fi
 for sub in qemu-wasm bsp pmb887x-emu; do
   submodule_require_pin "$sub"
 done
-own="$(git status --porcelain --untracked-files=normal -- site site-src scripts platforms/web/build.sh platforms/web/scripts)"
+own="$(git status --porcelain --untracked-files=normal -- site site-src scripts platforms/web/build.sh platforms/web/scripts VERSION)"
 if [ -n "$own" ]; then
   echo "build-release.sh: uncommitted or untracked files in what the release bundles or builds with:" >&2
   echo "$own" >&2

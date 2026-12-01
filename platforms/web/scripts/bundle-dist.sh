@@ -132,6 +132,12 @@ if [ "${BUNDLE_SYMBOLS:-0}" = 1 ]; then
   done
 fi
 
+# what this bundle is, for whoever finds it deployed: VERSION and the commit
+# it was bundled at
+commit=unknown
+[ "$in_git" = 0 ] || commit="$(git -C "$WEB_DIR" rev-parse --short HEAD)"
+printf '{"version": "%s", "commit": "%s"}\n' "$(tr -d '[:space:]' < "$WEB_DIR/VERSION")" "$commit" > "$OUT/version.json"
+
 # -------------------------------------------------------------- prerender --
 
 # The start screen in index.html, shown before the scripts are in on a slow

@@ -10,7 +10,8 @@
 #              PMB_KEYSTORE_PASSWORD, PMB_KEY_ALIAS and PMB_KEY_PASSWORD are set
 #     test     the JVM tests: Bridge.kt against tests/fixtures/native-args.json
 #
-# PMB_VERSION and PMB_VERSION_CODE set the app's version (default 0.1.0, 1).
+# PMB_VERSION and PMB_VERSION_CODE set the app's version (default: VERSION's
+# X.Y.Z, and X*10000 + Y*100 + Z, which grows with every release).
 #
 # Gradle is pinned by URL and SHA-256 and kept in $WEB_BUILD/android-gradle,
 # with its caches; it fetches the Android Gradle plugin and the app's
@@ -34,8 +35,15 @@ GDIR="$BUILD/android-gradle"
 SITE_STAGE="$BUILD/android-site"
 QEMU_OUT="$BUILD/android-qemu"
 APK_OUT="$BUILD/android-apk"
-VERSION="${PMB_VERSION:-0.1.0}"
-VERSION_CODE="${PMB_VERSION_CODE:-1}"
+VERSION="${PMB_VERSION:-$(tr -d '[:space:]' < "$ROOT/VERSION")}"
+if [ -n "${PMB_VERSION_CODE:-}" ]; then
+  VERSION_CODE="$PMB_VERSION_CODE"
+elif [[ "$VERSION" =~ ^([0-9]+)\.([0-9]{1,2})\.([0-9]{1,2})$ ]]; then
+  VERSION_CODE=$((10#${BASH_REMATCH[1]} * 10000 + 10#${BASH_REMATCH[2]} * 100 + 10#${BASH_REMATCH[3]}))
+else
+  echo "$(basename "$0"): no version code for $VERSION (not X.Y.Z with Y and Z below 100): set PMB_VERSION_CODE" >&2
+  exit 1
+fi
 
 note() { echo "=== $* ==="; }
 die() { echo "$(basename "$0"): $*" >&2; exit 1; }

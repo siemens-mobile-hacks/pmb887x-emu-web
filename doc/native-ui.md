@@ -659,8 +659,9 @@ are downloads pinned by URL and SHA-256 (`platforms/desktop/scripts/desktop-cros
   `siemens-recalc.{js,wasm}`. It copies the working tree as it is; a
   release wrapper that insists on clean pins, as `build-release.sh` does,
   is still to write.
-- **pack.** electron-builder into `build/desktop-dist`:
-  `pmb887x-desktop-0.1.0-amd64.deb`, `…-x86_64.AppImage`, `linux-unpacked/`
+- **pack.** electron-builder into `build/desktop-dist`, the version the
+  repository's `VERSION` (not `package.json`'s):
+  `pmb887x-desktop-<version>-amd64.deb`, `…-x86_64.AppImage`, `linux-unpacked/`
   (arm64: `…-arm64.deb`, `…-arm64.AppImage`, `linux-arm64-unpacked/`).
   The app is unpacked first and the .deb made from it, so that its Depends
   comes from the binaries that ship: electron-builder's list for Electron
@@ -837,7 +838,7 @@ the noise.
     `wineserver -w` after `wineboot -i`, and the crash has not come back.
 - **The installer under wine** (`platforms/desktop/scripts/desktop-wine.sh installer`, on a
   new prefix, 71 s):
-  - `pmb887x-desktop-0.1.0-win-x64.exe /S` installs into
+  - `pmb887x-desktop-<version>-win-x64.exe /S` installs into
     `%LOCALAPPDATA%\Programs\pmb887x-desktop`. Its `app.asar` is
     `win-unpacked/`'s.
   - The smoke passes 14/14 on the installed app.
