@@ -1191,12 +1191,11 @@ function onExit({ code, forced, lastLog }) {
   invalidate();
 }
 
-// what to try after a Firmware EXIT, by what Siemens keys the run's own
-// file had (null: a preset, or not a Siemens own file)
+// what to try after a Firmware EXIT: only an own Siemens file run as is
+// gets advice
 function exitNext(keys) {
   if (keys === "as-is") return "Its keys may not match the IMEI and ESN. Launch another phone, pick Recalculate keys under Own fullflash and start it again. If it still stops, the fullflash may be damaged.";
-  if (keys) return null;
-  return "Restart it once. If it stops again, the fullflash may be damaged.";
+  return null;
 }
 
 // What a Start notes while it runs: when its guest launched (Please
