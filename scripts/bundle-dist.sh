@@ -37,7 +37,7 @@ if [ "${BUNDLE_SYMBOLS:-0}" = 1 ]; then note "including .symbols maps"; fi
 # --------------------------------------------------------------- contents --
 
 # The editable page (site/ top level; index.html pulls in the rest).
-page="index.html app.js boards.js exit-report.js otp.js ua.js style.css keyboards.js fullflashes.js siemensfw.js recalc.js recalc-worker.js audio-worklet.js gprs-net.js gsm-badge.js gsm-relay.js mic.js sdcard.js settings.js"
+page="index.html app.js engine-wasm.js engine-native.js native-link.js boards.js exit-report.js otp.js ua.js style.css keyboards.js fullflashes.js siemensfw.js recalc.js recalc-worker.js audio-worklet.js gprs-net.js gsm-badge.js gsm-relay.js mic.js sdcard.js settings.js"
 in_git=0
 if git -C "$WEB_DIR" rev-parse --git-dir >/dev/null 2>&1; then in_git=1; fi
 # the UI: its modules, fonts and firmware pictures; in a git checkout the
