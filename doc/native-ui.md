@@ -576,36 +576,60 @@ Linux .deb and AppImage, Windows NSIS installer and zip, macOS .dmg and zip.
 The app takes its qemu from `resources/qemu` (`Contents/Resources/qemu` on
 macOS) and the page from `resources/site` (`desktop/main.mjs:21-25`). All of
 it builds on one Linux host: `scripts/build-desktop.sh --target T`, T one of
-`linux` (the host's architecture), `win-x64`, `win-arm64`, `mac-arm64`,
-`mac-x64`; the cross toolchains and libraries are downloads pinned by URL and
-SHA-256 (`scripts/desktop-cross.sh`).
+`linux-x64`, `linux-arm64`, `linux` (the host's architecture), `win-x64`,
+`win-arm64`, `mac-arm64`, `mac-x64`; the toolchains, sysroots and libraries
+are downloads pinned by URL and SHA-256 (`scripts/desktop-cross.sh`).
 
 | | Linux | Windows | macOS |
 |---|---|---|---|
-| qemu | built natively | cross-built, llvm-mingw | cross-built, zig cc, no Apple SDK |
-| packages | .deb, AppImage, x64 | NSIS installer and zip, x64 and arm64 | .app in a zip and a dmg, arm64 and x64, ad hoc signed |
-| checked | `tools/desktop-smoke.mjs --app` on all three forms | x64 under wine 11.0: `tools/desktop-smoke.mjs --app --wine`, unpacked and installed | by inspection: Mach-O, imports, signatures, entitlements |
+| qemu | built against Ubuntu 24.04's packages, clang and lld | cross-built, llvm-mingw | cross-built, zig cc, no Apple SDK |
+| packages | .deb, AppImage, x64 and arm64; glibc 2.38 and newer (Ubuntu 24.04, Debian 13) | NSIS installer and zip, x64 and arm64 | .app in a zip and a dmg, arm64 and x64, ad hoc signed |
+| checked | x64: `tools/desktop-smoke.mjs --app` on all three forms, and its qemu on 24.04's glibc and libraries; arm64: its qemu's checks under qemu-aarch64 on 24.04's, the package by inspection | x64 under wine 11.0: `tools/desktop-smoke.mjs --app --wine`, unpacked and installed | by inspection: Mach-O, imports, signatures, entitlements |
 | CI | none | none | none |
 
-**Linux: `scripts/build-desktop.sh [qemu|site|pack|all]`.**
+**Linux: `scripts/build-desktop.sh [--target linux-x64|linux-arm64] [qemu|site|pack|all]`.**
 - **qemu.** `QEMU_SRC` (default the submodule) is configured as pmb887x-emu
   configures its Linux qemu (`pmb887x-emu/CMakeLists.txt:151-200`:
   `--without-default-features`, release, LTO, tcg, pixman, slirp, pa) but
-  without GTK, since the page is the window. It is built in
-  `build/desktop-qemu-build` and stripped into `build/desktop-qemu`. The
-  libraries a desktop that runs Electron may lack (libslirp, libfdt) go
-  into `lib/` beside it through an `$ORIGIN` rpath. Glibc, zlib, glib,
-  pixman and libpulse are the system's; the .deb depends on them. The
-  script checks for `-display page`, `-netdev user` and the pmb887x
-  machine.
+  without GTK, since the page is the window. It is built against Ubuntu
+  24.04 (noble), as upstream's packages are (see the glibc floor below):
+  a root of noble's own .debs in `build/desktop-deps/noble-<arch>`, 51 of
+  them pinned by SHA-256 (libc6-dev, linux-libc-dev, libgcc-13-dev, the
+  -dev packages of glib, pcre2, libffi, pixman, libslirp, libfdt,
+  libpulse and zlib, and what those libraries need at run time), and the
+  host's clang and lld with `--target`/`--sysroot` and pkg-config aimed at
+  it. Built in `build/desktop-qemu-build-linux-<arch>`, stripped into
+  `build/desktop-qemu-linux-<arch>`; the other builds (the native
+  reference build, `build/qemu-native-build`) are untouched. The libraries
+  a desktop that runs Electron may lack (libslirp, libfdt) go into `lib/`
+  beside it, from the root, through an `$ORIGIN` rpath. Glibc, libgcc,
+  zlib, glib, pixman and libpulse are the system's; the .deb depends on
+  them. The script refuses a qemu that needs a glibc newer than 2.39
+  (something of the host's leaking in), loads it with the root's own
+  dynamic linker and libraries (`--inhibit-cache`, every library checked
+  to come from the root or `lib/`, every symbol bound at start), and so
+  checks for `-display page`, `-netdev user` and the pmb887x machine;
+  arm64's runs that way under qemu-aarch64.
+  `build/desktop-qemu-build-linux-<arch>/qemu-on-noble` runs the staged
+  qemu the same way, for `tools/page-proto-check.mjs --qemu`.
 - **site.** `site/` without its build outputs. From `dist/` it takes only
   what the app loads: `boards.tar`, packed from the bsp, and
   `siemens-recalc.{js,wasm}`. It copies the working tree as it is; a
   release wrapper that insists on clean pins, as `build-release.sh` does,
   is still to write.
-- **pack.** electron-builder for the host's architecture into
-  `build/desktop-dist`: `pmb887x-desktop-0.1.0-amd64.deb`,
-  `…-x86_64.AppImage`, `linux-unpacked/`.
+- **pack.** electron-builder into `build/desktop-dist`:
+  `pmb887x-desktop-0.1.0-amd64.deb`, `…-x86_64.AppImage`, `linux-unpacked/`
+  (arm64: `…-arm64.deb`, `…-arm64.AppImage`, `linux-arm64-unpacked/`).
+  The app is unpacked first and the .deb made from it, so that its Depends
+  comes from the binaries that ship: electron-builder's list for Electron
+  (`desktop/package.json`), `libc6 (>= <the newest GLIBC_ version any ELF
+  file of the app needs>)`, and qemu's libraries as dpkg-shlibdeps finds
+  them in the root's packages, as upstream's cpack does
+  (`CPACK_DEBIAN_PACKAGE_SHLIBDEPS`). On 2026-11-30, both architectures:
+  `libc6 (>= 2.38), libgcc-s1 (>= 3.0), libglib2.0-0t64 (>= 2.77.3),
+  libpixman-1-0 (>= 0.30.0), libpulse0 (>= 0.99.1), zlib1g (>= 1:1.2.0)`
+  (arm64: `libgcc-s1 (>= 4.2)`) after Electron's; every entry is met by
+  noble's release pocket.
   - The .deb's install script picks the sandbox mode and installs the
     AppArmor profile Ubuntu 24.04+ needs.
   - The .desktop entry, `StartupWMClass` and the app id all read
@@ -631,11 +655,25 @@ SHA-256 (`scripts/desktop-cross.sh`).
 | the AppImage, `--appimage-extract-and-run` | 14/14 |
 | the .deb installed with apt on Ubuntu 26.04, run from `/opt/pmb887x emulator/` | 14/14 |
 
-**The glibc floor.** Built on Ubuntu 26.04, the qemu needs `GLIBC_2.43`,
-so these packages run on 26.04 and newer only. A release builds the qemu
-on the oldest distribution it supports, as upstream's Docker setup does
-(Ubuntu 22.04: glibc 2.35, glib 2.72 ≥ qemu's 2.66). No Docker daemon
-runs in this container, so that is untried.
+**The glibc floor.** Upstream builds its Linux packages natively on
+GitHub's `ubuntu-24.04` and `ubuntu-24.04-arm` runners
+(`pmb887x-emu/.github/workflows/release.yml:60-64`, apt's -dev packages,
+cpack with dpkg-shlibdeps), so glibc 2.39 is its floor; its only
+Dockerfile, `docker/Dockerfile.windows`, is Arch's, for the Windows
+cross-build. This app's Linux qemu is built against the same release's
+packages, without Docker: it needs `GLIBC_2.38` (Electron 45 needs 2.25),
+where the qemu built on this Ubuntu 26.04 host needed `GLIBC_2.43`. So the
+packages run on Ubuntu 24.04 and newer, and on Debian 13. Checked on
+2026-11-30 (qemu `577339fc5c`): the x64 qemu on the 24.04 root's dynamic
+linker and libraries passes `tools/page-proto-check.mjs --qemu
+build/desktop-qemu-build-linux-x64/qemu-on-noble`, all 23 checks (a first
+run, on a host at load 16, failed one: the guest clock did not move in the
+second after the screen lit); `linux-unpacked/` and the AppImage pass the
+smoke on this host. Speed against the gcc 15 build made on the 26.04 host
+(same source, LTO both), an S75 boot on the deterministic clock, ABBA on
+one core set: 20 guest s in 4.48/4.74 s (gcc) and 4.64/4.48 s (clang,
+24.04); 60 guest s in 5.36/6.29 s and 5.65/5.32 s. No regression within
+the noise.
 
 **Windows (`--target win-x64`, `win-arm64`).**
 - **qemu.** Cross-built with llvm-mingw 20261020, the toolchain of
@@ -834,8 +872,9 @@ runs in this container, so that is untried.
   (Apple's accounts and terms); until then a downloaded copy opens only
   after the user overrides Gatekeeper.
 
-**CI** is not written. One Linux runner could build all five targets with
-the script; running them needs Windows and macOS runners.
+**CI** is not written. One Linux runner could build all six targets with
+the script; running them needs Windows and macOS runners (and an arm64
+Linux one for that app).
 
 **Costs:**
 - Electron adds roughly 100 MB to each package (97 of the Linux .deb's
@@ -888,8 +927,9 @@ Each step ends on a gate; nothing moves on while a gate is red.
 4. **The relay** on the desktop. Recording sound, the page's half of
    `REC_AUDIO`, is built and checked by the smoke.
 5. **Packaging:** Linux, then Windows, then macOS, and CI that builds each.
-   All built from Linux alone (section 10). Linux: .deb and AppImage, x64,
-   checked by the smoke. Windows: installer and zip, x64 and arm64; the x64
+   All built from Linux alone (section 10). Linux: .deb and AppImage, x64
+   and arm64, built against Ubuntu 24.04's packages; x64 checked by the
+   smoke. Windows: installer and zip, x64 and arm64; the x64
    app passes the smoke under wine 11.0.
    macOS: .app in a zip and a dmg, arm64 and x64, ad hoc signed, checked by
    inspection. Left: runs on real Windows and Macs, Developer ID signing
@@ -907,8 +947,8 @@ Each step ends on a gate; nothing moves on while a gate is red.
 2. **Distribution.** A Homebrew cask instead of the formula; signing with
    upstream's own certificates (Developer ID and notarization, Windows code
    signing), since the packages built here are unsigned or ad hoc signed.
-   The oldest Linux the packages support sets the build image (the glibc
-   floor, section 10).
+   The Linux packages are built against Ubuntu 24.04's packages, the
+   floor upstream's own runners set (the glibc floor, section 10).
 3. **Which qemu the app ships.** `scripts/build-desktop.sh` builds the qemu
    submodule, this fork's qemu with every feature. Released from upstream's
    tree, the app would carry `page-upstream`'s qemu and leave the fork's

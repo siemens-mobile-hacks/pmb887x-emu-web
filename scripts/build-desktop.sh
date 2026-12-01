@@ -1,22 +1,29 @@
 #!/bin/bash
 # The desktop app's packages (doc/native-ui.md, section 10): a native
 # qemu-system-arm with -display page, the page without its wasm engine, and
-# electron-builder around desktop/.  Linux's is built natively; Windows' and
-# macOS's are cross-built, on Linux, with scripts/desktop-cross.sh's
-# toolchains.
+# electron-builder around desktop/.  Each qemu is built on Linux with
+# scripts/desktop-cross.sh's toolchains and libraries: Linux's against
+# Ubuntu 24.04's, Windows' and macOS's cross-built.
 #
 #   scripts/build-desktop.sh [--target T] [qemu|site|pack|all]...    (default: all)
 #
-# T: linux (the default: the host's architecture), win-x64, win-arm64,
-# mac-arm64 or mac-x64.
+# T: linux-x64, linux-arm64, linux (the default: the host's architecture),
+# win-x64, win-arm64, mac-arm64 or mac-x64.
 #
 # qemu  QEMU_SRC (default the qemu/ submodule) configured as pmb887x-emu
 #       configures its qemu (CMakeLists.txt: --without-default-features,
 #       release, tcg, pixman, slirp) but without GTK or SDL: the page is the
-#       window.  Built in $WEB_BUILD/desktop-qemu-build[-T], staged stripped
-#       in $WEB_BUILD/desktop-qemu[-T]:
-#       linux  pa, LTO, and the libraries a desktop that runs Electron may
-#              lack (lib/, through an $ORIGIN rpath)
+#       window.  Built in $WEB_BUILD/desktop-qemu-build-T, staged stripped
+#       in $WEB_BUILD/desktop-qemu-T:
+#       linux-*  clang and lld against an Ubuntu 24.04 root of noble's
+#              packages, as upstream's packages are built on 24.04: glibc
+#              2.39.  pa, LTO, and the libraries a desktop that runs
+#              Electron may lack (lib/, through an $ORIGIN rpath).  Checked
+#              on that root's own dynamic linker and libraries (the other
+#              architecture's under qemu-user), and refused if it needs a
+#              glibc newer than 2.39.
+#              $WEB_BUILD/desktop-qemu-build-T/qemu-on-noble runs the
+#              staged qemu that way (tools/page-proto-check.mjs --qemu)
 #       win-*  llvm-mingw with MSYS2's libraries: dsound, LTO, and beside the
 #              exe the DLLs it loads that Windows lacks.  win-x64's runs its
 #              checks under wine when there is one
@@ -31,7 +38,11 @@
 #       (scripts/build-recalc-wasm.sh).  Staged in $WEB_BUILD/desktop-site.
 # pack  electron-builder into build/desktop-dist, replacing that target's
 #       outputs only:
-#       linux  pmb887x-desktop-<version>-<arch>.{deb,AppImage}, linux-unpacked/
+#       linux-*  pmb887x-desktop-<version>-<arch>.{deb,AppImage},
+#              linux-unpacked/ or linux-arm64-unpacked/.  The .deb depends
+#              on what electron-builder names for Electron, on the glibc the
+#              qemu and Electron need, and on the packages dpkg-shlibdeps
+#              finds for the qemu's libraries in the 24.04 root
 #       win-*  pmb887x-desktop-<version>-win-<arch>.{exe,zip} (the exe is the
 #              NSIS installer), win-unpacked/ or win-arm64-unpacked/; unsigned.
 #              electron-builder edits the exe's resources with rcedit under
@@ -42,15 +53,11 @@
 #       desktop/package.json names build/desktop-*, so pack refuses a
 #       WEB_BUILD elsewhere.  It refuses a staged qemu built from another
 #       source than the submodule's gitlink (or QEMU_SRC as it is) and a
-#       staged site that is not site/ and the bsp as they are now, checks
-#       each package's Electron fuses, and makes the .deb depend on the
-#       glibc its qemu needs.
+#       staged site that is not site/ and the bsp as they are now, and
+#       checks each package's Electron fuses.
 #
 # Check the result: xvfb-run -a node tools/desktop-smoke.mjs --app
 #   build/desktop-dist/linux-unpacked/pmb887x-desktop   (or the AppImage)
-#
-# Linux's qemu needs the glibc it was built against or newer, so a release
-# builds on the oldest distribution it supports.
 set -euo pipefail
 
 WEB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -68,27 +75,24 @@ die() { echo "build-desktop: $*" >&2; exit 1; }
 
 TARGET=linux
 if [ "${1:-}" = --target ]; then
-  TARGET="${2:?--target takes linux, win-x64, win-arm64, mac-arm64 or mac-x64}"
+  TARGET="${2:?--target takes linux, linux-x64, linux-arm64, win-x64, win-arm64, mac-arm64 or mac-x64}"
   shift 2
 fi
+if [ "$TARGET" = linux ]; then
+  case "$(uname -m)" in
+    x86_64) TARGET=linux-x64 ;;
+    aarch64) TARGET=linux-arm64 ;;
+    *) die "no desktop package for $(uname -m)" ;;
+  esac
+fi
 case "$TARGET" in
-  linux)
-    OS=linux
-    case "$(uname -m)" in
-      x86_64) ARCH=x64 ;;
-      aarch64) ARCH=arm64 ;;
-      *) die "no desktop package for $(uname -m)" ;;
-    esac
-    QBUILD="$BUILD/desktop-qemu-build"
-    QSTAGE="$BUILD/desktop-qemu"
-    ;;
-  win-x64 | win-arm64 | mac-arm64 | mac-x64)
+  linux-x64 | linux-arm64 | win-x64 | win-arm64 | mac-arm64 | mac-x64)
     OS="${TARGET%-*}"
     ARCH="${TARGET#*-}"
     QBUILD="$BUILD/desktop-qemu-build-$TARGET"
     QSTAGE="$BUILD/desktop-qemu-$TARGET"
     ;;
-  *) die "no target $TARGET (linux, win-x64, win-arm64, mac-arm64, mac-x64)" ;;
+  *) die "no target $TARGET (linux, linux-x64, linux-arm64, win-x64, win-arm64, mac-arm64, mac-x64)" ;;
 esac
 EXE=qemu-system-arm
 [ "$OS" = win ] && EXE=qemu-system-arm.exe
@@ -96,31 +100,49 @@ EXE=qemu-system-arm
 # The shared libraries a Linux desktop able to run Electron has anyway:
 # glibc's, the compiler runtime, zlib, and glib and pixman (GTK, which
 # Electron needs, pulls both in).  libpulse is dlopened by Chromium itself and
-# is on any desktop with sound; the .deb depends on it.  Every other library
-# the binary needs (libslirp, libfdt), and what those need in turn, is
-# shipped in lib/.
+# is on any desktop with sound.  The .deb depends on each.  Every other
+# library the binary needs (libslirp, libfdt), and what those need in turn,
+# is shipped in lib/.
 SYSTEM_LIBS='^(ld-linux.*|libc|libm|libmvec|libdl|librt|libpthread|libresolv|libgcc_s|libstdc\+\+|libatomic|libz|libglib-2\.0|libgobject-2\.0|libgio-2\.0|libgmodule-2\.0|libpixman-1|libpulse|libpulse-simple)\.so'
 
 # the libraries an ELF file needs that are not the system's, with what they
-# need, as paths (resolved as ldd resolves them for the binary)
+# need, as paths in the 24.04 root
 bundled_libs() {
   local bin="$1" todo seen=" " lib name path
-  declare -A where
-  while read -r name path; do where["$name"]="$path"; done \
-    < <(ldd "$bin" | awk '$2 == "=>" && $3 ~ /^\// { print $1, $3 }')
   todo=("$bin")
   while [ ${#todo[@]} -gt 0 ]; do
     lib="${todo[0]}"
     todo=("${todo[@]:1}")
     for name in $(patchelf --print-needed "$lib"); do
       [[ "$name" =~ $SYSTEM_LIBS || "$seen" == *" $name "* ]] && continue
-      path="${where[$name]:-}"
-      [ -n "$path" ] || die "$bin needs $name, which ldd does not find"
+      path="$NOBLE_ROOT/usr/lib/$NOBLE_TRIPLE/$name"
+      [ -f "$path" ] || die "$bin needs $name, which the 24.04 root lacks"
       seen+="$name "
       echo "$path"
       todo+=("$path")
     done
   done
+}
+
+# noble_run <stage>: NOBLE_RUN, the command that runs an ELF file of the
+# stage on the 24.04 root's dynamic linker and libraries alone (stage_linux
+# checks that nothing comes from the host's directories), every symbol bound
+# at start
+noble_run() {
+  local libs="$1/lib:$NOBLE_ROOT/usr/lib/$NOBLE_TRIPLE:$NOBLE_ROOT/usr/lib/$NOBLE_TRIPLE/pulseaudio"
+  local cpu=x86_64
+  [ "$ARCH" = arm64 ] && cpu=aarch64
+  NOBLE_RUN=(env LD_BIND_NOW=1)
+  if [ "$(uname -m)" != "$cpu" ]; then
+    command -v "qemu-$cpu" >/dev/null || die "no qemu-$cpu to run Linux $ARCH's qemu (Debian/Ubuntu: apt install qemu-user)"
+    NOBLE_RUN+=("qemu-$cpu")
+  fi
+  NOBLE_RUN+=("$NOBLE_ROOT/$NOBLE_LDSO" --inhibit-cache --library-path "$libs")
+}
+
+# the newest glibc symbol version ELF files need
+glibc_floor() {
+  llvm-readelf -V "$@" | grep -o 'GLIBC_[0-9.]*' | sed 's/^GLIBC_//' | sort -uV | tail -1
 }
 
 # what the app needs of a qemu: the display, the cell's slirp, the board;
@@ -144,8 +166,13 @@ build_qemu() {
   local args=() want=(CONFIG_PAGE_DISPLAY CONFIG_SLIRP) target=qemu-system-arm env=() triple deps="" tc=""
   case "$OS" in
     linux)
-      args=(--enable-lto --enable-pa)
+      cross_noble "$ARCH"
+      tc="$NOBLE/bin"
+      # by name: configure would take the host's x86_64-linux-gnu-gcc
+      args=(--cross-prefix="$NOBLE_TRIPLE-" --cc="$NOBLE_TRIPLE-cc" --cxx="$NOBLE_TRIPLE-c++"
+        --objcc="$NOBLE_TRIPLE-cc" --enable-lto --enable-pa)
       want+=(CONFIG_AUDIO_PA)
+      deps="$(cat "$NOBLE/.built") | $(clang --version | head -1)"
       ;;
     win)
       cross_llvm_mingw
@@ -209,22 +236,38 @@ build_qemu() {
   rm -rf "$final"
   mv "$QSTAGE" "$final"
   QSTAGE="$final"
+  [ "$OS" != linux ] || noble_wrapper
 }
 
 stage_linux() {
-  local bin="$QSTAGE/qemu-system-arm" lib libs
+  local bin="$QSTAGE/qemu-system-arm" lib libs floor out
   mkdir -p "$QSTAGE/lib"
-  cp "$QBUILD/qemu-system-arm" "$bin"
-  strip --strip-unneeded "$bin"
+  llvm-strip --strip-unneeded -o "$bin" "$QBUILD/qemu-system-arm"
   libs="$(bundled_libs "$bin")"
   for lib in $libs; do
-    cp -L "$lib" "$QSTAGE/lib/"
-    strip --strip-unneeded "$QSTAGE/lib/$(basename "$lib")"
+    llvm-strip --strip-unneeded -o "$QSTAGE/lib/$(basename "$lib")" "$lib"
     patchelf --set-rpath '$ORIGIN' "$QSTAGE/lib/$(basename "$lib")"
   done
   patchelf --set-rpath '$ORIGIN/lib' "$bin"
-  run_checks "$bin"
-  note "qemu: $bin ($(du -h "$bin" | cut -f1); lib/: $(ls "$QSTAGE/lib" | tr '\n' ' '))"
+  floor="$(glibc_floor "$bin" "$QSTAGE"/lib/*.so*)"
+  [ -n "$floor" ] || die "no glibc version found in $bin"
+  [ "$(printf '%s\n' "$floor" "$NOBLE_GLIBC" | sort -V | tail -1)" = "$NOBLE_GLIBC" ] ||
+    die "$bin needs glibc $floor, newer than Ubuntu 24.04's $NOBLE_GLIBC: something of the host's got in"
+  noble_run "$QSTAGE"
+  out="$("${NOBLE_RUN[@]}" --list "$bin")" || die "the 24.04 root's dynamic linker cannot load $bin"
+  ! grep -v -e "=> $NOBLE_ROOT/" -e "=> $QSTAGE/lib/" -e linux-vdso <<<"$out" ||
+    die "$bin loads libraries from outside the 24.04 root and lib/"
+  run_checks "${NOBLE_RUN[@]}" "$bin"
+  note "qemu: $bin ($(du -h "$bin" | cut -f1); glibc $floor; lib/: $(ls "$QSTAGE/lib" | tr '\n' ' '))"
+}
+
+# a wrapper running the staged qemu as stage_linux checks it, for tools that
+# take a qemu (tools/page-proto-check.mjs --qemu)
+noble_wrapper() {
+  noble_run "$QSTAGE"
+  printf '#!/bin/sh\nexec %s%q "$@"\n' "$(printf '%q ' "${NOBLE_RUN[@]}")" "$QSTAGE/qemu-system-arm" \
+    > "$QBUILD/qemu-on-noble"
+  chmod +x "$QBUILD/qemu-on-noble"
 }
 
 stage_win() {
@@ -388,18 +431,40 @@ pack() {
   mkdir -p "$out"
   case "$OS" in
     linux)
-      rm -rf "$out/linux-unpacked" "$out"/*.deb "$out"/*.AppImage
-      # the .deb installs only where qemu's (and Electron's) glibc is
-      local floor deps=()
-      floor="$(objdump -T "$QSTAGE/qemu-system-arm" "$QSTAGE"/lib/*.so* node_modules/electron/dist/electron |
-        grep -o 'GLIBC_[0-9.]*' | sed 's/^GLIBC_//' | sort -uV | tail -1)"
-      [ -n "$floor" ] || die "no glibc version found in the staged qemu"
+      cross_noble "$ARCH"
+      local appimage=x86_64 floor deps=() shl tmp d libdeps=() elves=()
+      [ "$ARCH" = arm64 ] && appimage=arm64
+      dir=linux-unpacked
+      [ "$ARCH" = arm64 ] && dir=linux-arm64-unpacked
+      rm -rf "${out:?}/$dir" "$out"/*-"$NOBLE_DEB".deb "$out"/*-"$appimage".AppImage
+      # unpacked first, so that the .deb's glibc is the one this Electron
+      # and this qemu need
+      "$eb" --linux dir "--$ARCH" --publish never
+      fuses_check "$out/$dir/pmb887x-desktop"
+      mapfile -t elves < <(find "$out/$dir" -type f -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \; -print)
+      floor="$(glibc_floor "${elves[@]}")"
+      [ -n "$floor" ] || die "no glibc version found in $out/$dir"
+      # qemu's libraries as noble's packages name them, at the versions its
+      # symbols need (glibc is the floor above; lib/ ships libslirp and libfdt)
+      tmp="$(mktemp -d)"
+      mkdir "$tmp/debian"
+      printf 'Source: pmb887x-desktop\n\nPackage: pmb887x-desktop\nArchitecture: any\n' > "$tmp/debian/control"
+      shl="$(cd "$tmp" && DEB_HOST_ARCH="$NOBLE_DEB" PATH="$NOBLE/bin:$PATH" dpkg-shlibdeps --admindir="$NOBLE/dpkg" \
+        -l"$NOBLE_ROOT/usr/lib/$NOBLE_TRIPLE" -xlibc6 -xlibslirp0 -xlibfdt1 -O \
+        -e"$QSTAGE/qemu-system-arm" "$QSTAGE"/lib/*.so* 2>"$tmp/err")" ||
+        { cat "$tmp/err" >&2; rm -rf "$tmp"; die "dpkg-shlibdeps failed on $QSTAGE"; }
+      rm -rf "$tmp"
       mapfile -t deps < <(node -p 'require("./package.json").build.deb.depends.join("\n")')
       deps+=("libc6 (>= $floor)")
-      "$eb" --linux deb AppImage "--$ARCH" --publish never "${deps[@]/#/-c.deb.depends=}"
-      dpkg-deb -f "$out"/*.deb Depends | grep -qF "libc6 (>= $floor)" || die "the .deb does not depend on glibc $floor"
-      fuses_check "$out/linux-unpacked/pmb887x-desktop"
-      note "packages: $(cd "$out" && ls -1 ./*.deb ./*.AppImage | xargs du -h | tr '\n' ' ')"
+      IFS=, read -ra libdeps <<<"${shl#shlibs:Depends=}"
+      for d in "${libdeps[@]}"; do deps+=("${d# }"); done
+      "$eb" --prepackaged "$out/$dir" --linux deb AppImage "--$ARCH" --publish never "${deps[@]/#/-c.deb.depends=}"
+      shl="$(dpkg-deb -f "$out"/*-"$NOBLE_DEB".deb Depends)"
+      for d in "${deps[@]}"; do
+        [[ ", $shl, " == *", $d, "* ]] || die "the .deb does not depend on $d"
+      done
+      note "Depends: $shl"
+      note "packages: $(cd "$out" && ls -1 ./*-"$NOBLE_DEB".deb ./*-"$appimage".AppImage | xargs du -h | tr '\n' ' ')"
       ;;
     win)
       dir=win-unpacked

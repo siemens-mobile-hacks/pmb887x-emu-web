@@ -109,6 +109,13 @@ Why the series was based on dsp-lle before the DSP LLE reached master: master al
 - `25c93a1` (2026-09-15) round sixteen, 0081: a key event arriving before wasm_display_init() created its bottom half took the whole module down with "memory access out of bounds" -- qemu_bh_schedule(NULL)'s atomic lands on a valid wasm address and succeeds, so the fault surfaces three dereferences later.  It failed every board of bootcheck on every dist while looking like host memory pressure. Regression test: tools/earlykey.mjs
 - `b2fa7e8` (2026-09-15) round sixteen, 0080: wasm-diag counters that price speculation, the jump cache and arm_rebuild_hflags. Instrumentation only, all of it wasm-gated.  They exist because this round found that the wasm profile's per-function self-time names the wrong function -- see doc/lessons.md "The wasm profile names the wrong function"
 
+## The desktop app's downloads (`scripts/desktop-cross.sh`)
+
+Each pinned by URL and SHA-256 there; doc/native-ui.md section 10 has the build.
+
+- (2026-11-30) Linux: 51 .debs of Ubuntu 24.04 (noble), amd64 and arm64, from the release pocket (InRelease of 2024-04-25, checked against ubuntu-archive-keyring; its sums pin each file): libc6 and libc6-dev 2.39-0ubuntu8, linux-libc-dev 6.8.0-31.31, libgcc-13-dev 13.2.0-23ubuntu4, glib 2.80.0-6ubuntu1, pixman 0.42.2-1build1, libslirp 4.7.0-1ubuntu3, libfdt 1.7.0-2build1, libpulse 16.1+dfsg1-2ubuntu10, zlib 1.3.dfsg-3.1ubuntu2, pcre2 10.42-4ubuntu2, libffi 3.4.6-1build1, and the run-time closure of those libraries.  The Linux qemu builds against them, so it needs glibc 2.38 where the 26.04 host's build needed 2.43; upstream builds its packages on 24.04 too.  The bundled libslirp goes from the host's 4.9.1 to 24.04's 4.7.0
+- (2026-11-29) Windows: llvm-mingw 20261020 and MSYS2's CLANG64/CLANGARM64 packages (clang64.db/clangarm64.db of that day).  macOS: zig 0.17.1, zlib 1.3.2, libffi 3.5.2, glib 2.84.0, pixman 0.46.4, libslirp 4.9.7, rcodesign 0.29.0, libdmg-hfsplus e18579b391
+
 ## bsp (the `bsp/` gitlink; `PMB887X_BSP_REV` before 2026-11-14)
 
 - `e0a5937` (2026-11-30) master, with the qemu merge of smh/master 96ef1208ad, which needs it: keypads as `key-matrix`/`key-switch` devices (4891e41, 103c416), the SK65's expander and slider and a board for the SK65 with Russian keycaps (1dd5490; site/fullflashes.js has its filename rule), SCU CHIPID (1e3e5b1), USART0 DMA (9fe8223).  With the older qemu the boards' keys are not wired

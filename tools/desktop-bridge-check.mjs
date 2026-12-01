@@ -31,11 +31,11 @@ import { CAP, frame, H, probe, Q, Session } from "../desktop/bridge.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WIN = process.platform === "win32";
-const STAGED = { win32: `desktop-qemu-win-${process.arch}`, darwin: `desktop-qemu-mac-${process.arch}` };
+const STAGED = { linux: `desktop-qemu-linux-${process.arch}`, win32: `desktop-qemu-win-${process.arch}`, darwin: `desktop-qemu-mac-${process.arch}` };
 const { values: opt } = parseArgs({
   options: {
     qemu: { type: "string",
-      default: path.join(ROOT, "build", STAGED[process.platform] ?? "desktop-qemu", WIN ? "qemu-system-arm.exe" : "qemu-system-arm") },
+      default: path.join(ROOT, "build", STAGED[process.platform], WIN ? "qemu-system-arm.exe" : "qemu-system-arm") },
     flash: { type: "string", default: path.join(ROOT, "fullflashes/s75_working20060710172101.bin") },
     secs: { type: "string", default: "20" },
   },
