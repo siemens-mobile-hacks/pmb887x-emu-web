@@ -24,8 +24,9 @@
 # PGO=1 (the default) builds both ABIs with a profile and ThinLTO: an
 # instrumented x86_64 build boots the page's presets on Android's bionic on
 # this host (scripts/android-bionic.sh --wrap, tools/android-pgo-train.mjs),
-# and the profile it writes serves arm64 as well, whose hot files match it
-# but for the TCG backend. On the Motorola One 5G Ace it ran stopwatch 6 % and
+# each for PGO_GUEST seconds of guest time, so a loaded host trains on as
+# much of each boot as a quiet one, and the profile it writes serves arm64 as
+# well, whose hot files match it but for the TCG backend. On the Motorola One 5G Ace it ran stopwatch 6 % and
 # the KE970's boot 14 % faster (doc/android.md section 7). The profile is
 # kept until qemu's tree, this script or the training changes; it needs node,
 # debugfs, patchelf and the presets' 470 MB. PGO=0 builds without it.
@@ -89,6 +90,8 @@ PGO=${PGO:-1}
 PGO_DIR="$DEPS/pgo"
 # the page's presets (site/fullflashes.js): board, then each file and its SHA-256
 PRESETS_URL=https://git.siepatch.dev/api/v1/repos/siepatch/fullflashes/raw
+# every preset's boot to its idle home screen, and 15 s or more there
+PGO_GUEST=40
 PGO_TRAIN=(
   "siemens-cx70 CX70v56lg3.bin c09757db1e7ee6c47bfc09bd8e1aa7a8264d71da0969921e7fa92271b57612ff"
   "siemens-el71 EL71v41lg91.bin edd28e68f70071bbed4d25ee396a8d83cb54ee8f5cc2561a394695a68748abe0"
@@ -224,7 +227,7 @@ pgo_profile() {
   mkdir -p "$PGO_DIR/raw"
   qemu_abi "$dir/qemu-build-pgo-gen" "-fprofile-generate=$PGO_DIR/raw" "-fprofile-generate" gen
   "$ROOT/scripts/android-bionic.sh" --wrap "$dir/qemu-build-pgo-gen/qemu-system-arm" "$PGO_DIR/qemu-gen"
-  node "$ROOT/tools/android-pgo-train.mjs" --qemu "$PGO_DIR/qemu-gen" "${train[@]}"
+  node "$ROOT/tools/android-pgo-train.mjs" --qemu "$PGO_DIR/qemu-gen" --guest "$PGO_GUEST" "${train[@]}"
   "$NDK_TC/bin/llvm-profdata" merge -o "$PGO_DIR/qemu.profdata" "$PGO_DIR"/raw/*.profraw
   echo "$key" > "$PGO_DIR/qemu.profdata.key"
 }

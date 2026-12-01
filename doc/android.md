@@ -122,11 +122,15 @@ plain values from `B.s`.
   with 16 KB pages. Google Play would require it, and Android 15+ devices can
   run with 16 KB pages.
 - **PGO and ThinLTO** (`PGO=1`, the default). An instrumented x86_64 build
-  boots the page's six presets (CX70, EL71, SL65, S75, KE800, KE970), 40 s
-  each, on Android 10's bionic on the build host (`scripts/android-bionic.sh
-  --wrap`, `tools/android-pgo-train.mjs`). It runs qemu as the app does:
-  `-display page`, the page's `-accel`, `-audio none` with `REC` on, a
-  credit per frame. Both ABIs are built with the merged profile: arm64's hot
+  boots the page's six presets (CX70, EL71, SL65, S75, KE800, KE970) on
+  Android 10's bionic on the build host (`scripts/android-bionic.sh
+  --wrap`, `tools/android-pgo-train.mjs`), each until its guest clock (the
+  `STATUS` record's) reaches 40 s: every preset's boot to its idle home
+  screen and 15 s or more there. A preset that takes over 300 s of wall time
+  for it fails the build. Guest time, not wall time, so that a loaded host
+  trains on the same span as a quiet one (section 7). It runs qemu as the
+  app does: `-display page`, the page's `-accel`, `-audio none` with `REC`
+  on, a credit per frame. Both ABIs are built with the merged profile: arm64's hot
   files take it as x86_64's do (`cputlb.c` 27 of x86_64's 31 profiled
   functions, `memory.c` 45 of 46, `cpu-exec.c` and `qemu-timer.c` all), the
   TCG backend being what differs. The profile is kept until qemu's tree,
@@ -814,12 +818,28 @@ guest clock). The phone at 72–75 %, on USB, saver off, thermal 0, cpu6 at
   Two profiles of the same tree, trained hours apart, differ by 3 % on the
   KE970 boot: the one trained here for this check, and the one in
   `build/android-deps/pgo` that the 14:42 APK carries.
-- **Why a profile varies:** `tools/android-pgo-train.mjs` runs each preset
+- **Why a profile varies:** `tools/android-pgo-train.mjs` ran each preset
   for 40 s of wall time on a paced guest, so a busy host (this one runs
-  other agents' builds) gets less of each boot into the profile. Stopping
-  each preset at 40 s of guest time (its `STATUS` clock) instead would make
-  the profile depend on the guest alone. Not done: it retrains every
-  build's profile and wants its own A/B.
+  other agents' builds) got less of each boot into the profile. It now
+  stops each preset at 40 s of guest time (below).
+
+**Training by guest time** (2026-11-30). The same instrumented x86_64 build
+on bionic, trained twice by the old rule, 40 s of wall time a preset:
+- **On a quiet host** (load 2–4) every preset reached 39.6–39.9 guest
+  seconds, at real time. Each boot is idle by guest 25 s: the vCPU's CPU per
+  guest second falls under 0.1 by 10–15 s on the EL71 and SL65, 15–20 s on
+  the S75 and KE970, 25 s on the CX70 and KE800. 40 s of guest time is that
+  span plus 15 s or more on the home screen.
+- **Under a parallel build** (`ninja -j32` of qemu, again and again; load
+  17 rising to 55) the guest fell behind: the CX70 got 38.0 guest seconds,
+  the EL71 38.8, the SL65 39.4, the S75 39.9, the KE970 37.5 and the KE800
+  10.6, a quarter of its boot. The two profiles overlap by 91.9 % of their
+  edge counts (`llvm-profdata overlap`), and the loaded one holds 15 % fewer.
+
+Each preset now runs until its `STATUS` clock reaches 40 s, and one that
+needs over 300 s of wall time for it fails the build. In the build's own
+training every preset stops at 40.0 guest seconds. Not measured yet: the
+two-host-load check on the new rule and the A/B of its APK on the Motorola.
 - The preset download (section 5) took 162 s and more on this Wi-Fi on the
   first starts after an install; the window opens at the first guest
   clock, so it does not count.
