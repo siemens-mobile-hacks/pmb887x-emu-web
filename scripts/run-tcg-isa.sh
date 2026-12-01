@@ -138,8 +138,8 @@ elif [ ! -d "$ROOT/site/dist" ]; then
   [ "$WASM" = "1" ] && { echo "!! wasm leg forced but site/dist missing"; fail=1; } \
                     || echo "== wasm leg skipped (no site/dist)"
 elif ! (cd "$ROOT/tools" && node -e 'require.resolve("playwright-core")' 2>/dev/null); then
-  [ "$WASM" = "1" ] && { echo "!! wasm leg forced but the tools' packages are missing (npm ci -w tools)"; fail=1; } \
-                    || echo "== wasm leg skipped (no tools' packages: npm ci -w tools)"
+  [ "$WASM" = "1" ] && { echo "!! wasm leg forced but the tools' packages are missing (npm ci at the repository root)"; fail=1; } \
+                    || echo "== wasm leg skipped (no tools' packages: npm ci at the repository root)"
 else
   PORT_TCG="${PORT_TCG:-8093}"
   IMG="$(mktemp "$ROOT/site/dist/tcgisa-run.XXXXXX.bin")"
