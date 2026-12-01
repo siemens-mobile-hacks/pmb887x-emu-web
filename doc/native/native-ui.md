@@ -712,10 +712,10 @@ are downloads pinned by URL and SHA-256 (`platforms/desktop/scripts/desktop-cros
     `pmb887x-desktop` (`desktopName`).
   - Section `otherosfs`, as Debian files qemu-system; the copyright file
     (`platforms/desktop/debian-copyright`, which `build.deb.fpm` adds and
-    the build checks for) names the app's copyright holder and the
-    licenses of what it bundles (qemu, libslirp, libfdt, Electron). The
-    app's own license is not set yet: the repository has none, so the
-    control file still says `License: unknown`.
+    the build checks for) names the app's copyright holder, its license
+    (GPLv2, `LICENSE`) and the licenses of what it bundles (qemu,
+    libslirp, libfdt, Electron). The control file's `License` is
+    `package.json`'s `GPL-2.0-only`.
   - On Windows `build.copyright` is the exe's LegalCopyright, and the
     shortcut's description is `package.json`'s "Siemens and LG phone
     emulator".
