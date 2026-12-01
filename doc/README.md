@@ -6,19 +6,54 @@ closed ideas to grep before trying anything), then
 [wasm-fast-paths.md](web/wasm-fast-paths.md) for what the fork changes for
 speed. Everything else is reference.
 
+## Building
+
+`make` at the repository root lists the targets: `web` and `web-release`
+(the page into `dist/`), `serve` and `serve-stop` (`dist/` in docker with
+the GPRS gateway and the relay, https on the LAN), one `desktop-<os>-<arch>`
+per desktop package (`linux-x64`, `linux-arm64`, `win-x64`, `win-arm64`,
+`mac-arm64`, `mac-x64`), and `android` and `android-release`. Each runs a
+script under `platforms/`, whose header has the details; environment
+variables such as `PGO=0` pass through.
+
+## The docs
+
+At the top, what holds for every platform:
+
+| Doc | What it covers |
+|---|---|
+| [architecture.md](architecture.md) | How the browser emulator works: the wasm engine, the build pipeline from the `qemu-wasm/` submodule, what the fork adds, the page, native reference builds, the testing ladder |
+| [lessons.md](lessons.md) | Platform facts and traps: the timing model's reasons, the io-recompile rewind, the emscripten runtime, wasm and V8, backend and device design, measuring, gates, shell traps |
+| [page-protocol.md](page-protocol.md) | The wire protocol between `-display page` and the host: framing, messages, the `STATUS` record, caps, how the host mirrors keys and card commands |
+
+[`ui/`](ui/), the page's UI:
+
+| Doc | What it covers |
+|---|---|
+| [ui.md](ui/ui.md) | The page's UI (`site/ui/`): how it is built on app.js's bridge, the modules, layouts, the run's life, navigation and keys, test hooks, what it remembers, decisions and known gaps |
+| [keypad-photos/](ui/keypad-photos/) | Photos of the real keypads that the page's keyboards and legends are drawn from |
+
+[`web/`](web/), the page in the browser and its wasm engine:
+
 | Doc | What it covers |
 |---|---|
 | [performance.md](web/performance.md) | **Where the perf work stands**: target and binding rules, the timing model, scenebench scenes, the paired free-run A/B and the boot A/B, profiling, lockstep and checkers, the cost model, closed ideas, open issues, history since the DSP LLE |
 | [wasm-fast-paths.md](web/wasm-fast-paths.md) | Every fork change in `qemu-wasm/` that exists only for speed: where it is, what it buys, how to remove it, and what was returned to upstream |
-| [lessons.md](lessons.md) | Platform facts and traps: the timing model's reasons, the io-recompile rewind, the emscripten runtime, wasm and V8, backend and device design, measuring, gates, shell traps |
 | [diagnostics.md](web/diagnostics.md) | **The tooling**: page URL params, the environment variables qemu reads, wasm exports, which script does what, native trace runs |
 | [gsm-network.md](web/gsm-network.md) | The optional GSM network: qemu's built-in cell in the page, where it runs and what it costs, which boards get it, what is not supported |
+| [gsm-relay.md](web/gsm-relay.md) | SMS, USSD and calls for the cell: `gsm-bts relay=`, the relay server behind it, and the page's online network between pages |
+| [sd-card.md](web/sd-card.md) | The memory card: upstream's card stack, the fork's card assist that makes the firmware see a changed card, the page's card image and folder |
 | [android-emulator.md](web/android-emulator.md) | An arm64 Android emulator and an arm64 Linux Chromium under qemu-user, both inside the container: what works, and why they were too slow for profiling (2026-11-10). A phone over adb is used instead ([performance.md](web/performance.md), "On a phone") |
-| [architecture.md](architecture.md) | How the browser emulator works: the wasm engine, the build pipeline from the `qemu-wasm/` submodule, what the fork adds, the page, native reference builds, the testing ladder |
-| [ui.md](ui/ui.md) | The page's UI (`site/ui/`): how it is built on app.js's bridge, the modules, layouts, the run's life, navigation and keys, test hooks, what it remembers, decisions and known gaps |
+
+[`native/`](native/), the page over a native qemu: the desktop and Android apps:
+
+| Doc | What it covers |
+|---|---|
 | [native-ui.md](native/native-ui.md) | The page as the native build's UI in Electron (`platforms/desktop/`): qemu's `-display page` over a socket, the page's native engine (`site/engine/engine-native.js`), capabilities that drop what upstream's qemu lacks, packaging, the roadmap and open questions |
 | [android.md](native/android.md) | The same page and native qemu as an Android app (built 2026-11-29, working on two phones, its speed still to measure): a WebView shell with a Kotlin host (`platforms/android/`), an NDK build of qemu checked on Android's bionic, sound played by the page from qemu's mix, pause off screen, signed APKs, what is left |
-| [page-protocol.md](page-protocol.md) | The wire protocol between `-display page` and the host: framing, messages, the `STATUS` record, caps, how the host mirrors keys and card commands |
+
+`s75-ui-handoff/` is the UI's design handoff. It is kept out of git, so a
+clone does not have it; links into it may not resolve.
 
 ## Sources and pins
 
@@ -60,7 +95,7 @@ Fixes to upstream code that stay on `wasm-browser-port`: they never go on `ui` a
 | `platforms/web/scripts/ninja-fast.sh` | incremental rebuild + deploy to `site/dist`, or to `$WEB_DIST` |
 | `scripts/gate.sh quick\|keep\|close` | builds the native references from `qemu-wasm/` as checked out, then every correctness gate, run concurrently, one verdict table |
 | `scripts/gate.sh lint` | the static checks, no builds, seconds: unit tests, `bash -n`, `node --check`, `py_compile`, the page's lists, the compose files, the docs' links (`tools/checks/doclinks.mjs`), the layers' boundaries (`tools/checks/boundaries.mjs`), `make -n` of each Makefile target |
-| `scripts/gate.sh apps` | the page (`quick`), the desktop app and the Android app (doc/native/android.md, "Testing without the phone") built with `PGO=0` and checked side by side; not alongside a release build |
+| `scripts/gate.sh apps` | the page (`quick`), the desktop app and the Android app ([android.md](native/android.md), "Testing without the phone") built with `PGO=0` and checked side by side; not alongside a release build |
 | `tools/perf/swab.sh` | paired free-run A/B of two dists built with `tools/perf/freerun.diff` |
 | `tools/perf/bootab.sh` | paired boot A/B of two dists, paced as on the page |
 | `tools/checks/lockstep-wasm.mjs` | wasm vs native value lockstep; refuses a reference built from other sources |
