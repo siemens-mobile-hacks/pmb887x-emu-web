@@ -3,7 +3,7 @@
 	url = https://github.com/siemens-mobile-hacks/pmb887x-emu
 	branch = master
 [submodule "qemu"]
-	path = qemu
+	path = qemu-wasm
 	url = https://github.com/Azq2/qemu-pmb887x
 	branch = wasm-browser-port
 [submodule "bsp"]
@@ -18,3 +18,8 @@
 	path = gsmrelay
 	url = https://github.com/siemens-mobile-hacks/gsmrelay
 	branch = main
+[submodule "qemu-native"]
+	path = qemu-native
+	url = https://github.com/siemens-mobile-hacks/qemu-pmb887x
+	branch = ui
+	shallow = true
