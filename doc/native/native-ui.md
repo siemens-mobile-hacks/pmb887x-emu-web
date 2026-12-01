@@ -525,7 +525,10 @@ drive it too.
   port is one run.
 - **Downloads.** Export, the serial log, screenshots and recordings stay
   `<a download>` blobs; Electron asks where to save them, in Downloads
-  first, then in the folder the last save went to.
+  first, then in the folder the last save went to. The dialog's title
+  says what is saved ("Save screenshot", "Save flash", …, from the file
+  name). The folder picker's "Select where this site can save changes"
+  is Chromium's own, which Electron has no option for.
   `PMB_DOWNLOAD_DIR` saves without asking, for tools. How each one ended
   reaches the page (`pmbNative.onSaved`: the name typed and its folder, or
   why it failed: no permission, the folder gone, the disk full): a save

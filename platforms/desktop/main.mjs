@@ -100,6 +100,19 @@ async function whyNotSaved(file, size) {
 // the folder the last save went to, where the next save dialog opens
 let saveDir = null;
 
+// The save dialog's title, from the page's file name (app.js names them):
+// left alone, it was the blob: URL the save came from
+function saveTitle(name) {
+  const n = name.toLowerCase();
+  if (n.endsWith(".png")) return "Save screenshot";
+  if (n.endsWith(".mp4") || n.endsWith(".webm")) return "Save recording";
+  if (n.endsWith(".log")) return "Save serial log";
+  if (n.endsWith(".cfi-efa")) return "Save EFA sidecar";
+  if (n.endsWith(".img")) return "Save memory card image";
+  if (n.endsWith(".bin")) return "Save flash";
+  return "Save file";
+}
+
 // every run not yet cleaned up, for the app's quit
 const sessions = new Set();
 
@@ -277,7 +290,10 @@ app.whenReady().then(() => {
   };
   session.defaultSession.on("will-download", (e, item, wc) => {
     if (DOWNLOAD_DIR) item.setSavePath(path.join(DOWNLOAD_DIR, item.getFilename()));
-    else item.setSaveDialogOptions({ defaultPath: path.join(saveDir ?? downloadsDir(), item.getFilename()) });
+    else {
+      item.setSaveDialogOptions({ title: saveTitle(item.getFilename()),
+        defaultPath: path.join(saveDir ?? downloadsDir(), item.getFilename()) });
+    }
     item.once("done", async (_, state) => {
       if (state === "cancelled") return;
       const file = item.getSavePath();
