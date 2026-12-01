@@ -208,8 +208,10 @@ function setupRows() {
     row({ label: "SIM & network", test: "row-sim", value: simValue(), chev: true, onClick: () => U.open(U.layout === "desktop" ? "simadv" : "sim") }),
     row({ label: "Advanced", test: "row-adv", value: advChanged() ? "Changed" : "Default", chev: true,
       onClick: () => U.open(U.layout === "desktop" ? "simadv" : "adv", { focus: "adv" }) }),
-    s.soundSupported ? row({ kind: "check", on: s.soundOn, label: "Sound", test: "sound", value: s.soundOn ? "On" : "Off",
-      onClick: () => B.setSound(!s.soundOn) }) : null,
+    // Sound keeps its place while the apps' qemu is probed: under wine that
+    // took seconds, and the rows below jumped as it came in
+    s.soundSupported || s.capsPending ? row({ kind: "check", on: s.soundOn, label: "Sound", test: "sound",
+      value: s.soundSupported ? (s.soundOn ? "On" : "Off") : null, disabled: !s.soundSupported, onClick: () => B.setSound(!s.soundOn) }) : null,
     s.micSupported ? row({ kind: "check", on: S.set.mic, label: "Mic", test: "mic", value: S.set.mic ? "On" : "Off",
       onClick: () => { S.set.mic = !S.set.mic; saveSettings(S.set); U.invalidate(); } }) : null,
     row({ label: "Keyboard", test: "row-kbd", value: kbdName, chev: true, onClick: () => U.open("kbd") }),

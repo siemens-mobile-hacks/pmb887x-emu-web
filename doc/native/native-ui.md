@@ -432,7 +432,9 @@ now says, in plain values: `micSupported`, `soundSupported`, `cardLive`,
 before any run, because the pre-start rows (Mic, Sound) depend on them: it
 runs the binary once with `-machine none -display page,…`, reads the
 `HELLO`, and kills it. The display says hello before it looks for a screen,
-so the probe needs no board or firmware.
+so the probe needs no board or firmware. Until it answers (`B.s.capsPending`)
+the Sound row keeps its place, greyed, so the rows under it do not move
+when it comes in: under wine the probe took seconds.
 
 | Cap | Removed from the UI when missing | Upstream qemu |
 |---|---|---|

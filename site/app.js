@@ -4033,6 +4033,8 @@ const uiBridge = {
       recording: !!recorder, recSupported,
       soundOn, micOn: mic.on, micPending: !!mic.pending,
       micSupported: running ? !!emu?.micPut : !NATIVE || nativeCap(NATIVE_CAP_MIC),
+      // the apps' qemu not probed yet: the rows that follow its caps aren't known
+      capsPending: NATIVE && !nativeInfo && !capsFailed,
       // a native qemu without the mute hook plays whatever the switch says
       soundSupported: running ? emu?.kind !== "native" || emu.pageAudio || !!emu.setMuted
         : !NATIVE || !!nativeInfo?.pageAudio || nativeCap(NATIVE_CAP_MUTE),
