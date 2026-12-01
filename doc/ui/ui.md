@@ -84,7 +84,8 @@ for "!"). A character no key cycles through, such as `$`, `;` or `{`, is
 picked from the phone's `*` symbol picker; a capital is typed with the
 phone's `#` case key, and Backspace presses the erase key. While typing is
 on, `-`, `=`, `/` and `` ` `` type their characters; volume, `#` and `*`
-stay on the numpad.
+stay on the numpad. The S75's and EL71's symbol picker has no `` ` ``, so
+there it types nothing, as Help says.
 
 The tables and pickers are read off the firmware and kept with the keypads
 in `site/features/keyboards.js`, per keyboard and language, along with how

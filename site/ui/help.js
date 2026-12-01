@@ -14,7 +14,8 @@ const KEYS = [
   ["Play", "F6"], ["PTT", "F7"], ["Camera", "F8"], ["Browser", "F9"], ["Music", "On screen only"],
 ];
 const DIGITS = "Digits are 0–9. The numpad keeps the phone's layout: its 7 8 9 press 1 2 3.";
-const TYPING_KEYS = "While typing, - = / and ` type their characters; volume, # and * move to the numpad.";
+// the S75's and EL71's symbol picker has no "`" (keyboards.js), so there it types nothing
+const TYPING_KEYS = "While typing, - = / and ` type their characters (` where the phone has one); volume, # and * move to the numpad.";
 const works = () => worksWords(U.s);
 const NOT_YET = "Camera, vibration, key clicks, SRT, IrDA, Bluetooth, FM radio on the EL71, MP3 on the S75.";
 
