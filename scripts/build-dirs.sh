@@ -5,10 +5,10 @@
 #   WASM_DEPS        the emsdk + wasm64 dependency stack (default $WEB_BUILD/deps)
 #   QEMU_NATIVE_BUILD      the native JIT reference build, the binary of
 #                          run-native.sh, the gate and the lockstep a-side
-#                          (default $WEB_BUILD/qemu-native-build); built from
+#                          (default $WEB_BUILD/qemu-ref-build); built from
 #                          qemu-wasm/ (QEMU_SRC_DIR), not from qemu-native/
 #   QEMU_NATIVE_TCI_BUILD  the native TCI build with plugins, the lockstep
-#                          b-side (default $WEB_BUILD/qemu-native-tci-build)
+#                          b-side (default $WEB_BUILD/qemu-ref-tci-build)
 #   TEST_PLUGINS_DIR the test plugins insncount.so and lockstep.so (default
 #                    $WEB_BUILD/test-plugins)
 #   PMB887X_BSP_DIR  the bsp checkout (default the bsp/ submodule); every
@@ -33,8 +33,8 @@ done
 unset _v
 BUILD="${WEB_BUILD:-$WEB_DIR/build}"
 DEPS_ROOT="${WASM_DEPS:-$BUILD/deps}"
-NATIVE_BUILD="${QEMU_NATIVE_BUILD:-$BUILD/qemu-native-build}"
-NATIVE_TCI_BUILD="${QEMU_NATIVE_TCI_BUILD:-$BUILD/qemu-native-tci-build}"
+NATIVE_BUILD="${QEMU_NATIVE_BUILD:-$BUILD/qemu-ref-build}"
+NATIVE_TCI_BUILD="${QEMU_NATIVE_TCI_BUILD:-$BUILD/qemu-ref-tci-build}"
 PLUGINS_DIR="${TEST_PLUGINS_DIR:-$BUILD/test-plugins}"
 BSP_DIR="${PMB887X_BSP_DIR:-$WEB_DIR/bsp}"
 QEMU_SRC_DIR="${QEMU_SRC:-$WEB_DIR/qemu-wasm}"

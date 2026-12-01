@@ -5,7 +5,7 @@
 //
 // Environment, in a checkout only (a packaged app runs what it was packed
 // with): PMB_QEMU the qemu-system-arm to run (default
-// build/qemu-native-build's); PMB_SITE the page's directory; PMB_AUDIO an
+// build/qemu-ref-build's); PMB_SITE the page's directory; PMB_AUDIO an
 // -audio value (default: qemu's own choice, or none when the page plays the
 // sound, bridge.mjs probe()); PMB_DEV=1 lets a ?qargs=/?env= experiment
 // through and opens DevTools. Packaged too: PMB_AUDIO=none, and
@@ -29,7 +29,7 @@ const devEnv = (name) => (app.isPackaged ? undefined : process.env[name] || unde
 const SITE = path.resolve(devEnv("PMB_SITE")
   ?? (app.isPackaged ? path.join(process.resourcesPath, "site") : path.join(HERE, "..", "site")));
 const QEMU = path.resolve(devEnv("PMB_QEMU")
-  ?? (app.isPackaged ? path.join(process.resourcesPath, "qemu", EXE) : path.join(HERE, "..", "build", "qemu-native-build", EXE)));
+  ?? (app.isPackaged ? path.join(process.resourcesPath, "qemu", EXE) : path.join(HERE, "..", "build", "qemu-ref-build", EXE)));
 const AUDIO = devEnv("PMB_AUDIO") ?? (process.env.PMB_AUDIO === "none" ? "none" : null);
 const DEV = devEnv("PMB_DEV") === "1";
 const DOWNLOAD_DIR = process.env.PMB_DOWNLOAD_DIR || null;

@@ -400,7 +400,7 @@ mirrors for the node tools: under `build/`, or `$WEB_BUILD` when set, with
 `QEMU_NATIVE_BUILD`, `QEMU_NATIVE_TCI_BUILD` and `TEST_PLUGINS_DIR` (the
 test plugins, `test-plugins/`) for each one alone.
 
-- `scripts/build-native.sh` → `build/qemu-native-build/` (real TCG JIT,
+- `scripts/build-native.sh` → `build/qemu-ref-build/` (real TCG JIT,
   built from `qemu-wasm/` as it is checked out, uncommitted edits included —
   the very tree the wasm builds compile; the emscripten parts are inert)
   — much faster than wasm; used by the test suite, the lockstep
@@ -408,7 +408,7 @@ test plugins, `test-plugins/`) for each one alone.
   to the binary, and `tools/checks/lockstep-wasm.mjs` refuses a reference whose
   stamp is missing or differs from the dist's (`--no-ref-check` for a
   deliberate cross-version comparison, `--a-bin` for another build).
-- `scripts/build-native-tci.sh` → `build/qemu-native-tci-build/`, native
+- `scripts/build-native-tci.sh` → `build/qemu-ref-tci-build/`, native
   TCI with plugins force-enabled (the lockstep b-side), from the same
   source.
 - `scripts/run-native.sh` — launcher mirroring the web boot recipe's

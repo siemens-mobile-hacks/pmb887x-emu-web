@@ -27,17 +27,17 @@ function nodeDirs(set) {
 test("build-dirs: the unset defaults are all under build/", () => {
   const r = path.resolve(ROOT);
   assert.equal(shellDirs({}),
-    [`${r}/build`, `${r}/build/qemu-native-build`, `${r}/build/qemu-native-tci-build`, `${r}/build/test-plugins`].join("|"));
+    [`${r}/build`, `${r}/build/qemu-ref-build`, `${r}/build/qemu-ref-tci-build`, `${r}/build/test-plugins`].join("|"));
 });
 
 test("build-dirs: the test plugins follow WEB_BUILD", () => {
-  assert.equal(shellDirs({ WEB_BUILD: "/x" }), "/x|/x/qemu-native-build|/x/qemu-native-tci-build|/x/test-plugins");
+  assert.equal(shellDirs({ WEB_BUILD: "/x" }), "/x|/x/qemu-ref-build|/x/qemu-ref-tci-build|/x/test-plugins");
 });
 
 test("build-dirs: a relative directory is made absolute from the current directory", () => {
   const cwd = process.cwd();
   assert.equal(shellDirs({ WEB_BUILD: "rel" }),
-    [`${cwd}/rel`, `${cwd}/rel/qemu-native-build`, `${cwd}/rel/qemu-native-tci-build`, `${cwd}/rel/test-plugins`].join("|"));
+    [`${cwd}/rel`, `${cwd}/rel/qemu-ref-build`, `${cwd}/rel/qemu-ref-tci-build`, `${cwd}/rel/test-plugins`].join("|"));
 });
 
 function shellSources(set) {

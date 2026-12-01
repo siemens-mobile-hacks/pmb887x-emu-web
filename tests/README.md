@@ -37,7 +37,7 @@ The lockstep harness is documented below.
 ## Running
 
 ```bash
-scripts/build-native.sh          # build/qemu-native-build/qemu-system-arm (WEB_BUILD, QEMU_NATIVE_BUILD)
+scripts/build-native.sh          # build/qemu-ref-build/qemu-system-arm (WEB_BUILD, QEMU_NATIVE_BUILD)
 bash scripts/sync-bsp.sh         # the bsp/ submodule, at its gitlink
 
 node tests/run.mjs               # ~1 min (see defaults below)

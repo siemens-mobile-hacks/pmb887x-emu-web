@@ -5,8 +5,8 @@
 #   scripts/build-native.sh tci   TCI  -> $QEMU_NATIVE_TCI_BUILD/qemu-system-arm
 #                                 (scripts/build-native-tci.sh runs this)
 #
-# The directories come from scripts/build-dirs.sh: build/qemu-native-build
-# and build/qemu-native-tci-build unless WEB_BUILD or the two variables
+# The directories come from scripts/build-dirs.sh: build/qemu-ref-build
+# and build/qemu-ref-tci-build unless WEB_BUILD or the two variables
 # move them.
 #
 # Builds the qemu-wasm/ submodule as it is checked out — the very tree the wasm

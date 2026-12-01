@@ -18,7 +18,7 @@
 //                      [--keep]   (keep run dirs under /tmp)
 //
 // Env: QEMU_BIN + BOARDS_DIR are forwarded to run-native.sh (defaults: the
-// JIT build of tools/lib/build-dirs.mjs, build/qemu-native-build unless
+// JIT build of tools/lib/build-dirs.mjs, build/qemu-ref-build unless
 // WEB_BUILD or QEMU_NATIVE_BUILD moves it, + the bsp/ submodule of this
 // workspace). The insncount plugin comes from TEST_PLUGINS_DIR likewise.
 //

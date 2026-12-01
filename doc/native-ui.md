@@ -617,7 +617,7 @@ are downloads pinned by URL and SHA-256 (`scripts/desktop-cross.sh`).
   it, with PGO and ThinLTO (the next item). Built in
   `build/desktop-qemu-build-linux-<arch>`, stripped into
   `build/desktop-qemu-linux-<arch>`; the other builds (the native
-  reference build, `build/qemu-native-build`) are untouched. The libraries
+  reference build, `build/qemu-ref-build`) are untouched. The libraries
   a desktop that runs Electron may lack (libslirp, libfdt) go into `lib/`
   beside it, from the root, through an `$ORIGIN` rpath. Glibc, libgcc,
   zlib, glib, pixman and libpulse are the system's; the .deb depends on

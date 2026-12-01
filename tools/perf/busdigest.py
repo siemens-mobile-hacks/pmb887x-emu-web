@@ -15,7 +15,7 @@
 # running sum of the cycles handed to dsp_bus_advance().  Two builds whose
 # bus timing is the same print the same lines on a deterministic boot:
 #
-#   python3 tools/perf/busdigest.py qemu && ninja -C build/qemu-native-build qemu-system-arm
+#   python3 tools/perf/busdigest.py qemu && ninja -C build/qemu-ref-build qemu-system-arm
 #   QEMU_BIN=<copy of it> MONITOR=none DISPLAY_MODE=none timeout 150 scripts/run-native.sh \
 #     fullflashes/<board>.bin -rtc base=2000-01-01T00:00:00,clock=vm 2> new.err
 #   # the same for the reference tree, then compare the common prefix of

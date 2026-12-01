@@ -548,7 +548,7 @@ A/B takes minutes and resolves ~1 %: add a temporary `g_test` to
 `hw/arm/pmb887x/dsp/tests/tcg.c` that sets the unit test's core to the real
 operating point (take it from a census) and times a few million iterations
 with `g_get_monotonic_time()`, then
-`ninja -C build/qemu-native-build test-pmb887x-dsp-tcg` and run it with
+`ninja -C build/qemu-ref-build test-pmb887x-dsp-tcg` and run it with
 `-p <test path>` on one pinned core. Knocking out a part (results invalid,
 timing only) prices it. The 2026-11-09 35BE work went 64 -> 32 ns this way
 before its first browser run, and the browser confirmed it (History). Check
@@ -611,8 +611,8 @@ bash scripts/gate.sh close --dist dist-x           # before the last commit of a
   24 s (37 s under icount) with hard digests and serial identical and 246
   soft E/SDRAM differences (227 under icount; the soft drift is by design,
   see What lockstep-wasm compares).
-- **The reference is stamped.** It is `build/qemu-native-build`
-  (`$WEB_BUILD/qemu-native-build` or `$QEMU_NATIVE_BUILD` when set:
+- **The reference is stamped.** It is `build/qemu-ref-build`
+  (`$WEB_BUILD/qemu-ref-build` or `$QEMU_NATIVE_BUILD` when set:
   `scripts/build-dirs.sh`).
   `scripts/build-native.sh` writes `qemu-source.txt` (HEAD plus a diff hash,
   from `scripts/qemu-source-id.sh`), and every wasm deploy writes the same
@@ -729,7 +729,7 @@ host-side writeback). GSM and audio left the page leg in `8275b61`.
 ### DSP unit tests
 
 ```bash
-ninja -C build/qemu-native-build test-pmb887x-dsp-tcg && build/qemu-native-build/test-pmb887x-dsp-tcg
+ninja -C build/qemu-ref-build test-pmb887x-dsp-tcg && build/qemu-ref-build/test-pmb887x-dsp-tcg
 ```
 
 - **Source:** `hw/arm/pmb887x/dsp/tests/tcg.c`.

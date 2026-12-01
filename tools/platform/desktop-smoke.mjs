@@ -16,7 +16,7 @@
 // own %TEMP% (wine sets TEMP from its registry), the downloads are saved by
 // the app (PMB_DOWNLOAD_DIR), not into Playwright's host folder, and the app
 // is quit by closing its window, which wine needs where Linux takes SIGTERM.
-// --qemu defaults to build/qemu-native-build's binary (it needs -display
+// --qemu defaults to build/qemu-ref-build's binary (it needs -display
 // page), --flash to tools/testflash.local.json's fullflash (an S75 dump: the
 // key check presses that phone's keys). The shell runs with -audio none,
 // Chromium's sandbox off (a container has no setuid sandbox) and a profile
@@ -58,7 +58,7 @@ if (APP && a.opt("qemu")) {
   console.error("desktop-smoke: --qemu is for a checkout; a packaged app (--app) runs its own qemu");
   process.exit(2);
 }
-const QEMU = APP ? null : path.resolve(a.opt("qemu", path.join(ROOT, "build", "qemu-native-build", "qemu-system-arm")));
+const QEMU = APP ? null : path.resolve(a.opt("qemu", path.join(ROOT, "build", "qemu-ref-build", "qemu-system-arm")));
 const FLASH = path.resolve(ROOT, a.opt("flash", (() => {
   try { return JSON.parse(fs.readFileSync(path.join(TOOLS, "testflash.local.json"), "utf8")).fullflash; }
   catch { return "fullflashes/s75_working20060710172101.bin"; }

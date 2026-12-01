@@ -9,7 +9,7 @@
 //       [--board siemens-s75] [--exit-flash PATH] [--exit-board siemens-s65]
 //       [--caps 0x77f] [--secs 90] [--mute] [--verbose]
 //
-//   --qemu     the binary (default build/qemu-native-build/qemu-system-arm)
+//   --qemu     the binary (default build/qemu-ref-build/qemu-system-arm)
 //   --exit-flash, --exit-board
 //              an image that crashes with a Firmware EXIT dump on its serial
 //              port (default the broken S66 of tools/checks/exitcheck.mjs): the S75
@@ -83,7 +83,7 @@ const TOKEN = WIN ? crypto.randomBytes(16).toString("hex") : "";
 opt.qemu ??= phone
   ? path.join(ROOT, "build/android-qemu", phone.sh("getprop ro.product.cpu.abi") || "arm64-v8a", "libqemu-system-arm.so")
   : WIN ? path.join(ROOT, `build/desktop-qemu-win-${process.arch}`, "qemu-system-arm.exe")
-  : path.join(ROOT, "build/qemu-native-build/qemu-system-arm");
+  : path.join(ROOT, "build/qemu-ref-build/qemu-system-arm");
 const DEADLINE_MS = Number(opt.secs) * 1000;
 const WANT_CAPS = Number(opt.caps);
 const BOARDS = process.env.PMB887X_BSP_DIR

@@ -28,7 +28,7 @@ Manual:
 
 ```bash
 make -C tests/tcg-isa                                   # tcgisa.bin + tcgisa-wasm.bin
-build/qemu-native-build/qemu-system-arm -M versatilepb \
+build/qemu-ref-build/qemu-system-arm -M versatilepb \
     -kernel tests/tcg-isa/tcgisa.bin -semihosting \
     -display none -monitor none -serial file:/tmp/ser.log
 ```

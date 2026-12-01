@@ -169,7 +169,7 @@ the wasm builds; it runs the page's vcpu-timers clock, so it waits for
 wall time where the page would):
 
 ```bash
-scripts/build-native.sh                          # qemu-wasm/ as checked out → build/qemu-native-build (see below)
+scripts/build-native.sh                          # qemu-wasm/ as checked out → build/qemu-ref-build (see below)
 scripts/run-native.sh fullflashes/s75_working20060710172101.bin
 # LG (device auto-inferred; the EFA block is picked up from
 # <fullflash>.cfi-efa next to the flash — keep them together):
@@ -206,8 +206,8 @@ cover.
 The build directories are set in `scripts/build-dirs.sh`, and the node
 tools read the same settings from `tools/lib/build-dirs.mjs`. `WEB_BUILD`
 (default `build/`) moves all of them: `qemu-wasm64/`, `deps/` (or
-`WASM_DEPS`), the JIT build `qemu-native-build/` (or `QEMU_NATIVE_BUILD`)
-and the TCI build `qemu-native-tci-build/` (or `QEMU_NATIVE_TCI_BUILD`),
+`WASM_DEPS`), the JIT build `qemu-ref-build/` (or `QEMU_NATIVE_BUILD`)
+and the TCI build `qemu-ref-tci-build/` (or `QEMU_NATIVE_TCI_BUILD`),
 and the test plugins `test-plugins/` (or `TEST_PLUGINS_DIR`); a relative
 path is taken from the current directory. Set them in the environment of
 the builds and of the scripts, tests and tools that run the binaries. `QEMU_BIN` (`QEMU_JIT`/`QEMU_TCI`, `--a-bin`/`--b-bin`)
