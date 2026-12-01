@@ -514,6 +514,10 @@ drive it too.
 - **Serving the page.** `site/` is served from a privileged `app://` scheme
   with the headers nginx sends (`platforms/web/deploy/nginx/site.conf`), COOP and COEP
   included, so the page behaves as it does on the web.
+- **The window's title** is the installed app's name, `package.json`'s
+  `productName` ("pmb887x emulator", `app.getName()`), as the launcher,
+  the Start menu and the installer call it; the page's `<title>` does not
+  replace it (`page-title-updated`). The web tab keeps the page's title.
 - **No menu.** Electron's default menu, with its reload (which ended a
   running phone) and DevTools shortcuts, is replaced: no menu on Linux and
   Windows, where Ctrl+Q still quits (`before-input-event`), and on macOS

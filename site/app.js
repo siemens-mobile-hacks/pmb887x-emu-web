@@ -3976,7 +3976,7 @@ if (selectedPreset) syncKeyboardToDevice(inferDevice(selectedPreset.files[0]));
 
 if (!crossOriginIsolated && !NATIVE) diagnoseIsolation();
 if (NATIVE) {
-  // the desktop window's title bar shows the page's title: no WebAssembly here
+  // no WebAssembly here (the desktop window keeps the app's own name)
   document.title = document.title.replace(" (WASM)", "");
   probeNative();
 }

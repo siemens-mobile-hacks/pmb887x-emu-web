@@ -214,6 +214,9 @@ function createWindow() {
     height: 880,
     minWidth: 360,
     minHeight: 560,
+    // the installed app's name (package.json productName), as the launcher,
+    // Start menu and installer call it, not the page's <title>
+    title: app.getName(),
     backgroundColor: "#000000",
     autoHideMenuBar: true,
     webPreferences: {
@@ -223,6 +226,7 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
+  win.on("page-title-updated", (e) => e.preventDefault());
   // links out of the page (help, sources) open in the browser
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) shell.openExternal(url);
