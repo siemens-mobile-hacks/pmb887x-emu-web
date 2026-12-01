@@ -717,6 +717,10 @@ are downloads pinned by URL and SHA-256 (`platforms/desktop/scripts/desktop-cros
     (GPLv2, `LICENSE`) and the licenses of what it bundles (qemu,
     libslirp, libfdt, Electron). The control file's `License` is
     `package.json`'s `GPL-2.0-only`.
+  - The changelog is `platforms/desktop/debian-changelog`
+    (`--deb-changelog` in `build.deb.fpm`; fpm's own says only "Package
+    created with FPM."). The build checks the .deb carries it and that its
+    top entry is `VERSION`'s, so a release needs an entry there first.
   - On Windows `build.copyright` is the exe's LegalCopyright, and the
     shortcut's description is `package.json`'s "Siemens and LG phone
     emulator".

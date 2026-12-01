@@ -541,7 +541,7 @@ pack() {
   case "$OS" in
     linux)
       cross_noble "$ARCH"
-      local appimage=x86_64 floor deps=() shl tmp d libdeps=() elves=()
+      local appimage=x86_64 floor deps=() shl tmp d libdeps=() elves=() log
       [ "$ARCH" = arm64 ] && appimage=arm64
       dir=linux-unpacked
       [ "$ARCH" = arm64 ] && dir=linux-arm64-unpacked
@@ -578,11 +578,12 @@ pack() {
       grep -q '/usr/share/doc/pmb887x-desktop/copyright$' <<<"$(dpkg-deb -c "$out"/*-"$NOBLE_DEB".deb)" ||
         die "the .deb has no copyright file"
       # deb.fpm's debian-changelog too (fpm's own says only "Package created
-      # with FPM."), and its top entry is this version's
+      # with FPM."), and its top entry is this version's: VERSION's, as
+      # electron-builder writes it for a deb ("-" as "~")
       log="$(dpkg-deb --fsys-tarfile "$out"/*-"$NOBLE_DEB".deb | tar -xO ./usr/share/doc/pmb887x-desktop/changelog.gz | gzip -dc)" || log=""
       [[ "$log" == "$(cat debian-changelog)" ]] || die "the .deb's changelog isn't debian-changelog"
-      [[ "$log" == "pmb887x-desktop ($(node -p 'require("./package.json").version')) "* ]] ||
-        die "debian-changelog has no entry for this version on top"
+      [[ "$log" == "pmb887x-desktop ($(tr - '~' <<<"$version")) "* ]] ||
+        die "debian-changelog has no entry for $version on top"
       note "packages: $(cd "$out" && ls -1 ./*-"$NOBLE_DEB".deb ./*-"$appimage".AppImage | xargs du -h | tr '\n' ' ')"
       ;;
     win)
