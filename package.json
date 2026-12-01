@@ -1,6 +1,7 @@
 {
   "name": "pmb887x-web",
   "private": true,
+  "license": "GPL-2.0-only",
   "description": "The emulator's page and its desktop app; tools/ holds the node checks and benchmarks",
   "workspaces": [
     "tools",

@@ -2,7 +2,7 @@
   "name": "tools",
   "version": "1.0.0",
   "private": true,
-  "license": "ISC",
+  "license": "GPL-2.0-only",
   "dependencies": {
     "playwright-core": "1.63.0",
     "pngjs": "^7.0.0",

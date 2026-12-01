@@ -154,3 +154,8 @@ read [doc/web/performance.md](doc/web/performance.md).
 Siemens keys, the keyboard), [doc/architecture.md](doc/architecture.md)
 for how the pieces fit, and [doc/native/native-ui.md](doc/native/native-ui.md)
 and [doc/native/android.md](doc/native/android.md) for the apps.
+
+## License
+
+GNU General Public License, version 2: [LICENSE](LICENSE). The qemu
+submodules carry their own licenses (QEMU is GPL-2.0 as a whole).

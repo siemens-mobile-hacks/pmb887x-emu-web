@@ -3,6 +3,9 @@ https://github.com/siemens-mobile-hacks/pmb887x-emu-web
 
 Copyright 2026 siemens-mobile-hacks
 
+Released under the GNU General Public License, version 2
+(/usr/share/common-licenses/GPL-2).
+
 Bundled with it, under their own licenses:
 
 - qemu-system-arm, in resources/qemu: qemu-pmb887x, built from QEMU, which
