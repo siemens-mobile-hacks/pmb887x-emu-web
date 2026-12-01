@@ -233,7 +233,7 @@ and the zoom. `phoneBody()` hands them to the CSS as custom properties
 `--side`, `--pb-*`). The keypad is always seven key rows tall. On the
 phone layout the body runs down to the window's bottom edge, except in a
 window wider than the body (a desktop window under the desktop layout's
-size, a tablet), where it gets a rounded foot and 14px under it (`.framed`). A side with
+size, a tablet), where it gets a rounded foot and 7px under it (`.framed`). A side with
 no keys for the board keeps its column, so the screen stays centred; a
 side key that prints a word widens its columns on the phone layouts.
 Zoom: Max (the largest that fits) or a custom step in 25% of device

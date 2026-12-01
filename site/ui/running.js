@@ -132,7 +132,7 @@ export function bodyGeom() {
     // rounded foot, as at a custom zoom, and air under it
     g.framed = W > bw;
     if (g.framed) g.padBottom = g.shrinkBottom;
-    g.footGap = g.framed ? 14 : 0;
+    g.footGap = g.framed ? 7 : 0;
     g.availW = bw - 2 * g.padX - 2 * (g.side + 6);
     g.availH = H - 46 - g.padTop - g.padBottom - g.gap - (7 * g.kh + 36) - g.footGap;
   }
