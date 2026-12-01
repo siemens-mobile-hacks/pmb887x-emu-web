@@ -32,7 +32,7 @@ import os from "node:os";
 import path from "node:path";
 import { adbDevices, adbFor } from "../lib/adb.mjs";
 import { parseArgs } from "../lib/argv.mjs";
-import { leaveStopped, pressStart, pressStop, sel, setSettings } from "../lib/page.mjs";
+import { clickControl, leaveStopped, pauseResume, pressStart, pressStop, sel, setSettings, toBase } from "../lib/page.mjs";
 import { ROOT, TOOLS } from "../lib/root.mjs";
 
 const a = parseArgs(process.argv.slice(2), {
@@ -65,7 +65,7 @@ const CHECKS = [
   ["accessory", "plugging an accessory reaches qemu"],
   ["gsm", "--card-preset's phone registers on the built-in cell (without GSM_STATE: the UI drops the network state); the run's resolv.conf has the phone's DNS servers"],
   ["sound", "qemu's mix reaches the worklet and plays; END; the Sound switch; the ring's latency"],
-  ["pause", "Home and the recents switcher pause the run (qemu idle, the guest clock with it); back, it runs; the jingle across a pause"],
+  ["pause", "Home and the recents switcher pause the run (qemu idle, the guest clock with it); back, it runs; the user's Pause holds the clock, drops keys, and Resume runs it; paused by the user, Home and back leave it paused; the jingle across a pause"],
   ["capture", "a recording with sound, a screenshot, Export ▸ Flash, the serial log: each through the save dialog; none left by a page that reloaded under it"],
   ["mic", "the mic: Android's prompt denied, then allowed, and samples going to qemu; away, mic and sound let go; back, on again"],
   ["rotate", "a turn to landscape keeps the page and the run"],
@@ -696,6 +696,36 @@ const steps = {
     const rGone = await runGone();
     check("pause: the recents switcher pauses it too, and it comes back", !rGone && r.held != null && r.away <= 20 && r.back != null && inFront(),
       `idle ${r.held ?? "never"} ms after; ${r.away} ticks in 4 s; back in ${r.back} ms; guest ${r.moved.toFixed(2)} s over ${r.total.toFixed(1)} s${rGone}`);
+
+    // the user's Pause, from the controls
+    const p = await pauseResume(page).catch((e) => ({ error: e.message }));
+    check("pause: Pause holds the guest clock and drops keys; Resume runs it again",
+      !p.error && p.held < 0.05 && !p.keySent && p.dimmed && /Paused \d/.test(p.barText) && p.ran > 0.5,
+      p.error ?? `held ${p.held.toFixed(3)} guest s, then ${p.ran.toFixed(2)} after Resume; key sent ${p.keySent}; bar "${p.barText}"`);
+    // paused by the user, then away and back: coming back leaves it paused
+    const u = await (async () => {
+      await clickControl(page, "pause");
+      await page.waitForFunction(() => window.__uiCtx.B.s.paused, null, { timeout: 5000 });
+      await toBase(page);
+      sh("input keyevent KEYCODE_HOME");
+      await sleep(3000);
+      sh(`am start -n ${PKG}/.MainActivity`);
+      await sleep(2500);
+      const v0 = await vclock(), k0 = qemuTicks(qemuPid());
+      await sleep(2000);
+      const out = { paused: await page.evaluate(() => window.__uiCtx.B.s.paused), moved: ((await vclock()) - v0) / 1e9,
+        ticks: qemuTicks(qemuPid()) - k0 };
+      await clickControl(page, "pause");
+      await page.waitForFunction(() => !window.__uiCtx.B.s.paused, null, { timeout: 5000 });
+      await toBase(page);
+      const v1 = await vclock();
+      await sleep(1500);
+      out.ran = ((await vclock()) - v1) / 1e9;
+      return out;
+    })().catch((e) => ({ error: e.message }));
+    check("pause: paused by the user, Home and back leave it paused; Resume runs it",
+      !u.error && u.paused && u.moved < 0.05 && u.ticks <= 10 && u.ran > 0.3,
+      u.error ?? `back: paused ${u.paused}, guest ${u.moved.toFixed(3)} s and ${u.ticks} ticks of qemu CPU in 2 s; ${u.ran.toFixed(2)} s in 1.5 s after Resume`);
 
     // the power-on jingle, paused half way: the rest plays after, with no
     // backlog (the ring no fuller than its cushion) and an END

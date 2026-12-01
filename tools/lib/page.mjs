@@ -83,6 +83,40 @@ export async function clickControl(page, name, clickOpts = {}) {
   await target().click(clickOpts);
 }
 
+// Pause and Resume as a user does (the apps, a qemu with the PAUSE cap):
+// Pause from the controls, then, with the phone in view, the guest clock
+// over holdMs, a phone key pressed (which must not reach qemu), the bars'
+// run time and the dimmed screen; then Resume and the clock over holdMs.
+// { paused, held, keySent, barText, dimmed, resumed, ran } (clock in guest s)
+export async function pauseResume(page, holdMs = 2000) {
+  const press = async (want) => {
+    await clickControl(page, "pause");
+    await page.waitForFunction((w) => window.__uiCtx.B.s.paused === w, want, { timeout: 5000 });
+    await toBase(page);
+  };
+  const clock = (ms) => page.evaluate(async (ms) => {
+    const v0 = window.__emu.vclock();
+    await new Promise((r) => setTimeout(r, ms));
+    return (window.__emu.vclock() - v0) / 1e9;
+  }, ms);
+  await press(true);
+  // qemu's last STATUS has the stopped clock
+  await page.waitForTimeout(500);
+  const held = await clock(holdMs);
+  const seen = await page.evaluate(() => {
+    const m = window.__emu;
+    const seq0 = m.keySeq;
+    const key = document.querySelector('#keypad button[data-key]');
+    key?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    key?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+    return { keySent: m.keySeq !== seq0, barText: [...document.querySelectorAll(".rt")].map((e) => e.textContent).join(" | "),
+      dimmed: !!document.querySelector(".lcdbox.paused") };
+  });
+  await press(false);
+  const ran = await clock(holdMs);
+  return { paused: true, held, ...seen, resumed: true, ran };
+}
+
 // The page's own-file boot: the settings, then the image (with its
 // sidecars) into the UI's file picker. Every option left undefined is left
 // as the page has it.

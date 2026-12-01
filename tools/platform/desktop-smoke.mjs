@@ -29,7 +29,9 @@
 // relay; a timed key sequence is taken, spaced in guest time (the typing
 // path); a recording over the power-on jingle has its sound (the qemu's
 // REC_AUDIO, read back with ffmpeg: SKIP, outside the count, without one);
-// the serial log is tapped; Export ▸ Flash saves the run's flash;
+// the serial log is tapped; with PAUSE, Pause holds the guest clock (a
+// key pressed meanwhile is not sent, the screen dims, the bar says Paused)
+// and Resume runs it again; Export ▸ Flash saves the run's flash;
 // Stop ends the run with exit code 0; Restart boots again; the page never
 // fetched the wasm engine; and the app, once quit, left no run directory in
 // its temp folder (no copy of a user's flash stays behind). With
@@ -48,7 +50,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "../lib/argv.mjs";
-import { leaveStopped, pressStart, pressStop, sel } from "../lib/page.mjs";
+import { leaveStopped, pauseResume, pressStart, pressStop, sel } from "../lib/page.mjs";
 import { ROOT, TOOLS } from "../lib/root.mjs";
 
 const a = parseArgs(process.argv.slice(2), {
@@ -394,6 +396,15 @@ async function ownFlash(app) {
   // the serial view and the Firmware EXIT report need (page-proto-check.mjs
   // checks the channel itself)
   check("the serial log is tapped", await page.evaluate(() => window.__ui.serialTap === true));
+
+  if (caps & 0x400) {
+    const p = await pauseResume(page).catch((e) => ({ error: e.message }));
+    check("Pause holds the guest clock and drops keys; Resume runs it again",
+      !p.error && p.held < 0.05 && !p.keySent && p.dimmed && /Paused \d/.test(p.barText) && p.ran > 0.5,
+      p.error ?? `held ${p.held.toFixed(3)} guest s, then ${p.ran.toFixed(2)} after Resume; key sent ${p.keySent}; bar "${p.barText}"`);
+  } else {
+    skip("Pause and Resume", "the qemu has no PAUSE cap");
+  }
   if (a.flag("keep")) await page.screenshot({ path: path.join(TOOLS, "desktop-smoke-running.png") });
 
   // attached over CDP, Playwright takes the page's downloads: the run's
