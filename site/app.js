@@ -2386,6 +2386,34 @@ function finishRecording(after = null) {
 // the guest going away mid-capture: flush whatever was recorded
 const stopRecording = () => finishRecording();
 
+// Firefox's WebM says its Duration is 0: MediaRecorder writes the header
+// first and never goes back to it, so players show no length and can't seek.
+// The element is there at its full eight bytes, so the real length goes over
+// it in place. A header with a real Duration, or none, is left as it is.
+async function webmDuration(blob, ms) {
+  if (!blob.type.startsWith("video/webm")) return blob;
+  const head = new Uint8Array(await blob.slice(0, 512).arrayBuffer());
+  const find = (id, from) => {
+    for (let i = from; i + id.length <= head.length; i++)
+      if (id.every((b, k) => head[i + k] === b)) return i;
+    return -1;
+  };
+  const info = find([0x15, 0x49, 0xa9, 0x66], 0);
+  const at = info < 0 ? -1 : find([0x44, 0x89, 0x88], info);
+  if (at < 0 || at + 11 > head.length) return blob;
+  const dur = new DataView(head.buffer, at + 3, 8);
+  if (dur.getFloat64(0) !== 0) return blob;
+  // Duration counts in TimecodeScale's ticks (nanoseconds each), 1 ms unless said
+  let scale = 1e6;
+  const ts = find([0x2a, 0xd7, 0xb1], info);
+  if (ts >= 0 && ts < at && (head[ts + 3] & 0xf8) === 0x80) {
+    scale = 0;
+    for (let k = 0; k < (head[ts + 3] & 7); k++) scale = scale * 256 + head[ts + 4 + k];
+  }
+  dur.setFloat64(0, ms * 1e6 / (scale || 1e6));
+  return new Blob([head, blob.slice(head.length)], { type: blob.type });
+}
+
 function startRecording() {
   if (recorder || !recSupported) return;
   const video = canvas.captureStream(30);
@@ -2402,20 +2430,25 @@ function startRecording() {
     recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
   }
   const chunks = [];
+  let t0 = 0;
   recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-  recorder.onstop = () => {
+  recorder.onstop = async () => {
     clearInterval(recStill);
     for (const t of stream.getTracks()) t.stop();
     endRecordSound();
     recorder = null;
     render();
-    if (chunks.length) downloadBlob(new Blob(chunks, { type: mimeType || "video/webm" }),
-      captureName() + recExt(mimeType));
+    const name = captureName() + recExt(mimeType);
+    if (chunks.length) {
+      const blob = new Blob(chunks, { type: mimeType || "video/webm" });
+      downloadBlob(await webmDuration(blob, performance.now() - t0).catch(() => blob), name);
+    }
     say("Recording saved");
     for (const after of recDone.splice(0)) after();
   };
   try {
     recorder.start();
+    t0 = performance.now();
   } catch (e) {
     // a recorder that never started never fires onstop either
     for (const t of stream.getTracks()) t.stop();

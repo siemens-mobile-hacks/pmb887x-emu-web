@@ -27,6 +27,13 @@ servers. `bootcheck.mjs`, `earlykey.mjs`, `gsmcheck.mjs` and
 `lockstep-wasm.mjs` take `--port`, defaulting to `PORT`; they refuse an
 option they do not know (exit 2).
 
+Headless Firefox needs an audio output to play or record sound: on a host
+with none (a container) its `AudioContext` stays suspended, and the page's
+recordings come out silent (Copy diagnostics: `audio.state` "suspended").
+A PulseAudio null sink is enough (`pulseaudio --load="module-null-sink
+sink_name=nul" --load=module-native-protocol-unix`, with `XDG_RUNTIME_DIR`
+at its socket's folder). Chromium has a fake output of its own.
+
 ## Page URL parameters
 
 | Param | Effect |
