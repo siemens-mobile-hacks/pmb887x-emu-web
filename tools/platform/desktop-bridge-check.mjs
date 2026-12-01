@@ -142,8 +142,11 @@ try {
     } catch (e) {
       refused = e.message;
     }
+    // the last STATUS, the stopped clock's, comes with qemu's next console
+    // poll, up to 500 ms apart on a still screen: 580 ms after PAUSE here,
+    // past the 500 ms this once waited
     s.pause(true);
-    await sleep(500);
+    await sleep(1200);
     const v0 = status.vclock;
     await sleep(2000);
     const held = status.vclock - v0;
