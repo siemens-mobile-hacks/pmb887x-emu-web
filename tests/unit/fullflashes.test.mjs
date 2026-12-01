@@ -6,6 +6,7 @@ import {
 } from "../../site/fullflashes.js";
 
 const BOARD_DIR = new URL("../../bsp/lib/data/board/", import.meta.url);
+const RECALC = new URL("../../site/dist/siemens-recalc.js", import.meta.url);
 
 test("inferDevice: substring rules, longer tokens first", () => {
   assert.equal(inferDevice("KE800-v11b.bin"), "lg-ke800");
@@ -67,7 +68,8 @@ function siemensHead(model) {
   return new Blob([h]);
 }
 
-test("detectDevice: the stand-in table, else the library's board wherever it exists", async () => {
+test("detectDevice: the stand-in table, else the library's board wherever it exists",
+  { skip: !existsSync(RECALC) && "no site/dist/siemens-recalc.js (scripts/build-recalc-wasm.sh)" }, async () => {
   const has = (...ids) => (dev) => ids.includes(dev);
   assert.deepEqual(await detectDevice(siemensHead("CF75"), has("siemens-cf75")),
     { device: "siemens-cf75", model: "CF75", exact: true });
