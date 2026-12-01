@@ -312,8 +312,7 @@ async function waitExit(q, ms) {
 // without the fork's features (ui, qemu-native/: --caps 0x703) has neither the
 // bank nor the relay: it runs the plain vcpu-timers clock, the apps' own
 // (platforms/desktop/bridge.mjs nativeArgs, Bridge.kt FORK_CLOCK), and a cell
-// of its own.  Not icount: shift=auto gives a slow host's guest fewer
-// instructions per guest second, so the jingle comes late or not at all.
+// of its own.
 const ACCEL = "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on"
   .split(",").filter((p) => WANT_CAPS & 0x40 || !/^vcpu-timers-(bank|idle-lead)=/.test(p)).join(",");
 function bootArgs(extra = [], board = opt.board, flash = opt.flash) {

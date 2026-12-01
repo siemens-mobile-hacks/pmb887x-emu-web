@@ -246,8 +246,7 @@ Asyncify onlylist stays on the fork. The fork merges `ui` (`c91ea3e655`).
   329904 bytes of `REC_AUDIO` at rms 68, as many as the wav backend wrote in
   that run, and none after `REC` off. The app on it: section 12, step 3.
   `tools/platform/page-proto-check.mjs --caps 0x703` boots it without the fork's
-  options (the plain vcpu-timers clock the apps use, no relay; icount once,
-  until slow hosts' late jingle failed REC): 22/22 with
+  options (the plain vcpu-timers clock the apps use, no relay): 22/22 with
   `--mute` at `4811045603` (`page-upstream` on `827e5a7e62`), and
   `tools/platform/desktop-smoke.mjs --qemu` on it 13/13. Without `token-secret=` the Windows app could not start on it.
 
