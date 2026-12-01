@@ -54,6 +54,7 @@ test("boundaries: one violation of each rule fails", () => {
     "platforms/android/scripts/build.sh": 'bash "$WEB_DIR/platforms/desktop/scripts/x.sh"\n',
     "platforms/desktop/package.json": '{ "files": ["../web/deploy"] }\n',
     "platforms/desktop/scripts/stage.sh": 'cp -a "$WEB_DIR/site" "$OUT"\n',
+    "platforms/desktop/main.mjs": CLEAN["platforms/desktop/main.mjs"] + '\nconst ui = path.join(HERE, "..", "..", "site", "ui");\n',
   });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /site\/app\.js:5: rule 1: \.\.\/tools\/lib\/x\.mjs leaves site\//);
@@ -62,4 +63,6 @@ test("boundaries: one violation of each rule fails", () => {
   assert.match(r.stderr, /platforms\/android\/scripts\/build\.sh:1: rule 3: names platforms\/desktop/);
   assert.match(r.stderr, /platforms\/desktop\/package\.json:1: rule 3: \.\.\/web is platforms\/web/);
   assert.match(r.stderr, /platforms\/desktop\/scripts\/stage\.sh:1: rule 4:/);
+  // the development fallback's exception is for its one line, not the file
+  assert.match(r.stderr, /platforms\/desktop\/main\.mjs:3: rule 4: "\.\.", "\.\.", "site", "ui"/);
 });

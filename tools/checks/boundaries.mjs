@@ -9,7 +9,8 @@
 // URL(..., import.meta.url), Worker, addModule, fetch and importScripts
 // URLs, index.html's src/href and style.css's url().  In platforms/: a path
 // through $WEB_DIR/$ROOT, a ../ chain from the file or from the platform's
-// root, path.join's "..", "site", and a platforms/<b> path.
+// root, a join of "..", "site" or of a ROOT/REPO/WEB_DIR-named variable
+// and "site", and a platforms/<b> path.
 //   node tools/checks/boundaries.mjs [--root DIR]   exit 1 on a violation
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -18,25 +19,27 @@ import { ROOT } from "../lib/root.mjs";
 
 const P = path.posix;
 
-// Rule 4's exceptions.  Each must still match something, so the list
-// cannot outlive the code it excuses.
+// Rule 4's exceptions.  ref is the whole path or join that reads site/,
+// line the line it must be on.  Each must still match something, so the
+// list cannot outlive the code it excuses.
 const ALLOW = [
   { file: "platforms/web/scripts/", why: "the web's build scripts write site/dist and bundle site/ into dist/" },
   {
-    file: "platforms/web/deploy/nginx/docker-compose.lan.yml", match: /LAN_SITE_DIR:-/,
+    file: "platforms/web/deploy/nginx/docker-compose.lan.yml", ref: /^(\.\.\/){4}site$/, line: /\$\{LAN_SITE_DIR:-/,
     why: "LAN mode's default webroot is the live site/, as serve.mjs serves it; make serve points LAN_SITE_DIR at dist/",
   },
   {
-    file: "platforms/desktop/main.mjs", match: /"\.\.", "\.\.", "site"/,
+    file: "platforms/desktop/main.mjs", ref: /^"\.\.", "\.\.", "site"$/,
+    line: /app\.isPackaged \? path\.join\(process\.resourcesPath, "site"\) : path\.join\(HERE, "\.\.", "\.\.", "site"\)/,
     why: "the development fallback: an unpackaged app without PMB_SITE runs the checkout's site/",
   },
   {
-    file: "platforms/desktop/scripts/build-desktop.sh", match: /\$WEB_DIR\/site\b/,
-    why: "its site step stages site/ into build/desktop-site, and pack checks that stage against site/",
+    file: "platforms/desktop/scripts/build-desktop.sh", ref: /^\$WEB_DIR\/site(\/dist(\/\$f)?)?$/,
+    why: "its site step stages site/ and site/dist's recalc into build/desktop-site, and pack checks that stage against them",
   },
   {
-    file: "platforms/android/scripts/build-android.sh", match: /\$WEB_DIR\/site\b/,
-    why: "its site step stages site/ into build/android-site",
+    file: "platforms/android/scripts/build-android.sh", ref: /^\$WEB_DIR\/site(\/dist)?$/,
+    why: "its site step stages site/ and site/dist's recalc into build/android-site",
   },
 ];
 
@@ -121,6 +124,11 @@ for (const file of files.filter((f) => under(f, "site") && !/^site\/dist/.test(f
 }
 
 // Rules 3 and 4
+// The rest of a path after site, and of a join's arguments after "site",
+// so that an exception for site/dist does not also excuse site/ui
+const REST = String.raw`(?:/(?:[\w.$-]|\{\w+\})+)*(?![\w-])`;
+const JOIN_SITE = String.raw`(?<q>["'])site\k<q>(?:\s*,\s*(?<r>["'])[^"']*\k<r>)*`;
+
 const PLATFORMS = [...new Set(files.filter((f) => under(f, "platforms")).map((f) => f.split("/")[1]))]
   .filter((p) => files.some((f) => under(f, `platforms/${p}`) && f !== `platforms/${p}`));
 const otherOf = (own) => PLATFORMS.filter((p) => p !== own);
@@ -138,11 +146,13 @@ for (const file of files.filter((f) => under(f, "platforms") && !f.endsWith(".md
           add(3, file, n, `${m[0]} is platforms/${other}`);
     }
     const site = [];
-    for (const m of line.matchAll(/\$\{?(?:WEB_DIR|ROOT|REPO_ROOT|TOP)\}?\/site(?![\w-])/g)) site.push(m[0]);
-    for (const m of line.matchAll(/((?:\.\.\/)+)site(?![\w-])/g))
+    for (const m of line.matchAll(new RegExp(`\\$\\{?(?:WEB_DIR|ROOT|REPO_ROOT|TOP)\\}?/site${REST}`, "g"))) site.push(m[0]);
+    for (const m of line.matchAll(new RegExp(`((?:\\.\\./)+)site${REST}`, "g")))
       if (bases.some((b) => P.normalize(P.join(b, m[1], "site")) === "site")) site.push(m[0]);
-    for (const m of line.matchAll(/(["'])\.\.\1(?:\s*,\s*(["'])\.\.\2)*\s*,\s*(["'])site\3/g)) site.push(m[0]);
-    for (const s of site) found.push({ rule: 4, file, n, what: `${s} reads site/, not the staged page`, line });
+    for (const m of line.matchAll(new RegExp(`(?:(["'])\\.\\.\\1\\s*,\\s*)+${JOIN_SITE}`, "g"))) site.push(m[0]);
+    for (const m of line.matchAll(new RegExp(`\\b\\w*(?:ROOT|Root|root|REPO|Repo|repo|WEB_DIR|webDir)\\w*\\s*,\\s*${JOIN_SITE}`, "g")))
+      site.push(m[0]);
+    for (const s of site) found.push({ rule: 4, file, n, what: `${s} reads site/, not the staged page`, ref: s, line });
   }
 }
 
@@ -150,7 +160,7 @@ const used = new Set();
 const bad = found.filter((f) => {
   if (f.rule !== 4) return true;
   const i = ALLOW.findIndex((a) => (a.file.endsWith("/") ? f.file.startsWith(a.file) : f.file === a.file)
-    && (!a.match || a.match.test(f.line)));
+    && (!a.ref || a.ref.test(f.ref)) && (!a.line || a.line.test(f.line)));
   if (i < 0) return true;
   used.add(i);
   return false;
