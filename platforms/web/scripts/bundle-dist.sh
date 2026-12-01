@@ -144,6 +144,10 @@ printf '{"version": "%s", "commit": "%s"}\n' "$(tr -d '[:space:]' < "$WEB_DIR/VE
 # link (tools/build/prerender.mjs: playwright-core and its chromium, as the other
 # tools). PRERENDER=0 ships the page without it.
 if [ "${PRERENDER:-1}" = 1 ]; then
+  # doc/web/diagnostics.md installs the tools' browsers in tools/chrome, where
+  # gate.sh looks; without this a plain make web looked in ~/.cache instead
+  [ -n "${PLAYWRIGHT_BROWSERS_PATH:-}" ] || [ ! -d "$WEB_DIR/tools/chrome" ] ||
+    export PLAYWRIGHT_BROWSERS_PATH="$WEB_DIR/tools/chrome"
   node "$WEB_DIR/tools/build/prerender.mjs" "$OUT" ||
     fail "prerender failed (tools/build/prerender.mjs; PRERENDER=0 bundles without the prerendered start screen)"
 fi
