@@ -1,11 +1,15 @@
 #!/bin/bash
 # Run the correctness gates concurrently and print one verdict table.
 #
+#   scripts/gate.sh lint      # static checks, no builds: about a minute
 #   scripts/gate.sh quick     # after an edit, before believing a number
 #   scripts/gate.sh keep      # before committing a patch
 #   scripts/gate.sh close     # before the session's last commit
 #
-# quick has 7 jobs, keep 14 and close 23 (--list names them).  Measured on
+# lint is the unit tests, bash -n, node --check, py_compile, the page's
+# preload list, the compose files and the untracked handoff folder; a new
+# static check (doclinks, boundaries) is one more row of the lint tier
+# below.  quick has 7 jobs, keep 14 and close 23 (--list names them).  Measured on
 # this host (32 cores) at aa89576 (2026-11-14): close took 905 s, against
 # 2631 s for its jobs one after another, which is the whole point.  It is
 # bounded by boot-ordered (754 s -- five boards in one browser, in order,
@@ -37,7 +41,9 @@
 # time, and they must be run alone on a quiet host.  Keep the two apart:
 # gates in parallel, measurements serial.
 #
-# Exit 0 iff every job in the tier passed.  Per-job logs land in
+# Exit 0 iff every job in the tier passed or was skipped: a job that exits
+# 77 had nothing to check here (no docker, say) and shows SKIP in yellow
+# (NO_COLOR=1: without the colour).  Per-job logs land in
 # tests/results/gate-<stamp>-<random>/<job>.log and the failing tail is printed.
 set -uo pipefail
 
@@ -52,7 +58,7 @@ LIST=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    quick|keep|close) TIER="$1"; shift ;;
+    lint|quick|keep|close) TIER="$1"; shift ;;
     --dist) DIST="$2"; shift 2 ;;
     --port) PORT="$2"; shift 2 ;;
     --jobs) JOBS_MAX="$2"; shift 2 ;;
@@ -99,7 +105,13 @@ export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$ROOT/tools/chrome}
 # rots -- its slow-warning check failed unnoticed because a page-level CPU
 # throttle does not reach the guest's workers.
 JOBS=(
-  "unit|quick keep close|no|120|node --test '$ROOT'/tests/unit/*.test.mjs"
+  "unit|lint quick keep close|no|120|node --test '$ROOT'/tests/unit/*.test.mjs"
+  "sh|lint|no|120|gate_lint_sh"
+  "js|lint|no|120|gate_lint_js"
+  "py|lint|no|120|gate_lint_py"
+  "preloads|lint|no|60|node '$ROOT/tools/page-preloads.mjs' --check"
+  "handoff|lint|no|60|gate_lint_handoff"
+  "compose|lint|no|120|gate_lint_compose"
   "opsuite|quick keep close|no|600|PORT_TCG=$PORT_TCG WASM=1 TCGISA_DIST=$DIST bash '$ROOT/scripts/run-tcg-isa.sh'"
   "boot-s75|quick keep close|yes|600|node '$ROOT/tools/bootcheck.mjs' --port $PORT --dist $DIST --secs 150 --flash s75"
   "boot-el71|quick keep close|yes|600|node '$ROOT/tools/bootcheck.mjs' --port $PORT --dist $DIST --secs 150 --flash el71"
@@ -141,8 +153,77 @@ gate_firefox() {
   [ "$progress" = "ok" ] || { echo "gate: ffboot progress=$progress"; return 1; }
   return 0
 }
+
+# The lint jobs check the tracked files (git ls-files: not the submodules'),
+# wherever they are, so a file moved within the tree needs no edit here.
+gate_lint_sh() {
+  cd "$ROOT" && git ls-files -z '*.sh' | xargs -0 -r -n1 bash -n
+}
+
+# node --check passes a .js that does not parse at all as long as it has an
+# import or an export (it takes it for a module and checks no further), so
+# a .js is checked as a module: every one here is one
+lint_js_file() {
+  local out
+  case "$1" in
+    *.js) out="$(node --input-type=module --check <"$1" 2>&1)" ;;
+    *) out="$(node --check "$1" 2>&1)" ;;
+  esac || { printf '%s:\n%s\n' "$1" "$out"; return 1; }
+}
+gate_lint_js() {
+  cd "$ROOT" &&
+    git ls-files -z '*.js' '*.mjs' '*.cjs' ':!:site/dist*' ':!:**/node_modules/**' |
+    xargs -0 -r -n1 -P "$(nproc)" bash -c 'lint_js_file "$1"' _
+}
+
+gate_lint_py() {
+  local tmp rc=0
+  tmp="$(mktemp -d)"
+  (cd "$ROOT" && git ls-files -z '*.py' | PYTHONPYCACHEPREFIX="$tmp" xargs -0 -r python3 -m py_compile) || rc=$?
+  rm -rf "$tmp"
+  return "$rc"
+}
+
+# doc/s75-ui-handoff/ stays untracked (.git/info/exclude)
+gate_lint_handoff() {
+  local tracked
+  tracked="$(git -C "$ROOT" ls-files doc/s75-ui-handoff)"
+  [ -z "$tracked" ] || { echo "gate: doc/s75-ui-handoff/ is never committed, but git has:"; echo "$tracked"; return 1; }
+}
+
+# Each tracked docker-compose.yml, alone and with each docker-compose.*.yml
+# beside it, resolves without the local .env, and the build contexts,
+# Dockerfiles and bind-mounted directories it names exist
+gate_lint_compose() {
+  docker compose version >/dev/null 2>&1 || { echo "gate: no docker compose here"; return 77; }
+  cd "$ROOT" || return 1
+  local base overlay files rc=0
+  for base in $(git ls-files '*docker-compose.yml'); do
+    for overlay in "" $(git ls-files "$(dirname "$base")/docker-compose.*.yml"); do
+      files=(-f "$base")
+      [ -z "$overlay" ] || files+=(-f "$overlay")
+      echo "gate: docker compose ${files[*]} config"
+      docker compose --env-file /dev/null "${files[@]}" config --format json | node -e '
+        const fs = require("fs"), path = require("path");
+        const bad = [];
+        for (const [name, s] of Object.entries(JSON.parse(fs.readFileSync(0)).services)) {
+          if (s.build) {
+            if (!fs.existsSync(s.build.context)) bad.push(`${name}: no build context ${s.build.context}`);
+            const df = path.resolve(s.build.context, s.build.dockerfile || "Dockerfile");
+            if (!fs.existsSync(df)) bad.push(`${name}: no Dockerfile ${df}`);
+          }
+          for (const v of s.volumes || [])
+            if (v.type === "bind" && !fs.existsSync(v.source)) bad.push(`${name}: no ${v.source} to mount`);
+        }
+        if (bad.length) { console.error(bad.join("\n")); process.exit(1); }
+      ' || rc=1
+    done
+  done
+  return "$rc"
+}
+
 # a job runs in a bash of its own under timeout
-export -f gate_firefox
+export -f gate_firefox gate_lint_sh lint_js_file gate_lint_js gate_lint_py gate_lint_handoff gate_lint_compose
 export ROOT DIST
 
 in_list() { case ",$2," in *,"$1",*) return 0 ;; *) return 1 ;; esac; }
@@ -159,7 +240,7 @@ for name in "${asked[@]}"; do
 done
 
 if [ "$LIST" = 1 ]; then
-  for t in quick keep close; do
+  for t in lint quick keep close; do
     printf '%-7s' "$t:"
     for j in "${JOBS[@]}"; do
       IFS='|' read -r name tiers _rest <<<"$j"
@@ -363,23 +444,27 @@ for j in "${selected[@]}"; do
 done
 while [ "${#live[@]}" -gt 0 ]; do reap_one; done
 
+yellow="" plain=""
+[ -n "${NO_COLOR:-}" ] || { yellow=$'\e[33m' plain=$'\e[0m'; }
 echo
 printf '%-16s %-7s %7s  %s\n' JOB VERDICT TIME LOG
 fail=0
 for name in "${names[@]}"; do
   read -r rc secs <"$LOGDIR/$name.rc" 2>/dev/null || { rc=99; secs=0; }
+  color=""
   case "$rc" in
     0) verdict=PASS ;;
+    77) verdict=SKIP color=$yellow ;;
     timeout) verdict=TIMEOUT; fail=1 ;;
     *) verdict=FAIL; fail=1 ;;
   esac
-  printf '%-16s %-7s %6ss  %s\n' "$name" "$verdict" "$secs" "$LOGDIR/$name.log"
+  printf '%-16s %s%-7s%s %6ss  %s\n' "$name" "$color" "$verdict" "${color:+$plain}" "$secs" "$LOGDIR/$name.log"
 done
 
 if [ "$fail" = 1 ]; then
   for name in "${names[@]}"; do
     read -r rc _ <"$LOGDIR/$name.rc" 2>/dev/null || rc=99
-    [ "$rc" = 0 ] && continue
+    { [ "$rc" = 0 ] || [ "$rc" = 77 ]; } && continue
     echo
     echo "---- $name (exit $rc), last 25 lines ----"
     tail -25 "$LOGDIR/$name.log"
