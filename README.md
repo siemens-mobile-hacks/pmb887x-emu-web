@@ -60,8 +60,9 @@ What each build needs on a Linux x86_64 host:
   `build/desktop-dist/`.
 - **Android:** `make web` first, as for the desktop, and JDK 17 or newer.
   The NDK, SDK platform, build-tools and Gradle are downloaded, pinned by
-  SHA-256; using them is subject to the Android SDK licence, which the
-  scripts don't accept for you. PGO training also needs debugfs and
+  SHA-256, without a licence prompt, so read the
+  [Android SDK licence](https://developer.android.com/studio/terms) before
+  the first build: using them is subject to it. PGO training also needs debugfs and
   patchelf. APKs land in `build/android-apk/`.
 - **Serve:** Docker with compose.
 
