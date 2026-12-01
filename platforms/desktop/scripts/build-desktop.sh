@@ -5,7 +5,7 @@
 # platforms/desktop/scripts/desktop-cross.sh's toolchains and libraries: Linux's against
 # Ubuntu 24.04's, Windows' and macOS's cross-built.
 #
-#   platforms/desktop/scripts/build-desktop.sh [--target T] [qemu|site|pack|all]...    (default: all)
+#   platforms/desktop/scripts/build-desktop.sh [--target T] [qemu|site|packages|pack|all]...    (default: all)
 #
 # T: linux-x64, linux-arm64, linux (the default: the host's architecture),
 # win-x64, win-arm64, mac-arm64 or mac-x64.
@@ -48,6 +48,10 @@
 #       on the desktop: boards.tar (packed here from the bsp, as
 #       scripts/pack-boards.sh packs it) and site/dist/siemens-recalc.{js,wasm}
 #       (scripts/build-recalc-wasm.sh).  Staged in $WEB_BUILD/desktop-site.
+# packages  the root node_modules as package-lock.json has it, every
+#       workspace's (npm ci), after any change to the lock; pack does it first.
+#       npm ci empties the whole root node_modules, so scripts/gate.sh apps
+#       runs this before its jobs rather than under their browsers
 # pack  electron-builder into build/desktop-dist, replacing that target's
 #       outputs only:
 #       linux-*  pmb887x-desktop-<version>-<arch>.{deb,AppImage},
@@ -479,6 +483,22 @@ fuses_check() {
   ' "$1" || die "$1: its Electron fuses are not set"
 }
 
+# node_modules as the root package-lock.json has it, after any change to it
+# (an Electron bump): pack runs its electron-builder, which packs its
+# Electron.  Every workspace, since npm ci empties the root node_modules: the
+# desktop's alone would take the tools' packages away.  A workspace's own
+# node_modules, left from before the workspaces, would shadow the root's
+# (electron-builder reads Electron's version there first), so it goes too.
+node_packages() {
+  local lock nm="$WEB_DIR/node_modules"
+  lock="$(sha256sum "$WEB_DIR/package-lock.json" | cut -d' ' -f1)"
+  if [ "$(cat "$nm/.pmb-lock" 2>/dev/null)" != "$lock" ] || [ ! -x "$nm/.bin/electron-builder" ]; then
+    rm -rf "$WEB_DIR/platforms/desktop/node_modules" "$WEB_DIR/tools/node_modules"
+    (cd "$WEB_DIR" && npm ci)
+    echo "$lock" > "$nm/.pmb-lock"
+  fi
+}
+
 pack() {
   # platforms/desktop/package.json names ../../build/desktop-{site,qemu*,dist}
   [ "$(realpath -m -- "$BUILD")" = "$(realpath -- "$WEB_DIR/build")" ] \
@@ -492,22 +512,13 @@ pack() {
   [ "$have" = "$want" ] ||
     die "the staged qemu is built from ${have:-an unknown source}, not $want: run $0 --target $TARGET qemu first"
   site_check
+  node_packages
   cd "$WEB_DIR/platforms/desktop"
-  # node_modules as the root package-lock.json has it, after any change to
-  # it (an Electron bump): electron-builder packs node_modules/electron's.
-  # Every workspace, since npm ci empties the root node_modules: the desktop
-  # alone would take the tools' packages away
-  local lock nm="$WEB_DIR/node_modules"
-  lock="$(sha256sum "$WEB_DIR/package-lock.json" | cut -d' ' -f1)"
-  if [ "$(cat "$nm/.pmb-lock" 2>/dev/null)" != "$lock" ] || [ ! -x "$nm/.bin/electron-builder" ]; then
-    (cd "$WEB_DIR" && npm ci)
-    echo "$lock" > "$nm/.pmb-lock"
-  fi
   # the version is VERSION's, not package.json's: electron-builder writes it
   # into the packed package.json and the artifacts' names
   local out="$BUILD/desktop-dist" version eb dir app
   version="$(tr -d '[:space:]' < "$WEB_DIR/VERSION")"
-  eb=("$nm/.bin/electron-builder" "-c.extraMetadata.version=$version")
+  eb=("$WEB_DIR/node_modules/.bin/electron-builder" "-c.extraMetadata.version=$version")
   PRODUCT="$(node -p 'require("./package.json").build.productName')"
   mkdir -p "$out"
   case "$OS" in
@@ -574,8 +585,9 @@ for step in "$@"; do
   case "$step" in
     qemu) build_qemu ;;
     site) build_site ;;
+    packages) node_packages ;;
     pack) pack ;;
     all) build_qemu; build_site; pack ;;
-    *) die "usage: $0 [--target T] [qemu|site|pack|all]..." ;;
+    *) die "usage: $0 [--target T] [qemu|site|packages|pack|all]..." ;;
   esac
 done

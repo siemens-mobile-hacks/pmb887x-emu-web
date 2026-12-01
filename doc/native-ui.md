@@ -603,7 +603,7 @@ are downloads pinned by URL and SHA-256 (`platforms/desktop/scripts/desktop-cros
 | checked | x64: `tools/platform/desktop-smoke.mjs --app` on all three forms, and its qemu on 24.04's glibc and libraries; arm64: its qemu's checks under qemu-aarch64 on 24.04's, the package by inspection | x64 under wine 11.0: `tools/platform/desktop-smoke.mjs --app --wine`, unpacked and installed | by inspection: Mach-O, imports, signatures, entitlements |
 | CI | none | none | none |
 
-**Linux: `platforms/desktop/scripts/build-desktop.sh [--target linux-x64|linux-arm64] [qemu|site|pack|all]`.**
+**Linux: `platforms/desktop/scripts/build-desktop.sh [--target linux-x64|linux-arm64] [qemu|site|packages|pack|all]`.**
 - **qemu.** `QEMU_SRC` (default the `qemu-native/` submodule) is configured as pmb887x-emu
   configures its Linux qemu (`pmb887x-emu/CMakeLists.txt:151-200`:
   `--without-default-features`, release, LTO, tcg, pixman, slirp, pa) but
@@ -659,6 +659,10 @@ are downloads pinned by URL and SHA-256 (`platforms/desktop/scripts/desktop-cros
   `siemens-recalc.{js,wasm}`. It copies the working tree as it is; a
   release wrapper that insists on clean pins, as `build-release.sh` does,
   is still to write.
+- **packages.** `npm ci` at the repository root, every workspace (the root
+  `package-lock.json`), when the lock has changed since the last one; pack
+  runs it first. `npm ci` empties the root `node_modules`, the tools'
+  packages too, so `scripts/gate.sh apps` runs it before its jobs.
 - **pack.** electron-builder into `build/desktop-dist`, the version the
   repository's `VERSION` (not `package.json`'s):
   `pmb887x-desktop-<version>-amd64.deb`, `…-x86_64.AppImage`, `linux-unpacked/`

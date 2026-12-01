@@ -408,11 +408,16 @@ done
 # they are brought up to date before any job starts (below: incremental,
 # seconds when nothing changed).  Concurrent jobs must not each rebuild
 # them, and a lockstep job against a stale reference fails for nothing.
-need_jit=0 need_tci=0 need_plugins=0
+#
+# The desktop job's pack runs npm ci after a change to package-lock.json,
+# which empties the root node_modules, and with it the playwright-core every
+# other job's browser runs on: it is done first, once.
+need_jit=0 need_tci=0 need_plugins=0 need_packages=0
 for name in "${names_selected[@]}"; do
   case "$name" in
     native|lockstep-wasm|lockstep-full) need_jit=1 ;;
     opsuite|lockstep-native) need_jit=1 need_tci=1 ;;
+    desktop) need_packages=1 ;;
   esac
   case "$name" in
     native|lockstep-*) need_plugins=1 ;;
@@ -425,6 +430,7 @@ if [ "$DRY_RUN" = 1 ]; then
   [ "$need_jit" = 0 ] || echo "first: bash $ROOT/scripts/build-native.sh"
   [ "$need_tci" = 0 ] || echo "first: bash $ROOT/scripts/build-native-tci.sh"
   [ "$need_plugins" = 0 ] || echo "first: bash $ROOT/scripts/build-plugins.sh"
+  [ "$need_packages" = 0 ] || echo "first: bash $ROOT/platforms/desktop/scripts/build-desktop.sh packages"
   for j in "${selected[@]}"; do
     IFS='|' read -r name _t _s limit cmd <<<"$j"
     echo "[$name] time limit ${limit}s"
@@ -550,6 +556,11 @@ if [ "$need_plugins" = 1 ]; then
   echo "gate: test plugins (scripts/build-plugins.sh)"
   run_pre "$LOGDIR/build-plugins.log" bash "$ROOT/scripts/build-plugins.sh" ||
     { echo "gate: plugin build failed: $LOGDIR/build-plugins.log"; exit 1; }
+fi
+if [ "$need_packages" = 1 ]; then
+  echo "gate: node packages (platforms/desktop/scripts/build-desktop.sh packages)"
+  run_pre "$LOGDIR/node-packages.log" bash "$ROOT/platforms/desktop/scripts/build-desktop.sh" packages ||
+    { echo "gate: npm ci failed: $LOGDIR/node-packages.log"; exit 1; }
 fi
 
 JOBDIR="$(mktemp -d "${TMPDIR:-/tmp}/gate-jobs-XXXXXX")"
