@@ -45,7 +45,8 @@
 // file refused (sd0 over QMP); CHAN_OPEN on the
 // relay brings the cell's keepalive on CHAN 1; PAUSE holds the guest clock,
 // to the end of the pause and for a guest behind real time (on Linux, a
-// stall first), and PAUSE off starts it again, and paused qemu sends no STATUS and (on
+// stall first), and PAUSE off starts it again; PAUSE on and off each send one
+// STATUS at once, before the 20 ms tick; paused qemu sends no other STATUS and (on
 // Linux) wakes fewer than 20 times a second; REC brings REC_AUDIO, and an END once the
 // jingle's voice stops; QUIT
 // exits 0; closing the socket ends a booted qemu too; the crashing image's
@@ -377,6 +378,9 @@ async function qmpOpen(where) {
   // a qemu that died never answers; left waiting, node runs out of work under
   // the await and quits with exit 13 instead of reporting the death
   let closed = false;
+  // its reset or EPIPE comes as "error" before "close"; unheard, it would
+  // throw instead of failing the pending commands
+  sock.on("error", () => {});
   sock.on("close", () => {
     closed = true;
     for (const r of pending.splice(0)) r({ error: { desc: "QMP connection closed" } });
@@ -629,6 +633,7 @@ async function main() {
       await sleep(300);
       q.child.kill("SIGCONT");
     }
+    const nOn = st.status.length, tOn = Date.now();
     L.send(T.PAUSE, Buffer.from([1]));
     await sleep(300);
     const v0 = st.last.vclock, n0 = st.status.length, c0 = phone ? null : switches();
@@ -659,6 +664,18 @@ async function main() {
       `${vCmd === null ? "no STATUS for a command" : `${(Number(vCmd - v0) / 1e3).toFixed(0)} us by a command's` +
         `${slack ? " (<= 100 ms: ui)" : ""}`}, ` +
       `${(Number(v2 - from) / 1e6).toFixed(1)} ms in ${Date.now() - tOff} ms after PAUSE off`);
+    // PAUSE's own STATUS, not the 20 ms tick's: once with the stopped clock,
+    // and on PAUSE off with the clock the guest starts from, which the tick
+    // would skip as unchanged
+    const soon = phone ? 100 : 15;
+    const held = st.status.slice(nOn, n0).filter((s) => s.vclock === v0);
+    const offFirst = st.status[nOff];
+    check("PAUSE: on and off each report at once",
+      held.length === 1 && held[0].at - tOn < soon &&
+        offFirst !== undefined && offFirst.at - tOff < soon && offFirst.vclock - from < 20_000_000n,
+      `on: ${held.length} STATUS with the stopped clock${held.length ? `, ${held[0].at - tOn} ms after` : ""}; ` +
+      `off: ${offFirst ? `${offFirst.at - tOff} ms after, ${(Number(offFirst.vclock - from) / 1e6).toFixed(1)} ms past the held clock` : "none"}` +
+      ` (< ${soon} ms)`);
     // the STATUS tick alone was 50 a second, the console poll up to 60
     const perSec = c0 !== null && c1 !== null ? (c1 - c0) / 2 : null;
     check("PAUSE: qemu sends no STATUS and stays quiet while paused", n1 === n0 && (perSec === null || perSec < 20),
