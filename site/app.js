@@ -3267,7 +3267,7 @@ function hudTick() {
   if (!(m?.insns || native)) return;
   // a clock held on purpose is neither a stall nor a slow phone; the
   // samples start over at Resume (setPaused)
-  if (guestHeld()) { hudLast = null; stallMark = null; stallMs = 0; return; }
+  if (guestHeld()) { hudLast = null; stallMark = null; stallMs = 0; slowSince = 0; fastSince = 0; return; }
   const s = { t: performance.now(), v: m.vclock(), insns: m.insns ? m.insns() : null,
     fb: m.fbUpdates(), halts: m.halts ? m.halts() : native ? null : 0, paint: paintMs };
   // virtual time already on the clock when this window opened: lag is wall
@@ -3446,6 +3446,9 @@ function diagnostics() {
     // a run that says "running" with a dead guest behind it, and the
     // last thing qemu said — the whole report a stalled phone can give
     stalled, fatal: fatalMsg, log: logTail.slice(),
+    // a held guest's still clock is no fault; held: whether wasm_pause has
+    // taken effect (a native engine cannot say)
+    paused: guestHeld() ? { user: userPaused, auto: autoPaused, held: liveEmu()?.paused?.() ?? null } : null,
     // guest seconds to the first frame that showed something, null: none yet
     litAt: litV == null ? null : +(litV / 1e9).toFixed(1),
     viewport: viewportReport(),
@@ -3589,22 +3592,24 @@ function holdGuest(user, auto) {
   const was = guestHeld();
   const now = user || auto;
   if (now && !was) {
+    // Booting has no machine to stop yet on wasm, and a guest that is
+    // stopping or hit a firmware EXIT has nothing left to pause
+    if (firstFrameV == null || progStep === "stopping" || !guestLive()) return;
     releaseHeldKeys();
     releaseLcdSoft();
     for (const btn of document.querySelectorAll(KEY_SELECTOR)) {
       if (btn.classList.contains("pressed")) btn.dispatchEvent(new PointerEvent("pointercancel"));
     }
+    // a pause the engine refused would show "Paused" over a running phone
+    if (m.setPaused(true) === false) { render(); return; }
+  } else if (!now && was) {
+    m.setPaused(false);
+    // the time held is not lag (as onAway's return)
+    lagT0 = performance.now();
+    lagV0 = null;
   }
   userPaused = user;
   autoPaused = auto;
-  if (now !== was) {
-    m.setPaused(now);
-    if (!now) {
-      // the time held is not lag (as onAway's return)
-      lagT0 = performance.now();
-      lagV0 = null;
-    }
-  }
   render();
 }
 const setPaused = (on) => holdGuest(!!on, autoPaused);
@@ -3614,7 +3619,7 @@ const setPaused = (on) => holdGuest(!!on, autoPaused);
 // from that pause. A mouse-first one does not: clicking away or minimising
 // leaves a desktop browser's run going, as in the desktop app. The native
 // engine is left alone: the Android shell pauses its own. Not before the
-// first frame, nor once Stop was pressed.
+// first frame, nor once Stop was pressed (holdGuest).
 document.addEventListener("visibilitychange", () => {
   const m = liveEmu();
   if (!m || m.kind === "native") return;
@@ -3622,7 +3627,6 @@ document.addEventListener("visibilitychange", () => {
     if (autoPaused) holdGuest(userPaused, false);
     return;
   }
-  if (firstFrameV == null || progStep === "stopping") return;
   if (!matchMedia("(hover: none) and (pointer: coarse)").matches) return;
   holdGuest(userPaused, true);
 });

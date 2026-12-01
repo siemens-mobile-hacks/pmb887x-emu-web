@@ -157,8 +157,11 @@ export function wasmEngine(m) {
       relayTake: () => take(m._wasm_gsmrelay_take(), m._wasm_gsmrelay_buf),
     });
   }
-  // Pause: the guest and its clock stop (engine-native.js's PAUSE cap)
-  if (has("_wasm_pause")) e.setPaused = (on) => m._wasm_pause(on ? 1 : 0);
+  // Pause: the guest and its clock stop (engine-native.js's PAUSE cap). It
+  // takes effect a moment later, from a bottom half; false when refused,
+  // before the machine exists or after the quit
+  if (has("_wasm_pause")) e.setPaused = (on) => m._wasm_pause(on ? 1 : 0) !== 0;
+  if (has("_wasm_paused")) e.paused = () => !!m._wasm_paused();
   if (has("_wasm_audio_ring_ptr")) {
     e.audioRing = () => {
       const ptr = Number(m._wasm_audio_ring_ptr());

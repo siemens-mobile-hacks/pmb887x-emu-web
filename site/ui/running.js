@@ -561,7 +561,7 @@ function stopBtn() {
   if (!s.pauseSupported) return stop;
   // Pause beside Stop where the engine can hold the guest
   return h("div", { class: "gb2" },
-    greenBtn({ text: s.paused ? "Resume" : "Pause", disabled: stopping, test: "pause",
+    greenBtn({ text: s.paused ? "Resume" : "Pause", disabled: stopping || !U.S.run?.firstFrame, test: "pause",
       iconEl: icon(s.paused ? "px12-play" : "px12-pause", "p12"), onClick: () => U.B.setPaused(!s.paused) }),
     stop);
 }

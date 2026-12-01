@@ -38,9 +38,12 @@ There is no other UI, no flag and no toggle.
 - **Pause** sits beside Stop, the two green buttons side by side, where the
   engine can hold its guest (`B.s.pauseSupported`: the engine has
   `setPaused`, a native qemu with the `PAUSE` cap or a wasm dist with
-  `wasm_pause`). Paused, the button reads Resume, the screen dims under
-  "Paused" (the firmware font), and the titles and the bars' run time read
-  `Paused 3:12`, the run time held with the guest clock. Only Resume
+  `wasm_pause`). It is off until the first frame (a wasm qemu has no
+  machine to stop before then) and while stopping; a pause the engine
+  refuses (`setPaused` false) leaves the run as it was. Paused, the
+  button reads Resume, the screen dims under "Paused" (the firmware font),
+  and the titles and the bars' run time read `Paused 3:12`, the run time
+  held with the guest clock. Only Resume
   resumes: a tap on the screen does not. Keys pressed while paused are
   dropped, not kept for later; a key held at Pause goes up first, and
   typing still to go is dropped. The stall check and the slow warning skip

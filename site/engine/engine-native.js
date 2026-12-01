@@ -214,7 +214,11 @@ export class NativeEngine {
     // where the page plays the sound, the page mutes it
     if (has(CAP.MUTE) && !this.pageAudio) this.setMuted = (on) => this.mute(on);
     if (has(CAP.PAUSE)) {
-      this.setPaused = (on) => { if (this.running) this.port.postMessage({ t: "pause", on: !!on }); };
+      this.setPaused = (on) => {
+        if (!this.running) return false;
+        this.port.postMessage({ t: "pause", on: !!on });
+        return true;
+      };
     }
     if (has(CAP.REC_AUDIO)) {
       this.setRec = (on) => this.rec(on);

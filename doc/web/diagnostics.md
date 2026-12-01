@@ -170,7 +170,10 @@ The fatal message needs its own hook — a pthread that aborts, traps or
 fails an allocation surfaces on the main thread as an `error` event and
 nowhere else, so without the listener and `onAbort` the vCPU dying is
 completely silent. The detector clears itself if any of the three
-counters moves again, so a guest that recovers un-stalls.
+counters moves again, so a guest that recovers un-stalls. A paused guest
+(Pause, or the web's own on a hidden tab) is not watched; Copy
+diagnostics' `paused` is then `{ user, auto, held }`, `held` being
+`_wasm_paused()` on wasm and null on a native engine.
 
 ## Scripts that matter
 
