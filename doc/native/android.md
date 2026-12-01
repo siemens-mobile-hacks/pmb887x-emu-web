@@ -245,7 +245,8 @@ and `REC_AUDIO` then bypasses the main thread.
   closes what has no history entry: a popup that opened without a tap,
   such as the error after the file picker, or an open dropdown. Otherwise
   it goes to the WebView's history. The page pushes an entry per screen and
-  popup, so Back acts like the soft key.
+  popup, so Back acts like the soft key. A page that does not answer within
+  400 ms, a hung one, counts as having closed nothing.
 - **File picker.** `onShowFileChooser` opens Android's document picker with
   `*/*`. The page's `accept` lists only extensions (`.bin,.cfi-efa`,
   `site/ui/prestart.js:122`), which have no MIME type, and a strict filter

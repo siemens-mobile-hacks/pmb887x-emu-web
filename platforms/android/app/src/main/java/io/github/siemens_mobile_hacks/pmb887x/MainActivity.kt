@@ -477,9 +477,21 @@ class MainActivity : Activity(), LinkListener {
         when {
             customView != null -> customCallback?.onCustomViewHidden()
             w == null -> moveTaskToBack(true)
-            else -> w.evaluateJavascript("!!(window.pmbNative && window.pmbNative.back())") { took ->
-                if (took != "true" && web === w && !isFinishing) {
-                    if (w.canGoBack()) w.goBack() else moveTaskToBack(true)
+            else -> {
+                // a hung page never answers, and Back would do nothing at all:
+                // after a short wait it goes on as though the page declined
+                var settled = false
+                val leave = Runnable {
+                    if (settled) return@Runnable
+                    settled = true
+                    if (web === w && !isFinishing) {
+                        if (w.canGoBack()) w.goBack() else moveTaskToBack(true)
+                    }
+                }
+                main.postDelayed(leave, 400)
+                w.evaluateJavascript("!!(window.pmbNative && window.pmbNative.back())") { took ->
+                    main.removeCallbacks(leave)
+                    if (took == "true") settled = true else leave.run()
                 }
             }
         }
