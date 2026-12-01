@@ -236,6 +236,15 @@ booting, running. The UI's own phase (`__uiCtx.phase()`) is idle, starting
   the screen Start was pressed on, and says "The phone couldn't start." if
   no popup said why.
 
+A screen that has shown nothing but one colour for 20 s of guest time
+(`B.s.blankScreen`; a file that is not the phone's firmware, run as is,
+keeps the guest clock going, so the stall check never fires) gets a popup
+once a run: "The screen is still blank.", that the file may not be
+firmware for this phone. The run goes on, and the popup closes itself if
+the screen lights up. Real firmware draws within 1–2.5 s (CX70, S75,
+KE800, KE970 on wasm, 2026-12-01). Copy diagnostics' `litAt` is the guest
+second of the first drawn frame.
+
 A run ends by `exit` or `startended` only. A firmware EXIT (`exitReport`,
 `window.__ui.exit`) is kept until the next Start. Restart reuses the last
 run's flash and `.cfi-efa` (`boot({ restart: true })`), without

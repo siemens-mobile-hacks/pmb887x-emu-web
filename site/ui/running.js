@@ -402,6 +402,7 @@ export function tickRun() {
   if (v != null) run.secs = Math.max(0, Math.floor((v - run.v0) / 1e9));
   watchStall();
   watchStopping();
+  watchBlank();
   closeCardFailed();
 }
 
@@ -489,12 +490,27 @@ function watchStall() {
   });
 }
 
+// A run whose screen has stayed blank for 20 s of its own time (app.js
+// blankHint): a file that is not this phone's firmware runs on, its clock
+// going, and the stall check never sees it. Said once a run, and it runs on.
+function watchBlank() {
+  const run = U.S.run;
+  const open = U.S.popups.find((p) => p.id === "blank");
+  if (open && !U.s.blankScreen) U.closePopup(open);
+  if (!run || run.blankShown || run.stopAt || !U.s.blankScreen) return;
+  run.blankShown = true;
+  U.popup({ id: "blank", kind: "i", title: popTitle, titleLabel: runLabel, run: true,
+    text: "The screen is still blank.",
+    small: "In 20 s of running it has drawn nothing: the file may not be firmware for this phone. It keeps running." });
+}
+
 // the stall popup also guards Booting
 export function watchBooting() {
   const run = U.S.run;
   if (!run || run.firstFrame || !U.B.s.running) return;
   watchStall();
   watchStopping();
+  watchBlank();
 }
 
 /* ---------------- recording, fullscreen ---------------- */

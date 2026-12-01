@@ -109,6 +109,13 @@ const uiEmit = (type, detail) => uiBus.dispatchEvent(new CustomEvent(type, { det
 // the guest clock (ns) at this run's first LCD frame, which ends Booting and
 // starts the run time; null until then
 let firstFrameV = null;
+// The guest clock (ns) at the first frame that was not all one colour, null
+// until then. A file that is not this phone's firmware runs on and on with
+// the guest clock going, so the stall check never sees it: blankHint says
+// so once BLANK_HINT_NS of guest time have passed with nothing drawn.
+let litV = null;
+let blankHint = false;
+const BLANK_HINT_NS = 20e9;
 // the last run was ended by forceStop()
 let lastForced = false;
 // what reading the picked fullflash said (applyFullflashFile)
@@ -1238,6 +1245,8 @@ async function boot({ restart = false } = {}) {
     : ffMode === "own" ? ownBin?.name ?? null
     : preset?.files[0] ?? null;
   firstFrameV = null;
+  litV = null;
+  blankHint = false;
   lastForced = false;
   let report = null;
   setEmuState("booting");
@@ -2955,7 +2964,13 @@ function startPainting() {
         dst[i++] = v;
       }
     }
-    if (changed || fresh) ctx.putImageData(img, 0, 0);
+    if (changed || fresh) {
+      ctx.putImageData(img, 0, 0);
+      if (litV == null && dst.some((x) => x !== dst[0])) {
+        litV = m.vclock();
+        if (blankHint) { blankHint = false; render(); }
+      }
+    }
     paintMs += performance.now() - tPaint;
     if (firstFrameV == null) {
       firstFrameV = m.vclock();
@@ -3273,6 +3288,7 @@ function hudTick() {
     if (!hudEl.hidden) drawHud();
   }
   trackStall(s);
+  if (litV == null && !blankHint && s.v >= BLANK_HINT_NS) { blankHint = true; render(); }
   hudLast = s;
 }
 
@@ -3414,6 +3430,8 @@ function diagnostics() {
     // a run that says "running" with a dead guest behind it, and the
     // last thing qemu said — the whole report a stalled phone can give
     stalled, fatal: fatalMsg, log: logTail.slice(),
+    // guest seconds to the first frame that showed something, null: none yet
+    litAt: litV == null ? null : +(litV / 1e9).toFixed(1),
     viewport: viewportReport(),
     // what Own fullflash ▸ Siemens keys was set to, and what it did to this image
     siemensMode: currentDevice()?.startsWith("siemens-") ? siemensMode() : null,
@@ -4054,7 +4072,7 @@ const uiBridge = {
       currentDevice: currentDevice(), ready: firmwareReady(),
       dlWhat, dlLoaded, dlTotal, esnPct,
       errorMsg, errorFinal, startBlocked, errorRetry: !!errorRetry,
-      exitReport, slow, stalled, stallSince: stallMark?.t ?? null, fatalMsg,
+      exitReport, slow, stalled, stallSince: stallMark?.t ?? null, fatalMsg, blankScreen: blankHint,
       detect: detectInfo, bootKeyMode, ranDevice, ranOwnKeys, ownSizeWrong: ffMode === "own" ? ownSizeProblem() : null,
       siemensMode: siemensMode(), siemensKeys: siemensKeysApply(), esnCached: cachedEsnCount(),
       cardDir: cardDir?.name ?? null, cardImage: cardImage && { name: cardImage.name, size: cardImage.bytes.length },
