@@ -273,7 +273,8 @@ All of it is `platforms/android/app/src/main/java/.../MainActivity.kt`.
 (`addWebMessageListener`, the same origin only).
 - `caps()` → `{ version, caps, link: "webmessage", pageAudio: true, host:
   "this device", runLost, shell: "android" }`. `runLost` is true in the
-  first answer after the system ended the app with a run going: the start
+  first answer after the app was ended with a run going (by the system in
+  the background, a swipe from Recents, a force stop, a crash): the start
   found that run's directory (`Host.removeStaleRuns`), which a run that
   ends any other way removes itself. The UI then says "The last run has
   ended." (`B.s.runLost`). The host's name replaces the GPRS

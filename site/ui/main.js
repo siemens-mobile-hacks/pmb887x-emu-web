@@ -1222,14 +1222,16 @@ function exitNext(keys) {
   return null;
 }
 
-// The Android app comes back after the system ended it in the background:
-// the run it had is gone, which the start screen alone would not say.
+// The Android app comes back after it was ended with a phone running: the
+// run it had is gone, which the start screen alone would not say. Android
+// ending it in the background is one way; a swipe from Recents, a force
+// stop or a crash leave the same trace, so the words don't say who did it.
 // Once, whenever the probe that says so answers
 function sayRunLost() {
   if (runLostSaid || !U.B.s.runLost) return;
   runLostSaid = true;
   popup({ kind: "i", text: "The last run has ended.",
-    small: "Android closed the app while it was in the background. Changes to the flash that weren't exported are gone." });
+    small: "The app was closed while the phone was running. Changes to the flash that weren't exported are gone." });
 }
 let runLostSaid = false;
 
