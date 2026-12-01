@@ -6,7 +6,7 @@ import { h } from "./vdom.js";
 import { U, RX, BAD, saveSettings, nickFilter, fontSafe } from "./ctx.js";
 import { row, lab, txt, infoBox, greenBtn, smallBtn, iconBtn, field, fw } from "./widgets.js";
 import { fmtSize } from "./format.js";
-import { hostWords } from "./words.js";
+import { hostWords, worksWords } from "./words.js";
 import { KBD_KEYBOARDS } from "../features/keyboards.js";
 
 export const SUGGESTED = ["s75v40lg1", "cx70v56lg3", "el71v41lg91"];
@@ -220,9 +220,10 @@ function setupRows() {
   ];
 }
 
-const EXPECT = (relay) => [
-  `GPRS, Java, sound, mic, memory card, typing on your keyboard.${relay ? " Calls and SMS." : ""}`,
-  "First start downloads 32–128 MiB, then boots for about 30 s.",
+const EXPECT = (s) => [
+  worksWords(s),
+  // an own fullflash is never downloaded
+  s.ffMode === "own" ? "It boots for about 30 s." : "First start downloads 32–128 MiB, then boots for about 30 s.",
   "Not emulated yet: camera, vibration, key clicks, SRT, IrDA, Bluetooth, FM radio on the EL71, MP3 on the S75.",
   "To keep your changes outside the memory card, export the flash file.",
 ];
@@ -409,7 +410,7 @@ export function ownBody({ desk = false } = {}) {
 }
 
 function expect({ desk = false } = {}) {
-  const e = EXPECT(U.s.relayAvail);
+  const e = EXPECT(U.s);
   return [
     lab("What to expect:"),
     desk ? h("div", { class: "cols flow" },

@@ -3,7 +3,7 @@
 import { h } from "./vdom.js";
 import { U } from "./ctx.js";
 import { row, lab, txt, infoBox, greenBtn } from "./widgets.js";
-import { hostWords } from "./words.js";
+import { hostWords, worksWords } from "./words.js";
 
 const SOURCE_URL = "https://github.com/siemens-mobile-hacks/pmb887x-emu-web";
 
@@ -15,8 +15,7 @@ const KEYS = [
 ];
 const DIGITS = "Digits are 0–9. The numpad keeps the phone's layout: its 7 8 9 press 1 2 3.";
 const TYPING_KEYS = "While typing, - = / and ` type their characters; volume, # and * move to the numpad.";
-const WORKS = "GPRS, Java, sound, mic, memory card, typing on your keyboard.";
-const works = () => WORKS + (U.s.relayAvail ? " Calls and SMS." : "");
+const works = () => worksWords(U.s);
 const NOT_YET = "Camera, vibration, key clicks, SRT, IrDA, Bluetooth, FM radio on the EL71, MP3 on the S75.";
 
 const keyRows = (list) => h("div", { class: "ktab" }, list.map(([k, v]) => row({ label: k, value: v })));

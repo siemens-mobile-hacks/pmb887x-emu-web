@@ -3,6 +3,14 @@
 // apps, hostName is what the app calls the machine it runs on, and shell
 // names the app ("electron", "android"; null on the web) for the words about
 // its own settings.
+// What works, as What to expect and Help ▸ What works say it: only what this
+// engine can do, as the Setup rows show it (the apps' qemu has no mic)
+export function worksWords(s) {
+  const have = ["GPRS", "Java", (s.soundSupported || s.capsPending) && "sound", s.micSupported && "mic",
+    "memory card", "typing on your keyboard"].filter(Boolean);
+  return have.join(", ") + "." + (s.relayAvail ? " Calls and SMS." : "");
+}
+
 export function hostWords(s) {
   if (!s.native) {
     return {
