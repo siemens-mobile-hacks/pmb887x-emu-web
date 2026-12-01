@@ -41,7 +41,8 @@ There is no other UI, no flag and no toggle.
   `wasm_pause`). It is off until the first frame (a wasm qemu has no
   machine to stop before then) and while stopping; a pause the engine
   refuses (`setPaused` false) leaves the run as it was. Paused, the
-  button reads Resume, the screen dims under "Paused" (the firmware font),
+  button reads Resume, the screen dims under "Paused" (the firmware font,
+  white on a darker box of its own, so it reads on a light screen too),
   and the titles and the bars' run time read `Paused 3:12`, the run time
   held with the guest clock; on the phone layout the status bar does so
   while recording too. Only Resume

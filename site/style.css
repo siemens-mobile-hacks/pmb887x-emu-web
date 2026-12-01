@@ -725,9 +725,12 @@ body.show-key-hints .aux-keys-right .key-hint { display: none; }
 /* the row is the screen box's height, whatever the side keys would like */
 .pbody .srow { display: grid; grid-template-columns: var(--side) auto var(--side); grid-template-rows: var(--lh); column-gap: 6px; align-items: start; }
 .pbody .lcdbox { position: relative; background: #000; }
-/* Paused: the screen dimmed, over its tap zones too (a tap does not resume) */
-.pbody .lcdbox.paused::after { content: "Paused"; position: absolute; inset: 0; z-index: 3; display: flex; align-items: center;
-  justify-content: center; background: rgba(0,0,0,.55); color: #fff; font: 30px/34px "S75 Medium"; letter-spacing: 1px; }
+/* Paused: the screen dimmed, over its tap zones too (a tap does not resume).
+   The word has a darker box of its own: on a light screen (a menu, a list)
+   the dim alone left white on light grey. */
+.pbody .lcdbox.paused::before { content: ""; position: absolute; inset: 0; z-index: 3; background: rgba(0,0,0,.55); }
+.pbody .lcdbox.paused::after { content: "Paused"; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3;
+  padding: 2px 12px 4px; background: rgba(0,0,0,.6); color: #fff; font: 30px/34px "S75 Medium"; letter-spacing: 1px; white-space: nowrap; }
 /* nor do the keys look pressed: a paused phone drops them */
 .pbody.held button { pointer-events: none; }
 .pbody .lcd-wrap { width: var(--lw); height: var(--lh); }
