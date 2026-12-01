@@ -698,6 +698,7 @@ function cardSection({ desk } = {}) {
     infoBox(rows),
     desk ? cardStatusLine() : null,
     s.cardDir && s.cardLive ? refreshBtn() : null,
+    s.cardDir && !s.cardLive ? txt("Phone writes reach the folder when the phone stops.") : null,
   ];
 }
 

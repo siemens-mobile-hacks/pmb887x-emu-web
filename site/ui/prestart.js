@@ -560,8 +560,10 @@ export function cardSections() {
     desk && s.cardImage ? infoBox([["Name", fname(s.cardImage.name)], ["Size", fmtSize(s.cardImage.size)]]) : null,
     greenBtn({ text: "Choose another image…", onClick: pickImage }),
   ] : [];
-  const how = mode === "folder"
+  const how = mode === "folder" && s.cardLive
     ? "Phone writes reach the folder a few seconds after the phone stops writing. For new files in the folder to reach the phone, use the \"Refresh contents\" button."
+    : mode === "folder"
+    ? "Phone writes reach the folder when the phone stops. New files in the folder reach the phone at the next Start."
     : mode === "image" ? `Your file is never changed. The phone writes to a copy that lasts ${hostWords(s).copyLasts}. Export to update your copy.`
     : null;
   return { radios, folder, how, mode };

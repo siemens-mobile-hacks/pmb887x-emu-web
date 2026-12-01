@@ -765,7 +765,7 @@ const DIST_DEFAULT = "dist";
 const NATIVE = !!globalThis.pmbNative;
 let nativeInfo = null;   // the shell's qemu: { version, caps }, once probed
 let pageVersion = null;  // version.json's { version, commit }, once read
-const NATIVE_CAP_MIC = 0x8, NATIVE_CAP_MUTE = 0x100;   // engine-native.js CAP
+const NATIVE_CAP_CARD = 0x4, NATIVE_CAP_MIC = 0x8, NATIVE_CAP_MUTE = 0x100;   // engine-native.js CAP
 const nativeCap = (bit) => !!nativeInfo && (nativeInfo.caps & bit) !== 0;
 const DIST = QS.get("dist") || null;
 const DIST_OK = !DIST || (/^[\w.-]+$/.test(DIST) && !/^\.\.?$/.test(DIST));
@@ -4027,8 +4027,9 @@ const uiBridge = {
       siemensMode: siemensMode(), siemensKeys: siemensKeysApply(), esnCached: cachedEsnCount(),
       cardDir: cardDir?.name ?? null, cardImage: cardImage && { name: cardImage.name, size: cardImage.bytes.length },
       cardRun, cardBusy, cardState, cardRetryAt, cardStep, cardManual,
-      // the card can change under the running phone (card assist)
-      cardLive: !running || !!emu?.cardEject,
+      // the card can change under the running phone (card assist); a native
+      // qemu without it takes a folder card's changes at the run's end only
+      cardLive: running ? !!emu?.cardEject : !NATIVE || nativeCap(NATIVE_CAP_CARD),
       relayAvail,
       recording: !!recorder, recSupported,
       soundOn, micOn: mic.on, micPending: !!mic.pending,
