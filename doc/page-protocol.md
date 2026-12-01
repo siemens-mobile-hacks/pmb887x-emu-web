@@ -54,7 +54,11 @@ on Android only the app's.
 messages of the types `KEY`, `FB_CREDIT`, `QUIT`, `ACCESSORY`, `MIC`,
 `MUTE`, `CHAN`, `CHAN_OPEN` and `REC` (`platforms/desktop/bridge.mjs` `pageMessage`,
 `Bridge.kt` `pageMessage`). `CARD` names a file qemu opens, so the host
-builds it from a run path it checked; `PAUSE` is the host's own.
+builds it from a run path it checked. `PAUSE` is the host's own too: the
+page asks for its Pause with `{ t: "pause", on }` on its port, and the host
+sends `PAUSE` with what it holds itself (the Android app's background pause)
+folded in, so neither undoes the other (`bridge.mjs` `Session.pause`,
+`Link.kt`).
 
 **qemu's half of the lifecycle.**
 - It sends `HELLO` from display init (`qemu_init_displays()`), which comes
@@ -201,7 +205,7 @@ a command has been applied, so that nothing waits a full period for those.
 | 0x88 | `CHAN` | `u8 channel`, then the bytes (relay input); bytes the relay's input ring has no room for are dropped |
 | 0x89 | `CHAN_OPEN` | `u8 channel`, `u8 open` (wasm: `wasm_gsmrelay_open`) |
 | 0x8A | `REC` | `u8 on`: a capture on the default audio backend, the one the board's sound plays through |
-| 0x8B | `PAUSE` | `u8 on`: QMP's `stop` (`vm_stop(RUN_STATE_PAUSED)`): guest time stops with the guest, so keys, sound and the cell hold too; off restarts a guest this message stopped and nothing else. On `PAUSE` on qemu sends a last `STATUS` with the stopped clock, then no periodic `STATUS` and no console poll until `PAUSE` off; a command applied while paused still gets its `STATUS`. The Android app's host sends it while the app is off screen. |
+| 0x8B | `PAUSE` | `u8 on`: QMP's `stop` (`vm_stop(RUN_STATE_PAUSED)`): guest time stops with the guest, so keys, sound and the cell hold too; off restarts a guest this message stopped and nothing else. On `PAUSE` on qemu sends a last `STATUS` with the stopped clock, then no periodic `STATUS` and no console poll until `PAUSE` off; a command applied while paused still gets its `STATUS`. The host sends it for the page's Pause, and the Android app's while the app is off screen. |
 
 **Keys.**
 - `seq` increases by one per `KEY`.

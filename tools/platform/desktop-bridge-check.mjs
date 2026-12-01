@@ -16,7 +16,9 @@
 //
 // PASS when: the probe gets HELLO; the run gets HELLO, frames and STATUS
 // with the guest clock past --secs; qemu reports no file it could not open;
-// four timed KEY edges are handed over; with CARD, the card is ejected and
+// four timed KEY edges are handed over; with PAUSE, the host's PAUSE holds
+// the guest clock and off runs it again, and a PAUSE the page builds itself
+// is refused; with CARD, the card is ejected and
 // inserted again by its run path (qemu counts both done, the phone has the
 // card back as it had it, and qemu says nothing meanwhile), and a CARD the
 // page builds itself is refused; QUIT exits 0; the run's /data comes back
@@ -130,6 +132,26 @@ try {
   for (let i = 1; i <= 4; i++) s.send(key(i, i % 2, i === 1 ? -1 : 100000));
   await until(() => status.keyDone === 4, 10000);
   check("KEY: four timed edges handed over", status.keyDone === 4, `key_seq_done ${status.keyDone}`);
+
+  if (hello.caps & CAP.PAUSE) {
+    // the host's PAUSE (the page's Pause): STATUS stops with the clock it
+    // stopped at, and off brings both back. The page may not send it as is.
+    let refused = null;
+    try {
+      s.send(frame(H.PAUSE, Buffer.from([1])));
+    } catch (e) {
+      refused = e.message;
+    }
+    s.pause(true);
+    await sleep(500);
+    const v0 = status.vclock;
+    await sleep(2000);
+    const held = status.vclock - v0;
+    s.pause(false);
+    const ran = await until(() => status.vclock > v0 + 500000000n, 10000);
+    check("PAUSE: the host's holds the guest clock, off runs it; the page's own is refused", refused && held === 0n && ran,
+      `${(Number(held) / 1e9).toFixed(3)} guest s in 2 s paused, then ${(Number(status.vclock - v0) / 1e9).toFixed(2)} s; ${refused ?? "the page's was sent"}`);
+  }
 
   if (hello.caps & CAP.CARD) {
     // qemu counts a command done when it takes it, and the card's eject or

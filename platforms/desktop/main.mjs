@@ -188,6 +188,7 @@ function wire(port) {
           break;
         case "q": s?.send(m.data); break;
         case "card": s?.card(m.seq, m.op, m.path); break;
+        case "pause": s?.pause(!!m.on); break;
         case "read":
           if (!s) throw new Error("no run");
           await send(m.id, m.path).catch(() => post({ t: "missing", id: m.id, path: m.path }));

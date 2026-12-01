@@ -18,11 +18,11 @@ export const PROTOCOL_VERSION = 1;
 export const Q = { HELLO: 0x01, FB: 0x02, STATUS: 0x03, CHAN: 0x04, REC_AUDIO: 0x05 };
 export const H = {
   KEY: 0x81, FB_CREDIT: 0x82, QUIT: 0x83, ACCESSORY: 0x84, CARD: 0x85,
-  MIC: 0x86, MUTE: 0x87, CHAN: 0x88, CHAN_OPEN: 0x89, REC: 0x8a,
+  MIC: 0x86, MUTE: 0x87, CHAN: 0x88, CHAN_OPEN: 0x89, REC: 0x8a, PAUSE: 0x8b,
 };
 export const CAP = {
   KEYS_TIMED: 0x1, ACCESSORY: 0x2, CARD: 0x4, MIC: 0x8, RELAY: 0x10,
-  GSM_STATE: 0x20, BANKED: 0x40, HALTS: 0x80, MUTE: 0x100, REC_AUDIO: 0x200,
+  GSM_STATE: 0x20, BANKED: 0x40, HALTS: 0x80, MUTE: 0x100, REC_AUDIO: 0x200, PAUSE: 0x400,
 };
 // what the page may send qemu as it is; CARD (a path) and PAUSE are the
 // host's to build
@@ -395,6 +395,7 @@ export class Session extends EventEmitter {
     this.pending = [];
     this.child = null;
     this.launched = false;
+    this.caps = 0;
     this.exited = false;
     this.disposed = false;
   }
@@ -416,6 +417,7 @@ export class Session extends EventEmitter {
   async launch({ qemu, caps, argv, env, audio = null, dev = false }) {
     if (this.launched || this.disposed) throw new Error("the run has started already");
     this.launched = true;
+    this.caps = caps;
     this.link = await openLink(this.runDir);
     let built;
     try {
@@ -488,6 +490,11 @@ export class Session extends EventEmitter {
     payload[4] = op;
     pathBytes.copy(payload, 8);
     this.write(frame(H.CARD, payload));
+  }
+
+  // the page's Pause; a qemu without the cap would ignore it anyway
+  pause(on) {
+    if (this.caps & CAP.PAUSE) this.write(frame(H.PAUSE, Buffer.from([on ? 1 : 0])));
   }
 
   // the run directory's /data files, as page paths

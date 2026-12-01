@@ -54,7 +54,10 @@ class Link(
     private val inFlight = Semaphore(PIECES_IN_FLIGHT)
     private var pending: JSONObject? = null   // main thread: a header whose bytes come next
     @Volatile private var closed = false
+    // qemu is held while either holds: the app off screen (pause) or the
+    // page's Pause; coming back on screen leaves the user's in place
     @Volatile private var paused = false
+    @Volatile private var userPaused = false
     @Volatile private var canPause = false
     @Volatile var live = false   // qemu runs
         private set
@@ -139,6 +142,10 @@ class Link(
                     }
                 }
                 "card" -> session?.card(m.getLong("seq"), m.getInt("op"), m.optString("path"))
+                "pause" -> {
+                    userPaused = m.optBoolean("on")
+                    if (canPause) session?.pause(paused || userPaused)
+                }
                 "read" -> {
                     val s = session ?: throw IllegalStateException("no run")
                     val id = m.get("id")
@@ -175,7 +182,7 @@ class Link(
             run.kill()
             return
         }
-        if (paused && canPause) run.pause(true)
+        if ((paused || userPaused) && canPause) run.pause(true)
         live = true
         post(JSONObject().put("t", "started"))
         main.post { listener.runsChanged() }
@@ -256,10 +263,11 @@ class Link(
         main.post { listener.linkEnded(this) }
     }
 
-    // the app left the screen, or came back: the guest stops with it
+    // the app left the screen, or came back: the guest stops with it, and
+    // runs again unless the user paused it
     fun pause(on: Boolean) {
         paused = on
-        later { if (canPause) session?.pause(on) }
+        later { if (canPause) session?.pause(paused || userPaused) }
     }
 
     // the page went away (a reload, the app's end): its qemu goes too, and
