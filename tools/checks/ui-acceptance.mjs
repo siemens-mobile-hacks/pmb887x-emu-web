@@ -885,6 +885,19 @@ if (!process.env.SKIP_BOOT) {
     firstRow && firstRow.got === firstRow.want, JSON.stringify(firstRow));
   ok("4.7 the controls' close is labelled", await ev(page, () =>
     document.querySelector('#ui-controls [aria-label="Close the controls"]') != null));
+  if (await ev(page, () => window.__uiCtx.B.s.pauseSupported)) {
+    const pauseState = () => ev(page, () => ({ paused: !!window.__uiCtx.B.s.paused, controls: !!document.getElementById("ui-controls") }));
+    await page.click(sel("pause"));
+    await page.waitForTimeout(300);
+    const held = await pauseState();
+    ok("4.7 Pause holds the phone and leaves the controls open", held.paused && held.controls, JSON.stringify(held));
+    await page.click(sel("pause"));
+    await page.waitForTimeout(300);
+    const back = await pauseState();
+    ok("4.7 Resume runs it again and closes the controls, back to the phone", !back.paused && !back.controls, JSON.stringify(back));
+    await page.click(sel("open-controls"));
+    await page.waitForTimeout(300);
+  }
   ok("4.11 the Screen zoom row reads Max", /Screen zoom\s*Max/.test(await rowLoc(page, "Screen zoom").innerText()));
   await clickRow(page, "Screen zoom");
   ok("6 zoom: Max names its percentage in device pixels", /\d+%/.test(await ev(page, () => document.getElementById("ui-zoom").innerText)));

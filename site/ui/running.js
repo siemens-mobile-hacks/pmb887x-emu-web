@@ -575,7 +575,12 @@ function stopBtn() {
   // Pause beside Stop where the engine can hold the guest
   return h("div", { class: "gb2" },
     greenBtn({ text: s.paused ? "Resume" : "Pause", disabled: stopping || !U.S.run?.firstFrame, test: "pause",
-      iconEl: icon(s.paused ? "px12-play" : "px12-pause", "p12"), onClick: () => U.B.setPaused(!s.paused) }),
+      iconEl: icon(s.paused ? "px12-play" : "px12-pause", "p12"), onClick: () => {
+        const resume = s.paused;
+        U.B.setPaused(!s.paused);
+        // Resume from the phone-sized menu is a way back to the phone
+        if (resume && U.S.layers.at(-1)?.id === "controls") U.back();
+      } }),
     stop);
 }
 
