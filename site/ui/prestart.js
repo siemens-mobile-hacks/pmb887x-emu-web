@@ -4,7 +4,7 @@
 
 import { h } from "./vdom.js";
 import { U, RX, BAD, saveSettings, nickFilter, fontSafe } from "./ctx.js";
-import { row, lab, txt, infoBox, greenBtn, smallBtn, iconBtn, field, fw } from "./widgets.js";
+import { row, lab, txt, infoBox, greenBtn, smallBtn, iconBtn, field, fw, icon } from "./widgets.js";
 import { fmtSize } from "./format.js";
 import { hostWords, worksWords, cardSlot } from "./words.js";
 import { KBD_KEYBOARDS } from "../features/keyboards.js";
@@ -119,7 +119,7 @@ export function ownFullflash() {
   pickBin();
 }
 
-let binInput = null, efaInput = null, cardInput = null;
+let binInput = null, efaInput = null, cardInput = null, boardInput = null;
 function fileInput(accept, multiple, onPick, test) {
   const el = document.createElement("input");
   el.type = "file";
@@ -452,22 +452,53 @@ export function deviceBody(p, { split = false } = {}) {
     : d?.device ? `Detected ${modelLabel(d.device)}. Choose another only if that's wrong:`
     : "Couldn't tell which phone this is. Choose it:";
   const q = S.devSearch.trim().toLowerCase();
-  const list = B.boards()
+  const all = B.boards()
     .map((b) => ({ ...b, fam: familyOf(b.label) }))
-    .filter((b) => !q || b.label.toLowerCase().includes(q))
+    .filter((b) => !q || b.label.toLowerCase().includes(q) || b.file?.toLowerCase().includes(q));
+  // saved boards keep their order, newest first
+  const saved = all.filter((b) => b.file);
+  const list = all.filter((b) => !b.file)
     .sort((a, b) => a.fam.localeCompare(b.fam) || a.label.replace(/^\S+\s/, "").localeCompare(b.label.replace(/^\S+\s/, ""), "en", { numeric: true }));
   const head = [
     txt(intro),
     lab("Search:"),
     field({ id: "ui-devsearch", value: S.devSearch, aria: "Search phones", onInput: (v) => { S.devSearch = v; U.invalidate(); } }),
   ];
-  const rows = list.map((b) => row({ kind: "radio", on: s.device === b.id, label: b.label, key: "d-" + b.id,
+  const pick = (b) => row({ kind: "radio", on: s.device === b.id, label: b.label, key: "d-" + b.id,
+    line2: b.file ? fontSafe(b.file) : null,
     // the list opens scrolled to the selected board
     attrs: s.device === b.id ? { ref: (el) => scrollOnce(el, p) } : null,
-    onClick: () => { B.setDevice(b.id); S.devSearch = ""; U.back(); } }));
+    onClick: () => { B.setDevice(b.id); S.devSearch = ""; U.back(); } });
+  const rows = [
+    saved.length ? [
+      lab("Saved boards:"),
+      saved.map((b) => h("div", { class: "itx", key: "s-" + b.id, "data-test": "saved-board" },
+        pick(b),
+        h("button", { class: "xbtn", type: "button", "aria-label": `Remove ${b.label}`, "data-test": "remove-board",
+          onClick: () => askRemoveBoard(b) }, icon("px9-close")))),
+      lab("Phones:"),
+    ] : null,
+    list.map(pick),
+    greenBtn({ text: "Custom .toml board config", test: "custom-board", onClick: () => boardPicker().click() }),
+  ];
   // the desktop popup keeps its intro and Search in view: only the list scrolls
   return split ? { head, rows } : [...head, rows];
 }
+
+function askRemoveBoard(b) {
+  U.popup({ kind: "q", title: "Saved boards", text: `Remove ${fontSafe(b.label)}?`,
+    small: `${fontSafe(b.file)} stays on your computer.`, buttons: "remove-cancel",
+    onRemove: () => { U.B.removeBoard(b.id); U.invalidate(); } });
+}
+
+// A loaded board is saved and picked, and Device closes as a pick from the
+// list does. A refusal says why while Device stays open.
+const boardPicker = () => boardInput ??= fileInput(".toml", false, async ([f]) => {
+  const err = await U.B.addBoard(f);
+  if (err) U.popup({ kind: "x", title: "Custom board", text: fontSafe(f.name, true), small: fontSafe(err) });
+  else { U.S.devSearch = ""; U.back(); }
+  U.invalidate();
+}, "board-input");
 
 // ---- SIM & network, Advanced ----
 
@@ -618,10 +649,12 @@ function pickImage() {
 }
 
 // The pickers are in the document from the start, so tools can hand them
-// files (data-test="fullflash-input", "card-image-input") as a user does
+// files (data-test="fullflash-input", "card-image-input", "board-input") as
+// a user does
 export function filePickers() {
   binPicker();
   cardPicker();
+  boardPicker();
 }
 
 // ---- Keyboard and Accessory (also while running) ----

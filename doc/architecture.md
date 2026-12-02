@@ -417,6 +417,18 @@ region, and the UI places them in the phone body it draws. All the CSS is
   guest's own framebuffer once it is running, which is then remembered for
   that board. `tools/checks/uidiff.mjs` compares two builds' keypad geometry
   normalised by the screen box.
+- Custom boards (`site/features/customboards.js`): Device ▸ Custom .toml
+  board config loads a board config from a file. It is kept in localStorage
+  (`custom-boards`), listed under Saved boards at the top of Device, and
+  written to `/boards/<id>.toml` next to the bundled configs at Start, so
+  its `extends` resolves as a bsp board's does. The id is
+  `<brand>-custom-<file name>`, the brand taken from what it extends,
+  because the page tells Siemens from LG by the id (Siemens keys, the EFA
+  sidecar); its keypad is that of the bundled phone it extends. The page
+  refuses a file whose `extends` names anything but a bundled config
+  (natively qemu would read the path from the run directory) or that has no
+  LCD0; syntax is qemu's to judge, and its refusal names the file on the
+  Phone stopped screen. Copy diagnostics carries the file.
 - `boards.tar` unpacked into `/boards`; qemu args (`-display wasm
   -audio wasm,… -accel
   tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on
@@ -545,6 +557,7 @@ a quiet host.
 |---|---|---|
 | unit tests | the page modules' pure logic (board configs, device rules, keyboards, OTP words, exit reports, browser names) | `node --test tests/unit/*.test.mjs` |
 | native boot suite | s75/el71/c81/ke800/ke970 boot-init/progress/no-exit | `node tests/run.mjs` |
+| custom boards | load, refuse, keep, boot (qemu's `Board:` line names the loaded file) and remove a board config from a file | `node tools/checks/customboard.mjs` |
 | browser boot gate | s75/el71/ke800/ke970/cx70 boot on a wasm dist (progress in executed insns) | `node tools/checks/bootcheck.mjs` |
 | early key | a key delivered before the machine exists does not kill the module | `node tools/checks/earlykey.mjs --board <b>` |
 | guest op-suite | (value, NZCV) cases byte-identical across every backend built, the wasm64 page leg included | `scripts/run-tcg-isa.sh` |

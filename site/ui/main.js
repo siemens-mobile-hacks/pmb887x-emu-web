@@ -505,6 +505,7 @@ function popupKeys(p) {
   switch (p.buttons) {
     case "retry-ok": return { left: { text: "Retry", test: "retry", onClick: () => { closePopup(p); p.onRetry?.(); } }, right: { text: "OK", test: "ok", onClick: close }, esc: close, enter: close };
     case "start-cancel": return { left: { text: "Start", test: "start-confirm", onClick: () => { closePopup(p); p.onStart?.(); } }, right: { text: "Cancel", test: "cancel", onClick: close }, esc: close, enter: () => { closePopup(p); p.onStart?.(); } };
+    case "remove-cancel": return { left: { text: "Remove", test: "remove-confirm", onClick: () => { closePopup(p); p.onRemove?.(); } }, right: { text: "Cancel", test: "cancel", onClick: close }, esc: close, enter: close };
     case "stop-cancel": return { left: { text: "Stop", test: "stop-confirm", onClick: () => { closePopup(p); p.onStop?.(); } }, right: { text: "Cancel", test: "cancel", onClick: close }, esc: close, enter: close };
     case "force-wait": return { left: { text: "Force stop", test: "force-stop", onClick: () => { closePopup(p); p.onForce?.(); } }, right: { text: "Wait", onClick: () => { closePopup(p); p.onWait?.(); } }, esc: () => { closePopup(p); p.onWait?.(); }, enter: () => { closePopup(p); p.onWait?.(); } };
     case "retry": return { left: { text: "Retry", test: "retry", onClick: () => { closePopup(p); p.onRetry?.(); } }, esc: null, enter: () => { closePopup(p); p.onRetry?.(); } };
@@ -1202,6 +1203,13 @@ function onExit({ code, forced, lastLog }) {
   // qemu read less flash than the board has (a file of the wrong size)
   else if (/failed to read the initial flash content|Invalid fullflash size/.test(lastLog)) {
     reason = { kind: "x", text: "The fullflash doesn't fit this phone.", small: "Its size isn't this phone's flash size. Choose the phone it came from, or another fullflash." };
+  }
+  // a board loaded from a file that qemu can't parse: it names the copy in
+  // /boards, which the user has never seen, so the file's own name goes there
+  else if (/^Invalid board config \/boards\/[^/]+\.toml: /.test(lastLog)) {
+    const [, id, why] = lastLog.match(/^Invalid board config \/boards\/([^/]+)\.toml: (.*)$/);
+    const file = U.B.boards().find((b) => b.id === id)?.file ?? `${id}.toml`;
+    reason = { kind: "x", text: "The board config was refused.", small: fontSafe(`${file}: ${why}`, true) };
   }
   else reason = { kind: "x", text: "The phone quit unexpectedly.", small: `Exit code ${code}. ${fontSafe(lastLog, true)}`.trim() };
   S.layers = [];

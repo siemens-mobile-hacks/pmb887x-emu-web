@@ -33,6 +33,7 @@ import {
   boardCpu, gsmBoardHasRadio, boardHasDisplay, boardHasSimSlot, boardHasSdSlot, boardStartups,
   boardKeys, boardFlashSize, FLASH_MIN,
 } from "./features/boards.js";
+import { customBoards, checkCustomBoard, customLabel, customBase, CUSTOM_MAX } from "./features/customboards.js";
 
 /* ------------------------------------------------------------------ */
 /* phone key tables (mirrors pmb887x-emu-mcp/src/keys.ts)               */
@@ -180,6 +181,10 @@ let startBlocked = false; // a failure Start cannot recover from (isolation)
 // replaces the image. ranDevice is the phone they belong to — only an LG
 // one has an EFA block to hand back.
 let ranDevice = null;
+// a loaded board's config as that run started with it: Restart boots it
+// still after the board was removed from the list (a replaced one restarts
+// as it is now)
+let ranBoardText = null;
 // the Accessory control's board, its profiles and the one plugged in; null
 // makes renderAccessory() read them again from the board config (a run boots
 // with the board's default plugged in)
@@ -597,7 +602,7 @@ function panelFor(dev) {
 const BOARD_NAME_FIXUPS = { "siemens-el71": "BenQ-Siemens EL71" };
 
 function boardLabel(dev) {
-  return BOARD_NAME_FIXUPS[dev] ?? readBoardName(dev + ".toml") ?? dev;
+  return customLabel(dev) ?? BOARD_NAME_FIXUPS[dev] ?? readBoardName(dev + ".toml") ?? dev;
 }
 
 window.__boardCpu = boardCpu;   // tools/checks/ui-acceptance.mjs
@@ -635,6 +640,7 @@ async function loadBoards() {
     .filter((f) => /^[^/]+\.toml$/.test(f.name))
     .map((f) => ({ id: f.name.replace(/\.toml$/, ""), file: f }))
     .filter((b) => boardHasDisplay(b.id));
+  loadCustomBoards();
   boardsLoaded = true;
   // A fullflash picked before boards.tar arrived (slow link) could not set
   // the device — apply the deferred inference now that the options exist.
@@ -671,7 +677,83 @@ const OWN_KEYPAD = { "siemens-s75": "s75", "lg-ke800": "ke800", "lg-ke970": "ke9
 function boardKeyboard(dev) {
   if (!dev) return null;
   const kept = store.get("kbd-board:" + dev);
-  return kept in KBD_KEYBOARDS ? kept : OWN_KEYPAD[dev] ?? DEFAULT_KEYBOARD;
+  return kept in KBD_KEYBOARDS ? kept : OWN_KEYPAD[dev] ?? OWN_KEYPAD[customBase(dev)] ?? DEFAULT_KEYBOARD;
+}
+
+/* ---- boards loaded from a .toml file (customboards.js) ---- */
+
+const CUSTOM_KEY = "custom-boards";   // [{ id, file, text }], newest first
+
+// Saved before boards.tar was here: put back once it is, since an id is only
+// free and an extends only resolvable against the bundled configs. One the
+// tar now has a board of its own for is dropped.
+function loadCustomBoards() {
+  let saved = [];
+  try { saved = JSON.parse(store.get(CUSTOM_KEY) ?? "[]"); } catch { /* none kept */ }
+  for (const b of Array.isArray(saved) ? saved : []) {
+    if (typeof b?.id !== "string" || typeof b.text !== "string" || boardText.has(b.id + ".toml")) continue;
+    customBoards.set(b.id, { file: String(b.file), text: b.text });
+    boardText.set(b.id + ".toml", b.text);
+  }
+  listCustomBoards();
+}
+
+function saveCustomBoards() {
+  store.set(CUSTOM_KEY, JSON.stringify([...customBoards].map(([id, b]) => ({ id, ...b }))));
+}
+
+// the device list: the loaded boards first, then the bundled ones
+function listCustomBoards() {
+  boards = [...[...customBoards.keys()].map((id) => ({ id, custom: true })), ...boards.filter((b) => !b.custom)];
+}
+
+// one id's cached reads of its config, stale once the file behind it changes
+function forgetBoard(id) {
+  boardText.delete(id + ".toml");
+  panelCache.delete(id);
+  flashSizes.delete(id);
+  acc = null;
+}
+
+// null, or why the file can't be a board
+async function addCustomBoard(file) {
+  if (!boardsLoaded) return "The phone list is still loading. Try again in a moment.";
+  if (file.size > CUSTOM_MAX) return `It is over ${CUSTOM_MAX >> 10} KiB, too big for a board config.`;
+  const text = await file.text();
+  // loading a file of the same name again replaces it: that is how an edited
+  // board gets back in
+  const old = [...customBoards].find(([, b]) => b.file === file.name)?.[0];
+  const prev = old && customBoards.get(old);
+  if (old) { customBoards.delete(old); forgetBoard(old); }
+  const res = checkCustomBoard(file.name, text);
+  if (res.error) {
+    if (old) { customBoards.set(old, prev); boardText.set(old + ".toml", prev.text); }
+    return res.error;
+  }
+  forgetBoard(res.id);
+  // newest first
+  const rest = [...customBoards];
+  customBoards.clear();
+  customBoards.set(res.id, { file: file.name, text });
+  for (const [id, b] of rest) customBoards.set(id, b);
+  boardText.set(res.id + ".toml", text);
+  saveCustomBoards();
+  listCustomBoards();
+  pickDevice(res.id);
+  refreshOwnIdentity();
+  return null;
+}
+
+function removeCustomBoard(id) {
+  if (!customBoards.delete(id)) return;
+  forgetBoard(id);
+  saveCustomBoards();
+  listCustomBoards();
+  if (ownDevice === id) {
+    pickDevice(null);
+    refreshOwnIdentity();
+  }
+  render();
 }
 
 // Device + on-screen keyboard inference from a fullflash filename (the user
@@ -1214,6 +1296,9 @@ async function boot({ restart = false } = {}) {
   if (!device) { render(); return; }
   const sizeWrong = !restart && ffMode === "own" && ownSizeProblem(ownBin, device);
   if (sizeWrong) { setError(sizeWrong); return; }
+  // the board the args below are read from, and the one qemu gets
+  if (restart && ranBoardText != null && !boardText.has(device + ".toml")) boardText.set(device + ".toml", ranBoardText);
+  const ownBoard = customBoards.get(device)?.text ?? (restart ? ranBoardText : null);
   const preset = selectedPreset;
   // "as-is" wherever the radio is not offered: a non-Siemens board (only
   // Siemens firmware binds itself to the flash ESN) or a preset, which the
@@ -1525,6 +1610,7 @@ async function boot({ restart = false } = {}) {
     keyReport = report;
     if (!restart) ranOwnKeys = siemensKeysApply() ? keyMode : null;
     ranDevice = device;
+    ranBoardText = ownBoard;
     ranFlashName = flashName;
     // the last run's engine must not hold its heap while the loader allocates
     // this one's. A Restart keeps it until this launch is in: one that fails
@@ -1547,6 +1633,7 @@ async function boot({ restart = false } = {}) {
         window.__lockstepReport?.(read("/serial.log"), read("/lockstep.log"), code),
       setup: (run) => {
         untar(boardsBuf, (name, data) => run.writeFile("/boards/" + name, data));
+        if (ownBoard != null) run.writeFile(`/boards/${device}.toml`, new TextEncoder().encode(ownBoard));
         // own: the engine takes these buffers as they are instead of a copy
         run.writeFile(FULLFLASH_PATH, flashBytes, { own: true });
         if (cardBytes) run.writeFile(CARD_PATH, cardBytes, { own: true });
@@ -3501,6 +3588,8 @@ function diagnostics() {
     // bank makes vratio readable: 0.6x is a slow host once the bank is
     // over, but a guest still catching up while banked
     device: currentDevice(), state: emuState, slow, exitCode,
+    // a board loaded from a file: nobody else has it to reproduce the run with
+    board: customBoards.has(currentDevice()) ? customBoards.get(currentDevice()) : undefined,
     // a run that says "running" with a dead guest behind it, and the
     // last thing qemu said — the whole report a stalled phone can give
     stalled, fatal: fatalMsg, log: logTail.slice(),
@@ -4457,7 +4546,10 @@ const uiBridge = {
   serialDownload: saveSerial,
   setSerial(which, on) { setSerialOpt(which, on); render(); },
 
-  boards: () => boards.map((b) => ({ id: b.id, label: boardLabel(b.id) })),
+  // file: the .toml name of a board loaded from one, null for a bundled one
+  boards: () => boards.map((b) => ({ id: b.id, label: boardLabel(b.id), file: customBoards.get(b.id)?.file ?? null })),
+  addBoard: (file) => addCustomBoard(file),
+  removeBoard: (id) => removeCustomBoard(id),
   boardLabel,
   // the startup modes the board defines
   boardStartups: (dev) => (dev && boardText.size ? boardStartups(dev) : ["ONLINE", "PTEST", "OFFLINE"]),

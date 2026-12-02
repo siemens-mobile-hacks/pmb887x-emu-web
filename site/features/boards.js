@@ -83,13 +83,19 @@ export function readPanel(file) {
 // which is what qemu itself prints at boot ("Board: Siemens S75").
 export function readBoardName(file) {
   for (const [, txt] of boardChain(file)) {
-    const sec = txt.match(/\[board\]([\s\S]*?)(?=\n\[|$)/);
-    if (!sec) continue;
-    const v = sec[1].match(/^[ \t]*vendor[ \t]*=[ \t]*"([^"]+)"/m);
-    const m = sec[1].match(/^[ \t]*model[ \t]*=[ \t]*"([^"]+)"/m);
-    if (v && m) return `${v[1]} ${m[1]}`;
+    const name = boardNameIn(txt);
+    if (name) return name;
   }
   return null;
+}
+
+// one config's own `[board] vendor/model`, not its includes'
+export function boardNameIn(txt) {
+  const sec = txt.match(/\[board\]([\s\S]*?)(?=\n\[|$)/);
+  if (!sec) return null;
+  const v = sec[1].match(/^[ \t]*vendor[ \t]*=[ \t]*"([^"]+)"/m);
+  const m = sec[1].match(/^[ \t]*model[ \t]*=[ \t]*"([^"]+)"/m);
+  return v && m ? `${v[1]} ${m[1]}` : null;
 }
 
 // The phone's system connector is a peripheral of type "accessory-connector":
