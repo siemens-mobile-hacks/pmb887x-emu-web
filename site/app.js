@@ -438,8 +438,7 @@ function flashSizeOf(device) {
 function ownSizeProblem(file = ownBin, device = ownDevice || pendingDevice) {
   const want = file && device ? flashSizeOf(device) : null;
   if (want == null || file.size === want) return null;
-  return `${file.name} is ${sizeWords(file.size)}, but a ${boardLabel(device)} fullflash is ${sizeWords(want)}. `
-    + "Choose the phone it came from under Device, or another fullflash.";
+  return `${file.name} is ${sizeWords(file.size)}, but a ${boardLabel(device)} fullflash is ${sizeWords(want)}.`;
 }
 
 // An EFA sidecar only means something on an LG board. Re-checked after an

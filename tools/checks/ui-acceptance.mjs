@@ -431,7 +431,7 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   await page.waitForTimeout(200);
   const sizeWarn = await ev(page, () => [...document.querySelectorAll("#ui-own .txt.warn")].map((e) => e.textContent).join(" | "));
   ok("4.2 a fullflash not the device's flash size: Own fullflash says so",
-    /^dump\.bin is 32 MiB, but a Siemens S75 fullflash is 64 MiB\. Choose the phone it came from under Device, or another fullflash\.$/.test(sizeWarn),
+    /^dump\.bin is 32 MiB, but a Siemens S75 fullflash is 64 MiB\.$/.test(sizeWarn),
     sizeWarn);
   await page.locator(sel("start-here")).last().click();
   await page.waitForTimeout(600);

@@ -1202,7 +1202,7 @@ function onExit({ code, forced, lastLog }) {
   else if (code === 0) reason = { kind: "i", text: "The phone turned itself off.", small: `Exit code 0. ${fontSafe(lastLog, true)}`.trim() };
   // qemu read less flash than the board has (a file of the wrong size)
   else if (/failed to read the initial flash content|Invalid fullflash size/.test(lastLog)) {
-    reason = { kind: "x", text: "The fullflash doesn't fit this phone.", small: "Its size isn't this phone's flash size. Choose the phone it came from, or another fullflash." };
+    reason = { kind: "x", text: "The fullflash doesn't fit this phone.", small: "Its size isn't this phone's flash size." };
   }
   // a board loaded from a file that qemu can't parse: it names the copy in
   // /boards, which the user has never seen, so the file's own name goes there
