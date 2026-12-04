@@ -51,8 +51,9 @@ at its socket's folder). Chromium has a fake output of its own.
 | `?sound=off` | no audiodev at all. lockstep-wasm uses it, because the native leg it is compared with boots without one. The benchmarks keep sound on: bootbench and scenebench measure the audio |
 | `?serialpoll=1` | don't tap the serial log's MEMFS ops — read the file on a 1 Hz timer instead (the page's fallback path; `SERIAL_POLL=1 tools/checks/exitcheck.mjs` takes it through the EXIT checks) |
 
-Fullflash, device, IMEI/ESN, SIM, operator, startup and the Siemens key mode
-are set on the start screen and the screens it opens (Own fullflash,
+Fullflash, device, IMEI/ESN, SIM, operator, startup, the clock's start
+(`-rtc base=`; a `?qargs=` with its own `-rtc` replaces it) and the Siemens
+key mode are set on the start screen and the screens it opens (Own fullflash,
 Device, SIM & network, Advanced), not params. **Copy diagnostics**
 carries the last of those as `siemensMode`, and what it did to this run's
 image as `siemensKeys` (`changed`/`complete` for a recalculation, the

@@ -134,9 +134,9 @@ export function iconBtn({ name, label, onClick, disabled, cls, children, test, a
 }
 
 // a text field edited in place; commit runs on Enter and when it loses focus
-export function field({ id, value, placeholder, disabled, inputmode, maxlength, onInput, onCommit, aria, filter }) {
+export function field({ id, type = "text", min, max, value, placeholder, disabled, inputmode, maxlength, onInput, onCommit, aria, filter }) {
   return h("input", {
-    class: "fld", id, type: "text", value, placeholder, disabled: !!disabled,
+    class: "fld", id, type, min, max, value, placeholder, disabled: !!disabled,
     inputmode, maxlength, "aria-label": aria, autocomplete: "off", spellcheck: "false",
     autocapitalize: "off",
     onInput: (e) => {

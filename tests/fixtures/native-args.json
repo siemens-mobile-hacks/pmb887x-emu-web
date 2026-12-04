@@ -13,6 +13,8 @@
     "argv": [
       "-accel",
       "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
+      "-rtc",
+      "base=2007-12-04T12:09:00",
       "-machine",
       "pmb887x,gsm-network=gsm0",
       "-netdev",
@@ -63,6 +65,8 @@
         "none",
         "-accel",
         "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
+        "-rtc",
+        "base=2007-12-04T12:09:00",
         "-machine",
         "pmb887x,gsm-network=gsm0",
         "-netdev",
@@ -112,6 +116,8 @@
         "pa",
         "-accel",
         "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
+        "-rtc",
+        "base=2007-12-04T12:09:00",
         "-machine",
         "pmb887x,gsm-network=gsm0",
         "-netdev",
@@ -158,6 +164,8 @@
         "socket,id=pg,path=/tmp/run/pg.sock",
         "-accel",
         "tcg,thread=multi,vcpu-timers=on,cross-page-links=on",
+        "-rtc",
+        "base=2007-12-04T12:09:00",
         "-machine",
         "pmb887x,gsm-network=gsm0",
         "-netdev",
@@ -268,6 +276,8 @@
       "argv": [
         "-accel",
         "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
+        "-rtc",
+        "base=2007-12-04T12:09:00",
         "-machine",
         "pmb887x,gsm-network=gsm0",
         "-netdev",
@@ -390,6 +400,16 @@
       ],
       "env": {},
       "throws": "-serial"
+    },
+    {
+      "name": "an rtc other than a fixed start is refused",
+      "caps": "ALL",
+      "argv": [
+        "-rtc",
+        "base=localtime,clock=vm"
+      ],
+      "env": {},
+      "throws": "-rtc"
     },
     {
       "name": "a monitor is refused",

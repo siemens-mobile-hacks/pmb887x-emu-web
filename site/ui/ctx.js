@@ -35,12 +35,13 @@ try {
 
 const SETTINGS_KEY = "ui-settings";
 // the values these settings take; anything else remembered is the default
-const CHOICES = { sim: ["virtual", "none"], startup: ["ONLINE", "PTEST", "OFFLINE"] };
+const CHOICES = { sim: ["virtual", "none"], startup: ["ONLINE", "PTEST", "OFFLINE"], clock: ["now", "2007", "custom"] };
 
 export function loadSettings(defaults) {
   const def = {
     sim: "virtual", mcc: "001", mnc: "01", gsm: true, relay: true, showNum: true, nick: "",
     startup: "ONLINE", imei: defaults.imei, esn: defaults.esn, mic: false,
+    clock: "now", clockDate: "", clockTime: "",
   };
   let kept = {};
   try { kept = JSON.parse(store.get(SETTINGS_KEY) ?? "{}") ?? {}; } catch { kept = {}; }
@@ -62,12 +63,23 @@ export const RX = {
   mnc: /^\d{2,3}$/,
   imei: /^\d{15}$/,
   esn: /^[0-9A-Fa-f]{8}$/,
+  // what <input type=date> hands over, whatever the system shows; a year the
+  // RTC can't start at reads as unset
+  clockDate: { test: (v) => {
+    const m = /^(20\d\d)-(\d\d)-(\d\d)$/.exec(v);
+    if (!m) return false;
+    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    return d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
+  } },
+  clockTime: /^([01]\d|2[0-3]):[0-5]\d$/,
 };
 export const BAD = {
   mcc: "MCC must be 3 digits.",
   mnc: "MNC must be 2 or 3 digits.",
   imei: "IMEI must be 15 digits.",
   esn: "ESN must be 8 hex characters.",
+  clockDate: "Pick a date from 2000 to 2099.",
+  clockTime: "Pick a time.",
 };
 
 // The characters S75 Medium and Small draw (fontcps.js), for what the page

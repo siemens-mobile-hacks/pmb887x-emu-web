@@ -25,8 +25,17 @@ There is no other UI, no flag and no toggle.
   picker the screen offers once an LG device is selected. A Siemens one
   has **Siemens keys** (below).
 - Before Start, **SIM & network** sets the SIM and operator, and
-  **Advanced** the IMEI and ESN (written into the flash's OTP) and the
-  startup mode.
+  **Advanced** the IMEI and ESN (written into the flash's OTP), the
+  startup mode and the date and time the phone's clock starts at: Now,
+  Year 2007 (today's date and time in 2007) or Custom (a date and time
+  picked with the browser's own date and time inputs). It goes to qemu
+  as `-rtc base=`, once at Start, and the clock runs on from there.
+  Siemens firmware reads the RTC as GMT and adds its own time-zone
+  setting, so a Custom time there is GMT ("Time (GMT)"); LG firmware
+  shows the RTC as it is, so an LG phone gets the host's local time for
+  Now and Year 2007, and a Custom time as typed (`boardRtcLocal()`, the
+  board's `[rtc] format = "calendar"`). On the desktop layout the group
+  sits under Network.
 - While the phone runs, the status bar above it opens **Controls**. On
   the desktop layout the same controls sit in two panels beside the phone,
   under a top bar. They hold Stop, the network, sound and the memory card,
@@ -178,7 +187,7 @@ it, the same on a phone and a desktop; [Layouts](#layouts) has the sizes.
     and the run's life below.
 - **`site/features/settings.js`**: `bootSettings`, what the next Start boots with
   (SIM, operator, startup mode, GSM, relay, Show my number, nickname,
-  IMEI, ESN). The UI keeps its own remembered copy (`ui-settings`)
+  IMEI, ESN, the clock's start; `rtcBase()` turns that into `-rtc base=`). The UI keeps its own remembered copy (`ui-settings`)
   and copies it in at mount and before Start (`U.pushSettings()`); `boot()`
   reads only `bootSettings`. The same file has `store`, the localStorage
   wrapper both sides use (a browser that blocks site data remembers

@@ -8,6 +8,7 @@ import { row, lab, txt, infoBox, greenBtn, smallBtn, iconBtn, field, fw, icon } 
 import { fmtSize } from "./format.js";
 import { hostWords, worksWords, cardSlot } from "./words.js";
 import { KBD_KEYBOARDS } from "../features/keyboards.js";
+import { phoneNow } from "../features/settings.js";
 
 export const SUGGESTED = ["s75v40lg1", "cx70v56lg3", "el71v41lg91"];
 
@@ -193,7 +194,7 @@ function startupRows(set, change) {
 function advChanged() {
   const { set, def } = U.S;
   return startupFor(set, U.s.currentDevice) !== def.startup || set.imei.trim() !== def.imei
-    || set.esn.trim().toLowerCase() !== def.esn.toLowerCase();
+    || set.esn.trim().toLowerCase() !== def.esn.toLowerCase() || set.clock !== def.clock;
 }
 
 function setupRows() {
@@ -510,10 +511,10 @@ function validField(name, value, screenTitle) {
   return false;
 }
 
-function settingField(name, { title, disabled, inputmode, maxlength, filter, placeholder, aria }) {
+function settingField(name, { title, type, min, max, disabled, inputmode, maxlength, filter, placeholder, aria }) {
   const { S } = U;
   return field({
-    id: "ui-" + name, value: S.set[name], disabled, inputmode, maxlength, filter, placeholder, aria,
+    id: "ui-" + name, type, min, max, value: S.set[name], disabled, inputmode, maxlength, filter, placeholder, aria,
     onInput: (v) => { S.set[name] = v; saveSettings(S.set); U.pushSettings(); U.invalidate(); },
     onCommit: (v) => {
       if (S.leaving || disabled || !RX[name]) return;
@@ -558,7 +559,49 @@ export function simSections() {
   return { sim, net };
 }
 
-export function advSections() {
+// The phone's clock, as the board's firmware reads the RTC (phoneNow): its
+// dates in the system's own format
+const sysDate = (d) => fontSafe(d.toLocaleDateString(undefined, { day: "numeric", month: "numeric", year: "numeric", timeZone: "UTC" }));
+const in2007 = (d) => {
+  const t = new Date(d);
+  t.setUTCFullYear(2007, t.getUTCMonth(), t.getUTCMonth() === 1 && t.getUTCDate() === 29 ? 28 : t.getUTCDate());
+  return t;
+};
+
+export function clockRows() {
+  const set = U.S.set;
+  const change = (k, v) => { set[k] = v; saveSettings(set); U.pushSettings(); U.invalidate(); };
+  const local = U.B.boardRtcLocal(U.s.currentDevice);
+  const now = phoneNow(Date.now(), local);
+  const pickCustom = () => {
+    // a first Custom starts from today in 2007, which is what most want
+    const iso = in2007(now).toISOString();
+    if (!set.clockDate) set.clockDate = iso.slice(0, 10);
+    if (!set.clockTime) set.clockTime = iso.slice(11, 16);
+    change("clock", "custom");
+  };
+  // LG firmware shows the RTC as it is; Siemens firmware adds its time zone
+  const timeLabel = local ? "Time:" : "Time (GMT):";
+  return [
+    lab("Date and time:"),
+    row({ kind: "radio", on: set.clock === "now", label: "Now", value: sysDate(now), test: "clock-now",
+      onClick: () => change("clock", "now") }),
+    row({ kind: "radio", on: set.clock === "2007", label: "Year 2007", value: sysDate(in2007(now)), test: "clock-2007",
+      onClick: () => change("clock", "2007") }),
+    row({ kind: "radio", on: set.clock === "custom", label: "Custom", test: "clock-custom", onClick: pickCustom }),
+    set.clock === "custom" ? [
+      lab("Date:", { id: "ui-l-clockDate" }),
+      settingField("clockDate", { title: "Advanced", type: "date", min: "2000-01-01", max: "2099-12-31", aria: "Date" }),
+      lab(timeLabel, { id: "ui-l-clockTime" }),
+      settingField("clockTime", { title: "Advanced", type: "time", aria: timeLabel.slice(0, -1) }),
+    ] : null,
+    set.clock === "now" ? null : txt("Set at Start. The phone's clock runs on from there."),
+  ];
+}
+
+// the desktop's SIM, network and Advanced shows the clock under Network,
+// where its column has room for the dates
+export function advSections({ clock = true } = {}) {
   const { S, s } = U;
   const set = S.set;
   const brute = bruteForce();
@@ -567,6 +610,7 @@ export function advSections() {
   return [
     lab("Startup:"),
     startupRows(set, change),
+    clock ? clockRows() : null,
     lab("IMEI (15 digits):", { id: "ui-l-imei" }),
     // Brute-force ESN: the fullflash's own, "–" when unreadable
     brute ? field({ id: "ui-imei", value: s.ownImei ?? "–", disabled: true, aria: "IMEI (15 digits)" })
@@ -577,7 +621,7 @@ export function advSections() {
     txt(brute ? "Brute-force ESN is selected, IMEI and ESN come from the fullflash."
       : "IMEI and ESN are written to the phone's memory at Start."),
     advChanged() ? greenBtn({ text: "Restore defaults", onClick: () => {
-      for (const k of ["startup", "imei", "esn"]) set[k] = S.def[k];
+      for (const k of ["startup", "imei", "esn", "clock"]) set[k] = S.def[k];
       saveSettings(set); U.pushSettings(); U.invalidate();
     } }) : null,
   ];

@@ -192,6 +192,18 @@ export function boardStartups(device) {
   return [...modes];
 }
 
+// Does the firmware read the RTC as local time? LG boards set [rtc]
+// format = "calendar" (rtc.c): their firmware shows the counter as it is.
+// Siemens firmware takes it as GMT and adds its own time-zone setting.
+export function boardRtcLocal(device) {
+  for (const [, txt] of boardChain(device + ".toml")) {
+    const sec = txt.match(/^\[rtc\][^\n]*\n((?:(?!\[)[^\n]*\n?)*)/m)?.[1] ?? "";
+    const m = sec.match(/^[ \t]*format[ \t]*=[ \t]*"(\w+)"/m) ?? txt.match(/^[ \t]*rtc\.format[ \t]*=[ \t]*"(\w+)"/m);
+    if (m) return m[1] === "calendar";
+  }
+  return false;
+}
+
 // Does the board have a SIM slot for a -device gsm-sim to sit in?
 export const SIM_SLOT_RE = /^[ \t]*type[ \t]*=[ \t]*"iso7816-slot"/m;
 export function boardHasSimSlot(device) {

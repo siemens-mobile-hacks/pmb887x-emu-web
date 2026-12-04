@@ -351,6 +351,10 @@ export function nativeArgs(argv, env, { caps, runDir, link, display = "page,char
         if (/^accessory-connector\.accessory=[\w-]+$/.test(val)) take(opt, val);
         else bad(opt, val);
         break;
+      case "-rtc":
+        if (/^base=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(val)) take(opt, val);
+        else bad(opt, val);
+        break;
       case "-debug-channels":
         if (/^[\w.,=*-]+$/.test(val)) take(opt, val);
         else bad(opt, val);

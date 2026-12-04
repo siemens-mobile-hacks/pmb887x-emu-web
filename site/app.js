@@ -24,13 +24,13 @@ import { Mic } from "./features/mic.js";
 import { wasmEngine, wasmOptions } from "./engine/engine-wasm.js";
 import { CardSync } from "./features/sdcard.js";
 import { buildShortUA } from "./features/ua.js";
-import { bootSettings, BOOT_DEFAULTS, store } from "./features/settings.js";
+import { bootSettings, BOOT_DEFAULTS, rtcBase, store } from "./features/settings.js";
 import { gprsShown as gprsShownOf, gprsBadge as gprsBadgeOf } from "./features/gsm-badge.js";
 import { esnToOtp0, imeiToOtp1 } from "./features/otp.js";
 import { serialMessages, parseExit, EXIT_MARK, EXIT_HEAD } from "./features/exit-report.js";
 import {
   untar, boardText, readPanel, readBoardName, readAccessories,
-  boardCpu, gsmBoardHasRadio, boardHasDisplay, boardHasSimSlot, boardHasSdSlot, boardStartups,
+  boardCpu, gsmBoardHasRadio, boardHasDisplay, boardHasSimSlot, boardHasSdSlot, boardStartups, boardRtcLocal,
   boardKeys, boardFlashSize, FLASH_MIN,
 } from "./features/boards.js";
 import { customBoards, checkCustomBoard, customLabel, customBase, CUSTOM_MAX } from "./features/customboards.js";
@@ -1536,6 +1536,10 @@ async function boot({ restart = false } = {}) {
     const extraArgs = (QS.get("qargs") ?? "").split(/\s+/).filter(Boolean);
     const timingArgs = extraArgs.includes("-accel") ? []
       : ["-accel", `tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=${bank},vcpu-timers-idle-lead=${idleLead},cross-page-links=on`];
+    // Advanced's Date and time: the RTC model seeds its counter from this
+    // once, at reset, and counts on the guest's clock from there
+    const rtc = extraArgs.includes("-rtc") ? null : rtcBase(bootSettings.clock, { local: boardRtcLocal(device) });
+    const rtcArgs = rtc ? ["-rtc", `base=${rtc}`] : [];
     // The guest's mixer resamples straight to the output device's own rate,
     // so the worklet copies frames instead of interpolating them. ?sound=off
     // leaves the machine without an audiodev at all: lockstep-wasm uses it,
@@ -1586,6 +1590,7 @@ async function boot({ restart = false } = {}) {
       ...own.display,
       ...audioArgs,
       ...timingArgs,
+      ...rtcArgs,
       "-machine", gsm ? "pmb887x,gsm-network=gsm0" : "pmb887x",
       ...gsmArgs,
       // always writable: the image is this run's copy (in MEMFS, or the run
@@ -4552,6 +4557,7 @@ const uiBridge = {
   boardLabel,
   // the startup modes the board defines
   boardStartups: (dev) => (dev && boardText.size ? boardStartups(dev) : ["ONLINE", "PTEST", "OFFLINE"]),
+  boardRtcLocal: (dev) => !!dev && boardText.size > 0 && boardRtcLocal(dev),
   panel: (dev) => panelFor(dev),
   boardHasSdSlot: (dev) => !!dev && boardText.has(dev + ".toml") && boardHasSdSlot(dev),
   boardKnown: (dev) => !!dev && boardText.has(dev + ".toml"),

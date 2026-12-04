@@ -22,6 +22,7 @@ const CAPS = {
 const recipe = {
   argv: [
     "-accel", "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
+    "-rtc", "base=2007-12-04T12:09:00",
     "-machine", "pmb887x,gsm-network=gsm0",
     "-netdev", "user,id=net0",
     "-chardev", "page-relay,id=gsmrelay",
@@ -60,6 +61,7 @@ const cases = [
   { name: "a chardev of the page's own is refused", caps: "ALL", argv: ["-chardev", "socket,id=pg2,path=/tmp/x.sock"], env: {}, throws: "-chardev" },
   { name: "an accel option with spaces is refused", caps: "ALL", argv: ["-accel", "tcg,x=a b"], env: {}, throws: "-accel" },
   { name: "a serial file is refused", caps: "ALL", argv: ["-serial", "file:/serial.log"], env: {}, throws: "-serial" },
+  { name: "an rtc other than a fixed start is refused", caps: "ALL", argv: ["-rtc", "base=localtime,clock=vm"], env: {}, throws: "-rtc" },
   { name: "a monitor is refused", caps: "ALL", argv: ["-monitor", "stdio"], env: {}, throws: "-monitor" },
   { name: "an argument that is not a string is refused", caps: "ALL", argv: ["-machine", 7], env: {}, throws: "bad argument at 0" },
   { name: "an option without its value is refused", caps: "ALL", argv: ["-machine"], env: {}, throws: "bad argument at 0" },

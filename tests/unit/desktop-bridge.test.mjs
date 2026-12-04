@@ -15,9 +15,10 @@ const UPSTREAM = CAP.KEYS_TIMED | CAP.ACCESSORY | CAP.MUTE;
 
 // what site/app.js boot() builds for a native run (engine-native.js
 // nativeOptions) of a GSM board with the relay, a card, a virtual SIM and an
-// accessory
+// accessory, started in 2007
 const PAGE_ARGV = [
   "-accel", "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
+  "-rtc", "base=2007-12-04T12:09:00",
   "-machine", "pmb887x,gsm-network=gsm0",
   "-netdev", "user,id=net0",
   "-chardev", "page-relay,id=gsmrelay",
@@ -53,6 +54,7 @@ test("desktop bridge: the page's command line runs on this fork's qemu, the host
   ]);
   assert.deepEqual(at(args, "-serial"), ["chardev:pgser"]);
   assert.deepEqual(at(args, "-global"), ["accessory-connector.accessory=headset"]);
+  assert.deepEqual(at(args, "-rtc"), ["base=2007-12-04T12:09:00"]);
   assert.equal(env.PMB887X_BOARD, path.join(RUN, "boards", "siemens-s75.toml"));
   assert.equal(env.PMB887X_FLASH0_OTP1, PAGE_ENV.PMB887X_FLASH0_OTP1);
 });
@@ -71,6 +73,7 @@ test("desktop bridge: anything boot() does not build is refused, unless dev", ()
   assert.throws(() => nativeArgs([...PAGE_ARGV, "-plugin", "/tmp/x.so"], PAGE_ENV, opts), /-plugin/);
   assert.throws(() => nativeArgs(["-drive", "if=pflash,format=raw,file=/data/../../etc/passwd"], {}, opts), /-drive/);
   assert.throws(() => nativeArgs(["-machine", "virt"], {}, opts), /-machine/);
+  assert.throws(() => nativeArgs(["-rtc", "base=localtime,clock=vm"], {}, opts), /-rtc/);
   assert.throws(() => nativeArgs([], { LD_PRELOAD: "/tmp/x.so" }, opts), /LD_PRELOAD/);
   assert.throws(() => nativeArgs([], { PMB887X_BOARD: "/etc/passwd" }, opts), /not a run file/);
   // the display and the sound are the host's; the wasm engine's options are not a native run's

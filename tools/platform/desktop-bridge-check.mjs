@@ -45,9 +45,10 @@ const BOARDS = path.join(process.env.PMB887X_BSP_DIR ?? path.join(ROOT, "bsp"), 
 
 // what site/app.js boot() builds for a native run (engine-native.js
 // nativeOptions) of an S75 with a SIM, the cell, a card and the headset
-// plugged in
+// plugged in, started in 2007
 const ARGV = [
   "-accel", "tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=30,vcpu-timers-idle-lead=2000,cross-page-links=on",
+  "-rtc", "base=2007-12-04T12:09:00",
   "-machine", "pmb887x,gsm-network=gsm0",
   "-netdev", "user,id=net0",
   "-chardev", "page-relay,id=gsmrelay",

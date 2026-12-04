@@ -11,9 +11,28 @@ export const BOOT_DEFAULTS = Object.freeze({
   nick: "",              // and this nickname with it
   imei: "490154203237518",
   esn: "12345678",
+  clock: null,           // null (now) | "2007" | "YYYY-MM-DDTHH:MM" in GMT
 });
 
 export const bootSettings = { ...BOOT_DEFAULTS };
+
+// qemu's -rtc base= for a run started at `now`, null for qemu's own (GMT).
+// Siemens firmware takes the RTC as GMT and adds its own time-zone setting;
+// LG firmware (local: boardRtcLocal) shows it as it is, so an LG phone gets
+// the host's local time instead. "2007" is today's date and time with the
+// year moved, and a 29 February that 2007 lacks becomes the 28th rather
+// than spilling into March. A custom date and time are taken as typed.
+export function rtcBase(clock, { now = Date.now(), local = false } = {}) {
+  if (clock && clock !== "2007") return clock.length === 16 ? clock + ":00" : clock;
+  if (!clock && !local) return null;
+  const iso = phoneNow(now, local).toISOString().slice(0, 19);
+  return clock === "2007" ? "2007" + iso.slice(4).replace(/^-02-29/, "-02-28") : iso;
+}
+
+// the phone's wall time at `now`, read with the getUTC* methods
+export function phoneNow(now = Date.now(), local = false) {
+  return new Date(now - (local ? new Date(now).getTimezoneOffset() * 60000 : 0));
+}
 
 // Remembered settings (localStorage), for the page and the UI. With site
 // data blocked the localStorage getter itself throws; the page then runs on

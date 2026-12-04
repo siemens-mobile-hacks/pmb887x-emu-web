@@ -302,7 +302,7 @@ function screenDef(layer) {
     case "simadv": {
       const sec = P.simSections();
       return { pic: "0122", title: "SIM, network and Advanced", kind: "wide",
-        body: h("div", { class: "cols cols3" }, h("div", null, sec.sim), h("div", null, sec.net), h("div", null, P.advSections())),
+        body: h("div", { class: "cols cols3" }, h("div", null, sec.sim), h("div", null, sec.net, P.clockRows()), h("div", null, P.advSections({ clock: false }))),
         ...startHere, right: back1 };
     }
     case "card": {
@@ -960,6 +960,7 @@ function pushSettings() {
     relay: set.relay,
     showNum: set.showNum,
     nick: set.nick,
+    clock: set.clock === "2007" ? "2007" : set.clock === "custom" ? `${set.clockDate}T${set.clockTime}` : null,
   });
   // Brute-force ESN reads both from the image: what it found stays shown
   if (!P.bruteForce()) {
@@ -977,6 +978,9 @@ function badSetting() {
   }
   if (!P.bruteForce()) {
     for (const k of ["imei", "esn"]) if (!RX[k].test(set[k].trim())) return { k, title: "Advanced", screen: U.layout === "desktop" ? "simadv" : "adv" };
+  }
+  if (set.clock === "custom") {
+    for (const k of ["clockDate", "clockTime"]) if (!RX[k].test(set[k])) return { k, title: "Advanced", screen: U.layout === "desktop" ? "simadv" : "adv" };
   }
   return null;
 }
