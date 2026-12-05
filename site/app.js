@@ -2141,7 +2141,7 @@ function cardStart(on) {
   cardWritesIn = 0;
   cardTimer = setInterval(cardTick, 1000);
   if (cardSync) {
-    cardLog(cardSync.readOnly ? `Card made from "${cardDir.name}", read-only: the phone's writes stay on the card`
+    cardLog(cardSync.readOnly ? `Card made from "${cardDir.name}", read-only: the phone's writes stay in RAM`
       : `Card in sync with "${cardDir.name}"`);
   }
   window.__card = { sync: cardSync, now: () => cardRunExclusive(cardInsertNow), path: CARD_PATH };

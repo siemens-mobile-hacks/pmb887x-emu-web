@@ -752,8 +752,7 @@ function cardSection({ desk } = {}) {
     infoBox(rows),
     desk ? cardStatusLine() : null,
     s.cardDir && s.cardLive ? refreshBtn() : null,
-    readOnly ? txt("Phone writes stay on the card, not in the folder.")
-      : s.cardDir && !s.cardLive ? txt("Phone writes reach the folder when the phone stops.") : null,
+    !readOnly && s.cardDir && !s.cardLive ? txt("Phone writes reach the folder when the phone stops.") : null,
   ];
 }
 

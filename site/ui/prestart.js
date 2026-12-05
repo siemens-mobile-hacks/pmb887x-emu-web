@@ -31,7 +31,7 @@ function cacheLine(p) {
   const st = U.S.cache[p.id];
   if (st?.complete) return hostWords(U.s).cached;
   if (!U.B.cacheAvailable()) return `${hostWords(U.s).noCache} · fetches ${fmtSize(p.size)} on every Start`;
-  if (st?.count) return "Partly downloaded · fetches the rest on Start";
+  if (st?.count) return "Partially downloaded";
   return `${presetFamily(p)} · download`;
 }
 
@@ -648,7 +648,7 @@ export function cardSections() {
     // under the folder it belongs to, and there before a folder is picked:
     // the picker then asks only to read it
     folderApi ? row({ kind: "check", on: readOnly, label: "Read-only folder", test: "card-read-only",
-      line2: "Phone writes stay on the card", onClick: () => setReadOnly(!readOnly) }) : null,
+      line2: "Phone writes stay in RAM", onClick: () => setReadOnly(!readOnly) }) : null,
     row({ kind: "radio", on: mode === "image", label: "Image file",
       // desktop: the info box under the radios has the name
       line2: s.cardImage && !desk ? [fname(s.cardImage.name), ` · ${fmtSize(s.cardImage.size)}`] : ".img or .bin, up to 2 GB",
@@ -662,9 +662,8 @@ export function cardSections() {
     greenBtn({ text: "Choose another image…", onClick: pickImage }),
   ] : [];
   const how = mode === "folder" && readOnly
-    ? "Phone writes stay on the card and never reach the folder. To keep them, save the card image: \"Memory card\" under Export. "
-      + (s.cardLive ? "\"Refresh contents\" puts the folder on the card as it is now, without the phone's changes."
-        : "New files in the folder reach the phone at the next Start.")
+    ? "Phone writes stay in RAM and never reach the folder. To keep them, save the card image: \"Memory card\" under Export."
+      + (s.cardLive ? "" : " New files in the folder reach the phone at the next Start.")
     : mode === "folder" && s.cardLive
     ? "Phone writes reach the folder a few seconds after the phone stops writing. For new files in the folder to reach the phone, use the \"Refresh contents\" button."
     : mode === "folder"

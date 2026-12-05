@@ -553,7 +553,7 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   await clickRow(page, "Folder on your disk");
   await page.waitForTimeout(300);
   const how = await ev(page, () => document.querySelector("#ui")?.textContent ?? "");
-  ok("card: a read-only folder is picked for reading only, and the screen says the phone's writes stay on the card",
+  ok("card: a read-only folder is picked for reading only, and the screen says the phone's writes stay in RAM",
     await ev(page, () => JSON.stringify(window.__pickModes) === '["read"]' && !!window.__uiCtx.B.s.cardDir)
     && /never reach the folder/.test(how) && /save the card image/.test(how), await ev(page, () => JSON.stringify(window.__pickModes)));
   // a folder the browser lets the page read but not write

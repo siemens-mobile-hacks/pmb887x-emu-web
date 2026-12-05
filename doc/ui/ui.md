@@ -20,7 +20,7 @@ There is no other UI, no flag and no toggle.
   unpack it from there (`fzstd` in a worker, about 0.3 s for 64 MiB). A
   download is kept as it comes in, in 8 MiB parts: after a Cancel, a lost
   connection or a closed tab the next Start asks for the rest (`Range`),
-  and the row says "Partly downloaded". A file's name on the server
+  and the row says "Partially downloaded". A file's name on the server
   carries the start of its SHA-256 (`packedName`), so what is at a URL
   never changes: both servers hand out the same bytes, a download one of
   them broke off goes on from the other where it stopped (the cache keeps
@@ -455,11 +455,10 @@ one is removed either way.
 - Memory card's Read-only folder is a check right under Folder on your
   disk, shown whatever card is chosen: ticked before a folder is picked,
   the picker asks only to read it. Turning it off asks to write to the
-  folder already picked; refused, it stays on. The screen's text says
-  the phone's writes stay on the card and to save the card image
+  folder already picked; refused, it stays on. Its line and the screen's
+  text say the phone's writes stay in RAM, and to save the card image
   ("Memory card" under Export) to keep them. While running, the card box
-  adds "Mode: Read-only" and "Phone writes stay on the card, not in the
-  folder."; Refresh contents asks "Refresh the card?" (Refresh, Cancel)
+  adds "Mode: Read-only"; Refresh contents asks "Refresh the card?" (Refresh, Cancel)
   when the phone has written to the card, which it would drop
   ([sd-card.md](../web/sd-card.md#read-only-folder)).
 - Online now shows only its label until the relay's first list.

@@ -312,10 +312,10 @@ function screenDef(layer) {
           body: h("div", { class: "cols cols3" },
             h("div", null, lab("Card:"), c.radios),
             h("div", null, c.mode === "none" ? null : [lab(c.mode === "folder" ? "Folder:" : "Image file:"), c.folder]),
-            h("div", null, c.how ? [lab("How it syncs:"), txt(c.how)] : null, txt("Set before Start."))) };
+            h("div", null, c.how ? [lab("How it syncs:"), txt(c.how)] : null)) };
       }
       return { pic: "1203", title: "Memory card", kind: "full", ...startHere, right: back1,
-        body: [c.radios, c.folder, c.how ? txt(c.how) : null, txt("Set before Start.")] };
+        body: [c.radios, c.folder, c.how ? txt(c.how) : null] };
     }
     case "kbd":
       return { pic: "0166", title: "Keyboard", kind: desk && preStart ? "pop396" : "full", body: P.kbdSections(),
