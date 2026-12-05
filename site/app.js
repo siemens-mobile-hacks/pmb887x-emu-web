@@ -11,7 +11,7 @@
 
 import { KBD_KEYBOARDS, DEFAULT_KEYBOARD, BOARD_KEY, pickVariant, applyKbdLayout, typingTable, forDevice, caseStep } from "./features/keyboards.js";
 import {
-  PRESET_FULLFLASHES, SIDE_CAR_RE, inferDevice, detectDevice,
+  PRESETS_KEY, startPresets, refreshPresets, SIDE_CAR_RE, inferDevice, detectDevice,
   cacheAvailable, cacheChecked, entryCacheState, downloadEntry, deleteEntry, readCachedEntry,
 } from "./features/fullflashes.js";
 import {
@@ -273,8 +273,13 @@ function setProgress(step) {
 /* firmware: a preset or the user's own file                           */
 /* ------------------------------------------------------------------ */
 
+// the apps start with the list they fetched last when it is newer than
+// their own (refreshPresets, at the end)
+const presetList = startPresets(globalThis.pmbNative ? store.get(PRESETS_KEY) : null);
+const PRESETS = presetList.presets;
+
 let ffMode = "preset";
-let selectedPreset = null;  // PRESET_FULLFLASHES entry
+let selectedPreset = null;  // PRESETS entry
 let ownBin = null, ownEfa = null; // the picked File objects
 let ownDevice = "";         // the board an own file runs as ("" until known)
 let presetBusy = false;     // preset download in flight (during boot)
@@ -291,7 +296,7 @@ const BIN_RE = /\.bin$/i;
 const EFA_RE = /\.cfi-efa$/i;
 
 function presetById(id) {
-  return PRESET_FULLFLASHES.find((p) => p.id === id) ?? null;
+  return PRESETS.find((p) => p.id === id) ?? null;
 }
 
 // A note about the picked files, for the UI: id says which slot it is about
@@ -364,7 +369,7 @@ function setMode(mode) {
 
 // "was last used", else the first entry
 const lastPreset = presetById(store.get("ff-preset") ?? "");
-selectedPreset = lastPreset ?? PRESET_FULLFLASHES[0] ?? null;
+selectedPreset = lastPreset ?? PRESETS[0] ?? null;
 
 // the presets' cache changed (a download began, ended, failed or was
 // cancelled; a deletion): the UI reads it again
@@ -489,16 +494,16 @@ function currentDevice() {
   return ownDevice || null;
 }
 
-// Preset mode needs a preset, own-file mode a .bin and a device.
-// The sidecar never gates Start.
-function firmwareReady() {
-  if (startBlocked) return false;
-  if (ffMode === "preset") return !!selectedPreset;
 // the clock the phone starts at while Advanced leaves it to the firmware
 function firmwareClock() {
   return ffMode === "preset" && selectedPreset?.clock === "2007" ? "2007" : null;
 }
 
+// Preset mode needs a preset, own-file mode a .bin and a device.
+// The sidecar never gates Start.
+function firmwareReady() {
+  if (startBlocked) return false;
+  if (ffMode === "preset") return !!selectedPreset;
   // pendingDevice counts: boot() awaits boards.tar before reading the
   // dropdown, so a device inferred while the list was still loading is as
   // good as one already in it
@@ -3591,6 +3596,7 @@ function diagnostics() {
     version: pageVersion,
     ua: navigator.userAgent, uaShort: shortUserAgent(),
     engine: NATIVE ? { native: true, ...nativeInfo } : "wasm",
+    presets: NATIVE ? { revision: presetList.revision, fetched: presetList.fetched } : undefined,
     cores: navigator.hardwareConcurrency ?? null,
     deviceMemory: navigator.deviceMemory ?? null,
     isolated: crossOriginIsolated,
@@ -4227,6 +4233,7 @@ if (NATIVE) {
   // no WebAssembly here (the desktop window keeps the app's own name)
   document.title = document.title.replace(" (WASM)", "");
   probeNative();
+  refreshPresets(store, presetList.revision);
 }
 if (!DIST_OK) {
   setError(`?dist= must name a build directory under the site, such as ${DIST_DEFAULT} — not “${DIST}”`,
@@ -4287,7 +4294,7 @@ const fileSize = (path) => {
 
 const uiBridge = {
   bus: uiBus,
-  presets: PRESET_FULLFLASHES,
+  presets: PRESETS,
   canvas,
   lcdWrap,
   keypad: $("keypad"),

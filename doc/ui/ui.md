@@ -12,7 +12,17 @@ There is no other UI, no flag and no toggle.
   v10d with their `.cfi-efa`, from the fullflashes repository on
   `git.siepatch.dev`. **Start phone** downloads a preset on first use
   (progress on Please wait) and keeps it in the browser's Cache API
-  storage, so later boots read it from there. The Phones list's
+  storage, so later boots read it from there. The desktop and Android
+  apps follow the deployed page's list, `presets.json` on
+  emu.siepatch.dev (`PRESETS_URL`, written by `bundle-dist.sh`): they
+  start with the newest list they have, the one they were built with or
+  the one they fetched last (localStorage `presets`), by
+  `PRESETS_REVISION`, and fetch the next copy in the background, kept for
+  the next start only when its revision is higher. Without a connection
+  they start the same, with the presets already downloaded bootable. An
+  entry an app can't boot (a phone it has no rules for) is left out of
+  its list. Every change to the list raises `PRESETS_REVISION`
+  (`tests/unit/presets.test.mjs` pins the list to it). The Phones list's
   **Options** menu has **Clear cache** and **Clear all cached**. A search
   that matches nothing says "No phones match."; while the search or a
   brand tab hides the selected phone from the list on screen, Start is off

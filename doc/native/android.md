@@ -90,7 +90,9 @@ qemu), stays: it is part of the UI, as on desktop.
 - the phone layout and touch handling (`pointer: coarse` paths,
   `site/style.css:302`), and system Back through the page's history;
 - the presets: git.siepatch.dev sends `Access-Control-Allow-Origin: *`
-  (checked 2026-11-29), so they download from the app's origin;
+  (checked 2026-11-29), so they download from the app's origin; the list
+  itself comes from emu.siepatch.dev's `presets.json`, whose nginx sends
+  the same header for that file only (ui.md, Phone emulator);
 - device detection and Siemens keys (`siemens-recalc.wasm`, single-threaded,
   needs no isolation);
 - GPRS through slirp inside qemu, and no relay, as on desktop.

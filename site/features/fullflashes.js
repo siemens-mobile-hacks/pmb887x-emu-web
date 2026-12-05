@@ -247,7 +247,8 @@ const FULLFLASH_REPO =
 // `short` is the name the UI writes for it: the phone list, titles and
 // Please wait (ui/prestart.js). `clock: "2007"` starts the phone on today's
 // date in 2007 unless Advanced says otherwise; without it, today.
-// Extend this list as the repo grows.
+// Extend this list as the repo grows. The apps take it from the web page
+// (PRESETS_URL below), so a new entry reaches them once the page is deployed.
 export const PRESET_FULLFLASHES = [
     { id: "cx70v56lg3", label: "Siemens CX70v56", short: "CX70v56", files: ["CX70v56lg3.bin"], size: 33554432, clock: "2007" },
     { id: "el71v41lg91", label: "Siemens EL71v41", short: "EL71v41", files: ["EL71v41lg91.bin"], size: 67108864, clock: "2007" },
@@ -256,6 +257,74 @@ export const PRESET_FULLFLASHES = [
     { id: "ke800v11b", label: "LG KE800v11b", short: "KE800v11b", files: ["KE800v11b.bin", "KE800v11b.bin.cfi-efa"], size: 134250496, clock: "2007" },
     { id: "ke970v10d", label: "LG KE970v10d", short: "KE970v10d", files: ["KE970v10d.bin", "KE970v10d.bin.cfi-efa"], size: 134250496, clock: "2007" },
 ];
+
+// The apps ship the list above and then follow the deployed page's copy
+// (platforms/web/scripts/bundle-dist.sh writes it): they start with the
+// newest list they have, built in or fetched, and fetch the next one in the
+// background, kept only when its revision is higher. Everything they need
+// to start is in the app, so they start the same without a connection.
+// The page on the web is as new as its server already, and uses its own.
+export const PRESETS_URL = "https://emu.siepatch.dev/presets.json";
+export const PRESETS_KEY = "presets";
+// Raise it with every change to the list above, or the apps that already
+// have this revision never take the change; tests/unit/presets.test.mjs
+// fails on a list that changed without it.
+export const PRESETS_REVISION = 1;
+const PRESETS_FORMAT = 1;
+const PRESETS_MAX = 256 << 10;
+
+export function presetsJson(presets = PRESET_FULLFLASHES, revision = PRESETS_REVISION) {
+  return JSON.stringify({ format: PRESETS_FORMAT, revision, presets }, null, 2) + "\n";
+}
+
+const okName = (f) => typeof f === "string" && (/^[\w.() -]+$/.test(f) || /^https:\/\/\S+$/.test(f));
+const okText = (t) => typeof t === "string" && t.length > 0 && t.length <= 80;
+
+// A presets.json as { revision, presets }, the entries this page can boot;
+// null when there are none. An entry it can't (a phone added after this
+// app was built, a field it doesn't know how to read) is left out on its
+// own, so an older app still offers the rest.
+export function readPresets(text) {
+  if (typeof text !== "string" || text.length > PRESETS_MAX) return null;
+  let doc;
+  try { doc = JSON.parse(text); } catch { return null; }
+  if (doc?.format !== PRESETS_FORMAT || !Array.isArray(doc.presets)) return null;
+  if (!Number.isSafeInteger(doc.revision) || doc.revision < 1) return null;
+  const out = [];
+  for (const p of doc.presets) {
+    const files = p?.files;
+    if (typeof p?.id !== "string" || !/^[\w.-]{1,64}$/.test(p.id) || out.some((q) => q.id === p.id)) continue;
+    if (!okText(p.label) || !okText(p.short) || !Number.isSafeInteger(p.size) || p.size <= 0) continue;
+    if (!Array.isArray(files) || !files.length || !files.every(okName)) continue;
+    if (files.slice(1).some((f) => !SIDE_CAR_RE.test(f)) || !inferDevice(files[0])) continue;
+    out.push({ id: p.id, label: p.label, short: p.short, files: [...files], size: p.size,
+      ...(p.clock === "2007" ? { clock: "2007" } : {}) });
+  }
+  return out.length ? { revision: doc.revision, presets: out } : null;
+}
+
+// The list to start with: the fetched one (its text) when it is newer than
+// the built-in one. An app updated past the list it fetched starts with its own.
+export function startPresets(fetchedText) {
+  const got = readPresets(fetchedText);
+  return got && got.revision > PRESETS_REVISION ? { ...got, fetched: true }
+    : { revision: PRESETS_REVISION, presets: PRESET_FULLFLASHES, fetched: false };
+}
+
+// Fetches the list for the next start, kept when its revision is above
+// `have`, the one in use. Whatever goes wrong (no connection, a server
+// without the file, one this app can't read) leaves the last one in place.
+export async function refreshPresets(store, have = PRESETS_REVISION) {
+  try {
+    const res = await fetch(PRESETS_URL, { mode: "cors", cache: "no-cache" });
+    const text = res.ok ? await res.text() : null;
+    if (!(readPresets(text)?.revision > have)) return false;
+    store.set(PRESETS_KEY, text);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function fileUrl(file) {
   return file.includes("://") ? file : FULLFLASH_REPO + file;

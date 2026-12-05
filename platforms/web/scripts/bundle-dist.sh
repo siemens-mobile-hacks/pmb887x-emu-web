@@ -138,6 +138,12 @@ commit=unknown
 [ "$in_git" = 0 ] || commit="$(git -C "$WEB_DIR" rev-parse --short HEAD)"
 printf '{"version": "%s", "commit": "%s"}\n' "$(tr -d '[:space:]' < "$WEB_DIR/VERSION")" "$commit" > "$OUT/version.json"
 
+# The preset list the desktop and Android apps follow (PRESETS_URL in
+# site/features/fullflashes.js); site.conf lets them read it cross-origin
+node -e 'import(require("url").pathToFileURL(process.argv[1])).then((m) => process.stdout.write(m.presetsJson()))' \
+  "$SITE/features/fullflashes.js" > "$OUT/presets.json" ||
+  fail "presets.json: site/features/fullflashes.js did not load in node"
+
 # -------------------------------------------------------------- prerender --
 
 # The start screen in index.html, shown before the scripts are in on a slow
