@@ -57,7 +57,7 @@ services:
       LETSENCRYPT_EMAIL: ${LETSENCRYPT_EMAIL:-you@example.org}
     volumes:
       # The presets (bundle-dist.sh's dist/fullflashes, site.conf's
-      # /fullflashes/) stay out of the image: a rebuild would copy ~150 MB.
+      # /fullflashes/) stay out of the image: a rebuild would copy ~130 MB.
       # Bundle first, or docker makes this an empty, root-owned directory.
       - ${PRESETS_DIR:-../../../../dist/fullflashes}:/srv/fullflashes:ro
     networks:

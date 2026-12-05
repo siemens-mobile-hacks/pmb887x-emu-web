@@ -75,7 +75,7 @@ through Cloudflare (proxied) and give the front both names:
 `BUNDLE_PRESETS=0` bundles without them. The image leaves them out
 (`.dockerignore`): `docker-compose.yml` mounts `dist/fullflashes` at
 `/srv/fullflashes` (`PRESETS_DIR` names another), so a rebuild neither
-sends nor copies ~150 MB. Bundle before the first `up`, or docker makes the
+sends nor copies ~130 MB. Bundle before the first `up`, or docker makes the
 directory itself, empty.
 
 ## 2. Behind the proxy front
