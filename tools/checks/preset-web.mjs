@@ -1,24 +1,28 @@
 // E2E browser test: preset fullflash picker (download-on-Start -> cache -> boot).
 //   node tools/checks/preset-web.mjs
-// Requires the wasm build to be served (tools/dev/serve.mjs) at 127.0.0.1:$PORT (8080) and
-// internet access — the inventory URLs are fetched from the real repo
-// (git.siepatch.dev, CORS-enabled), exactly as a user's browser would.
-// Covers: select-only-no-download, lazy download with progress on Start,
-// Cache API persistence across reloads, boot-from-cache (flash + .cfi-efa
-// sidecar into MEMFS), the Preset/Own file modes, and Clear cache, through
-// the preset's row on the Phone emulator screen (desktop layout).
+// Requires the wasm build to be served (tools/dev/serve.mjs) at 127.0.0.1:$PORT (8080)
+// and the presets packed: dist/fullflashes from bundle-dist.sh, or
+// PRESETS_DIR. The page's fullflashes/ requests are answered from there the
+// way nginx answers them (ETag, byte ranges), since serve.mjs has no presets.
+// Covers: select-only-no-download, lazy download with progress on Start, a
+// Cancel mid-download that keeps what came and a Start that asks only for
+// the rest, Cache API persistence across reloads, boot-from-cache (flash +
+// .cfi-efa sidecar into MEMFS), the Preset/Own file modes, and Clear cache,
+// through the preset's row on the Phone emulator screen (desktop layout).
 import { chromium } from "playwright-core";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
+import { createServer } from "node:http";
+import { once } from "node:events";
 import { leaveStopped, loadOwnFlash, pressStart, pressStop, sel, statusLine, toBase } from "../lib/page.mjs";
 import { ROOT } from "../lib/root.mjs";
 import { resultPath } from "../lib/results.mjs";
 
-const REPO = "https://git.siepatch.dev/api/v1/repos/siepatch/fullflashes/raw/";
+const PRESETS = process.env.PRESETS_DIR ?? `${ROOT}/dist/fullflashes`;
 
 // sparse fingerprint of the reference fullflash, computed the same way in
 // the browser over the cached bytes
 const ff = `${ROOT}/fullflashes/`;
-const ref = new Uint8Array(await readFile(ff + "KE800-v11b.bin"));
+const ref = new Uint8Array(await readFile(`${ROOT}/platforms/web/fullflashes/KE800v11b.bin`));
 function fingerprint(a) {
   let h = 0x9e3779b9;
   for (let i = 0; i < a.length; i += 1048576) h = (h * 31 + a[i]) >>> 0;
@@ -41,13 +45,39 @@ const rowSel = sel("preset:" + ID);
 // the preset's row on the Phone emulator screen: its text (the cache line
 // under the selected one) and whether it offers Clear cache
 const rowText = () => page.locator(rowSel).first().textContent();
-const clearBtn = () => page.locator(rowSel).first().getByRole("button", { name: "Clear cache" });
+// beside the row in the document, not in it: not a button in a button
+const clearBtn = () => page.locator(`.prow:has(${rowSel}) ${sel("clear-cache")}`);
 const cacheState = () => page.evaluate((id) => {
   const B = window.__uiCtx.B;
   return B.presetCacheState(B.presets.find((p) => p.id === id));
 }, ID);
 const repoReqs = [];
-page.on("request", (r) => { if (r.url().startsWith(REPO)) repoReqs.push(r.url()); });
+page.on("request", (r) => { if (r.url().includes("/fullflashes/")) repoReqs.push(r.url()); });
+// The presets from a server of this check's own, at about 5 MB/s so a Cancel
+// lands mid-file, answering Range and If-Range by ETag as nginx does. The
+// page's fullflashes/ requests go there unseen (route.continue with a URL).
+const presetServer = createServer(async (req, res) => {
+  const file = `${PRESETS}/${decodeURIComponent(req.url.slice(1))}`;
+  const st = await stat(file).catch(() => null);
+  if (!st) { res.writeHead(404); res.end(); return; }
+  const body = await readFile(file);
+  const etag = `"${st.mtimeMs.toString(16)}-${st.size.toString(16)}"`;
+  const m = /^bytes=(\d+)-$/.exec(req.headers.range ?? "");
+  const from = m && (!req.headers["if-range"] || req.headers["if-range"] === etag) ? Number(m[1]) : 0;
+  const headers = { "content-type": "application/zstd", "content-length": body.length - from, etag,
+    "cross-origin-resource-policy": "cross-origin" };
+  if (from) headers["content-range"] = `bytes ${from}-${body.length - 1}/${body.length}`;
+  res.writeHead(from ? 206 : 200, headers);
+  for (let at = from; at < body.length && !res.destroyed; at += 256 << 10) {
+    if (!res.write(body.subarray(at, at + (256 << 10)))) await once(res, "drain").catch(() => {});
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  res.end();
+});
+await new Promise((r) => presetServer.listen(0, "127.0.0.1", r));
+const presetHost = `http://127.0.0.1:${presetServer.address().port}/`;
+await page.route("**/fullflashes/*", (route) =>
+  route.continue({ url: presetHost + new URL(route.request().url()).pathname.split("/").pop() }));
 // the Phone stopped screen guards an unsaved flash against leaving the page
 page.on("dialog", (d) => d.accept().catch(() => {}));
 
@@ -62,8 +92,17 @@ assert("Clear cache hidden (nothing cached)", !(await clearBtn().count()));
 assert("device from the preset", (await page.evaluate(() => window.__ui.device)) === "lg-ke800");
 assert("keyboard inferred", (await page.evaluate(() => window.__uiCtx.B.s.kbd)) === "ke800");
 
-// 2. Start triggers the download (progress on Please wait), then boots
-//    from it
+// 2. Start triggers the download (progress on Please wait); a Cancel keeps
+//    what came in, and the next Start asks for the rest only, then boots
+await pressStart(page);
+await page.waitForFunction(() => window.__ui.state === "downloading", null, { timeout: 300000 });
+await page.waitForFunction(() => window.__uiCtx.B.s.dlLoaded > 9 * 2 ** 20, null, { timeout: 300000 });
+await page.getByRole("dialog").filter({ hasText: "Please wait" }).locator(sel("stop")).first().click();
+await page.waitForFunction(() => window.__ui.state === "idle", null, { timeout: 60000 });
+const kept = await cacheState();
+assert("a Cancel keeps what came in: " + JSON.stringify(kept), !kept?.complete && kept?.totalSize >= 8 * 2 ** 20);
+const ranged = [];
+page.on("request", (r) => { if (r.url().includes("/fullflashes/") && r.headers().range) ranged.push(r.headers().range); });
 await pressStart(page);
 await page.waitForFunction(() => window.__ui.state === "downloading", null, { timeout: 300000 });
 await page.waitForFunction(() => window.__uiCtx.B.s.dlLoaded > 0, null, { timeout: 60000 }).catch(() => {});
@@ -80,6 +119,8 @@ assert("boot status: " + await statusLine(page), await page.evaluate(() => windo
 assert("booted device", (await page.evaluate(() => window.__ui.device)) === "lg-ke800");
 const cached = await cacheState();
 assert("preset now cached: " + JSON.stringify(cached), !!cached?.complete);
+assert("the second Start went on from what was kept: " + ranged.join(", "),
+  ranged.some((r) => Number(/bytes=(\d+)-/.exec(r)?.[1]) >= 8 * 2 ** 20));
 assert("fullflash in MEMFS",
   await page.evaluate(() => window.__qemu.FS.analyzePath("/data/fullflash.bin").exists));
 assert("EFA sidecar in MEMFS",
@@ -131,13 +172,14 @@ await page.waitForFunction((s) => !/Cached in this browser/.test(document.queryS
   rowSel, { timeout: 60000 });
 assert("Clear cache empties the cache: " + (await rowText()).trim(),
   await page.evaluate(async (url) => {
-    const c = await caches.open("fullflashes-v1");
-    return !(await c.match(url));
-  }, REPO + "KE800v11b.bin"));
+    const c = await caches.open("fullflashes-v2");
+    return !(await c.match(new URL(url, document.baseURI).href));
+  }, "fullflashes/KE800v11b.bin.zst"));
 assert("Clear cache hidden again", !(await clearBtn().count()));
 
 await page.screenshot({ path: resultPath("preset-web.png") }).catch(() => {});
 await browser.close();
+presetServer.close();
 console.log("page errors:", errors.length ? errors : "none");
 if (fail || errors.length) process.exit(1);
 console.log("PASS");

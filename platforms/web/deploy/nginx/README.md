@@ -38,13 +38,31 @@ and under `ui/assets/` its fonts and pictures), and
 `dist/siemens-recalc.{js,wasm}` (always fetched from `dist/`) and the
 engine `dist/qemu-system-arm.{js,wasm}`, and `version.json` (`{"version",
 "commit"}`: the repository's `VERSION` and the commit bundled), and
-`presets.json`, the preset list the desktop and Android apps follow, the
-one file `site.conf` serves with `Access-Control-Allow-Origin: *`. Every text
+`presets.json`, the preset list the desktop and Android apps follow, and
+`fullflashes/`, the presets themselves (below). `site.conf` serves those
+two with `Access-Control-Allow-Origin: *`, and nothing else. Every text
 and wasm file gets a `.gz` sidecar (the ~12 MB wasm ships as ~4 MB), and
 `manifest.sha256` covers every file — `cd dist && sha256sum -c
 manifest.sha256` verifies a copy/deploy.  Dev-only extras
 (`.symbols` maps, tcgisa/tcgbench images) are excluded unless
 `BUNDLE_SYMBOLS=1` / `BUNDLE_TESTS=1`.
+
+**The presets.** `dist/fullflashes/<file>.zst` is every file of the page's
+preset list (`PRESET_FULLFLASHES` in `site/features/fullflashes.js`),
+`zstd -19` from the fullflashes submodule
+(`git submodule update --init platforms/web/fullflashes`, about 470 MB;
+`FULLFLASHES_DIR` names another copy). `tools/build/pack-presets.mjs`
+checks each file against the size and SHA-256 the list pins and stops on
+any other, since the page would drop every download of it. Packing them all
+takes minutes, so each `.zst` is made once and kept in `build/presets-zst/`
+under its hash; later bundles copy it with its mtime, so an `rsync -a` of
+`dist/` leaves the presets be and nginx's ETag for them stays the same (a
+download in progress goes on from where it stopped only while it does).
+`BUNDLE_PRESETS=0` bundles without them. The image leaves them out
+(`.dockerignore`): `docker-compose.yml` mounts `dist/fullflashes` at
+`/srv/fullflashes` (`PRESETS_DIR` names another), so a rebuild neither
+sends nor copies ~150 MB. Bundle before the first `up`, or docker makes the
+directory itself, empty.
 
 ## 2. Behind the proxy front
 
@@ -213,7 +231,8 @@ plain `docker compose up -d --build` uses it.
 
 - publishes `pmb887x-web`'s port 443 on `LAN_ADDRESS:LAN_HTTPS_PORT`
   (default `0.0.0.0:8443`), and nothing on plain http;
-- mounts `site/` read-only as the webroot instead of the image's bundle, so
+- mounts `site/` read-only as the webroot instead of the image's bundle
+  (the presets still come from `dist/fullflashes`, as without LAN mode), so
   the page is always the latest build, as `serve.mjs` serves it: a rebuild
   shows on the next reload, without `bundle-dist.sh` or an image rebuild.
   `LAN_SITE_DIR` picks another directory (`../../../../dist` for the bundle).
@@ -253,7 +272,9 @@ host is on more than the LAN.
 |---|---|---|
 | `Cross-Origin-Opener-Policy` | `same-origin` | cross-origin isolation for SharedArrayBuffer/pthreads — mandatory for the emulator |
 | `Cross-Origin-Embedder-Policy` | `require-corp` | as above; `require-corp` (not `credentialless`) because Safari supports only that, and this page loads same-origin resources exclusively |
-| `Cross-Origin-Resource-Policy` | `same-origin` | explicit; everything the page loads is same-origin |
+| `Cross-Origin-Resource-Policy` | `same-origin`; `cross-origin` for `presets.json` and `/fullflashes/` | explicit; everything the page loads is same-origin, and the apps read the presets from their own origin |
+| `Access-Control-Allow-Origin` | `*` for `presets.json` and `/fullflashes/` only | the desktop and Android apps fetch the preset list and the presets |
+| `Access-Control-Expose-Headers`, `-Allow-Headers` | `Content-Range, ETag`; `Range, If-Range` (`/fullflashes/` only) | a resumed download asks for the rest with `Range` and `If-Range` and reads where it got to; an app's request with `If-Range` is preflighted, and `OPTIONS` there answers 204 |
 | `Cache-Control` | `no-cache` | every visit revalidates: a redeployed bundle is picked up on the next reload, unchanged files stay 304-cached — and Chromium keeps its wasm code cache for `qemu-system-arm.wasm` (incl. TurboFan tier-up) |
 | `ETag` | size+mtime (nginx default) | the revalidation anchor for the above |
 | `Vary` | `Accept-Encoding` | identity vs `.gz` is chosen per request (one explicit header, sidecar or not) |
@@ -264,7 +285,10 @@ host is on more than the LAN.
 Plus mechanics: `gzip_static on` serves the bundle's `.gz` sidecars
 (zero CPU at request time), `gzip on` as fallback; an explicit `types`
 map keeps `.wasm` → `application/wasm` (required for streaming
-compilation) and `.tar`/`.mjs` correct regardless of the base image;
+compilation), `.zst` → `application/zstd` and `.tar`/`.mjs` correct
+regardless of the base image; `location ^~ /fullflashes/` serves the
+presets from `/srv` with gzip off (they are compressed already, and gzip
+on the fly would turn off the byte ranges a resumed download asks for);
 `charset utf-8` for the text types; range requests on (default) for the
 big downloads. `location = /gprs` proxies the WebSocket upgrade to
 `pmb887x-gprs-gw:5751` (looked up per request through Docker's DNS, so
@@ -278,11 +302,13 @@ compares.
 ## Re-deploys
 
 Re-run `platforms/web/scripts/bundle-dist.sh`, then `docker compose up -d --build`.
-The `COPY dist/` layer is rebuilt whenever the bundle changes; clients
+The `COPY dist/` layer is rebuilt whenever the bundle changes (the presets
+are mounted, so a new or changed preset only needs the bundle); clients
 revalidate (`no-cache` + ETag), so new content is live on the next
 reload while unchanged files keep their caches.
 
-The repo-root `.dockerignore` keeps the build context to `dist/`,
+The repo-root `.dockerignore` keeps the build context to `dist/` (without
+`dist/fullflashes`),
 `platforms/web/deploy/nginx/` (without its `.env`),
 `platforms/web/deploy/gsmrelay/`, and the relay's `relay.py` and `clip/` —
 the qemu submodules, toolchains and the apps' builds never reach the docker

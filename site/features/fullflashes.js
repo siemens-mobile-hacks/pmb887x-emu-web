@@ -1,10 +1,11 @@
 // Inventory of predefined fullflashes + browser-side caching for them.
 //
-// The entries below live in a public flash repo (CORS-enabled, see
-// FULLFLASH_REPO): picking one in the page downloads its files once and
-// keeps them in the Cache API storage of this origin, so later boots (and
-// later visits) read them from the local cache instead of re-downloading —
-// an alternative to uploading a full flash of your own.
+// The entries below are the fullflashes repository's files, which the page's
+// server hands out zstd-compressed (PRESETS_BASE): picking one in the page
+// downloads its files once and keeps them, still compressed, in the Cache
+// API storage of this origin, so later boots (and later visits) read them
+// from there instead of re-downloading — an alternative to uploading a full
+// flash of your own.
 //
 // This module is data + cache plumbing + the filename/device inference; the
 // image-reading half of detection is the Siemens library for Siemens phones
@@ -235,28 +236,44 @@ async function scanLg(file) {
 /* the inventory                                                        */
 /* ------------------------------------------------------------------ */
 
-// Raw-file endpoint of the fullflash repo (sends CORS headers and
-// content-length, so browser fetches work with progress under COEP).
-const FULLFLASH_REPO =
-  "https://git.siepatch.dev/api/v1/repos/siepatch/fullflashes/raw/";
+// Where the presets come from: the server of emu.siepatch.dev hands out every
+// file zstd-compressed (platforms/web/scripts/bundle-dist.sh packs them from
+// the fullflashes submodule, platforms/web/fullflashes). The page asks the
+// server it came from, so a LAN deployment serves its own copies; the apps
+// have no server of their own and ask the public one.
+export const PRESETS_BASE = "https://emu.siepatch.dev/fullflashes/";
+const PAGE_BASE = globalThis.pmbNative ? PRESETS_BASE : new URL("../fullflashes/", import.meta.url).href;
 
 // One entry per bootable fullflash. files[0] is the main .bin; any further
 // files are its .cfi-* sidecars (see SIDE_CAR_RE) and are downloaded and
-// cached together with it. `size` is the sum of the files' bytes — the page
-// says up front what a first Start will fetch, before anything is cached.
+// cached together with it. Each file carries its size and SHA-256, and
+// zsize, what its .zst weighs; a download that does not unpack to exactly
+// that size and hash is dropped. The entry's `size` is the zsizes together:
+// what a first Start fetches and the cache then keeps.
 // `short` is the name the UI writes for it: the phone list, titles and
 // Please wait (ui/prestart.js). `clock: "2007"` starts the phone on today's
 // date in 2007 unless Advanced says otherwise; without it, today.
-// Extend this list as the repo grows. The apps take it from the web page
-// (PRESETS_URL below), so a new entry reaches them once the page is deployed.
+// Extend this list as the repo grows (bundle-dist.sh checks every file
+// against the submodule). The apps take it from the web page (PRESETS_URL
+// below), so a new entry reaches them once the page is deployed.
+const ff = (name, size, zsize, sha256) => ({ name, size, zsize, sha256 });
+const sized = (p) => ({ ...p, size: p.files.reduce((n, f) => n + f.zsize, 0) });
 export const PRESET_FULLFLASHES = [
-    { id: "cx70v56lg3", label: "Siemens CX70v56", short: "CX70v56", files: ["CX70v56lg3.bin"], size: 33554432, clock: "2007" },
-    { id: "el71v41lg91", label: "Siemens EL71v41", short: "EL71v41", files: ["EL71v41lg91.bin"], size: 67108864, clock: "2007" },
-    { id: "sl65v49lg1_TIM", label: "Siemens SL65v49 (TIM)", short: "SL65v49 (TIM)", files: ["SL65v49lg1_TIM.bin"], size: 33554432, clock: "2007" },
-    { id: "s75v40lg1", label: "Siemens S75v40", short: "S75v40", files: ["S75v40lg1.bin"], size: 67108864, clock: "2007" },
-    { id: "ke800v11b", label: "LG KE800v11b", short: "KE800v11b", files: ["KE800v11b.bin", "KE800v11b.bin.cfi-efa"], size: 134250496, clock: "2007" },
-    { id: "ke970v10d", label: "LG KE970v10d", short: "KE970v10d", files: ["KE970v10d.bin", "KE970v10d.bin.cfi-efa"], size: 134250496, clock: "2007" },
-];
+  { id: "cx70v56lg3", label: "Siemens CX70v56", short: "CX70v56", clock: "2007", files: [
+    ff("CX70v56lg3.bin", 33554432, 13437948, "c09757db1e7ee6c47bfc09bd8e1aa7a8264d71da0969921e7fa92271b57612ff")] },
+  { id: "el71v41lg91", label: "Siemens EL71v41", short: "EL71v41", clock: "2007", files: [
+    ff("EL71v41lg91.bin", 67108864, 23648784, "edd28e68f70071bbed4d25ee396a8d83cb54ee8f5cc2561a394695a68748abe0")] },
+  { id: "sl65v49lg1_TIM", label: "Siemens SL65v49 (TIM)", short: "SL65v49 (TIM)", clock: "2007", files: [
+    ff("SL65v49lg1_TIM.bin", 33554432, 11961986, "f12958e9500d0e2eb6c7d20750d956037f8022c72b8930e7191f5ae2bdf8a6ee")] },
+  { id: "s75v40lg1", label: "Siemens S75v40", short: "S75v40", clock: "2007", files: [
+    ff("S75v40lg1.bin", 67108864, 33167217, "ac28e7b1744c4413702f8be815f9d3fb0de51abb1ceb10b04b3f77530cd177d9")] },
+  { id: "ke800v11b", label: "LG KE800v11b", short: "KE800v11b", clock: "2007", files: [
+    ff("KE800v11b.bin", 134217728, 20394718, "8393d82336bb380efcba2037844633682af0d3fc88af44c5ced05421dbd16137"),
+    ff("KE800v11b.bin.cfi-efa", 32768, 1536, "c1c79e8f006ad6ceb119ef28e703ca643e5d9ba76fa3c1fc067fcea0935aeb6f")] },
+  { id: "ke970v10d", label: "LG KE970v10d", short: "KE970v10d", clock: "2007", files: [
+    ff("KE970v10d.bin", 134217728, 24123174, "87ea47f6b1cf9dde68d34ad3567840fa53f4a06bf747ad5b77eb907b4e652e55"),
+    ff("KE970v10d.bin.cfi-efa", 32768, 939, "55ba7207e818b6c30b2b3cdcc2d726a3baee76554fe98e56a88e5e85007df43f")] },
+].map(sized);
 
 // The apps ship the list above and then follow the deployed page's copy
 // (platforms/web/scripts/bundle-dist.sh writes it): they start with the
@@ -269,38 +286,48 @@ export const PRESETS_KEY = "presets";
 // Raise it with every change to the list above, or the apps that already
 // have this revision never take the change; tests/unit/presets.test.mjs
 // fails on a list that changed without it.
-export const PRESETS_REVISION = 1;
-const PRESETS_FORMAT = 1;
+export const PRESETS_REVISION = 2;
+// 2: compressed files on emu.siepatch.dev, named once by `base`. An app
+// that reads format 1 keeps its own list, from git.siepatch.dev.
+const PRESETS_FORMAT = 2;
 const PRESETS_MAX = 256 << 10;
 
 export function presetsJson(presets = PRESET_FULLFLASHES, revision = PRESETS_REVISION) {
-  return JSON.stringify({ format: PRESETS_FORMAT, revision, presets }, null, 2) + "\n";
+  const listed = presets.map(({ id, label, short, files, clock }) => ({ id, label, short, files, ...(clock ? { clock } : {}) }));
+  return JSON.stringify({ format: PRESETS_FORMAT, revision, base: PRESETS_BASE, presets: listed }, null, 2) + "\n";
 }
 
-const okName = (f) => typeof f === "string" && (/^[\w.() -]+$/.test(f) || /^https:\/\/\S+$/.test(f));
+const okName = (f) => typeof f === "string" && /^[\w.() -]{1,128}$/.test(f);
 const okText = (t) => typeof t === "string" && t.length > 0 && t.length <= 80;
+const okBytes = (n) => Number.isSafeInteger(n) && n > 0;
+const okFile = (f) => okName(f?.name) && okBytes(f.size) && okBytes(f.zsize)
+  && typeof f.sha256 === "string" && /^[0-9a-f]{64}$/.test(f.sha256);
 
-// A presets.json as { revision, presets }, the entries this page can boot;
-// null when there are none. An entry it can't (a phone added after this
-// app was built, a field it doesn't know how to read) is left out on its
-// own, so an older app still offers the rest.
+// A presets.json as { revision, base, presets }, the entries this page can
+// boot, each with the base its files are fetched from; null when there are
+// none. An entry it can't (a phone added after this app was built, a field
+// it doesn't know how to read) is left out on its own, so an older app
+// still offers the rest.
 export function readPresets(text) {
   if (typeof text !== "string" || text.length > PRESETS_MAX) return null;
   let doc;
   try { doc = JSON.parse(text); } catch { return null; }
   if (doc?.format !== PRESETS_FORMAT || !Array.isArray(doc.presets)) return null;
   if (!Number.isSafeInteger(doc.revision) || doc.revision < 1) return null;
+  const base = doc.base;
+  if (typeof base !== "string" || !/^https:\/\/[^\s?#]+\/$/.test(base)) return null;
   const out = [];
   for (const p of doc.presets) {
     const files = p?.files;
     if (typeof p?.id !== "string" || !/^[\w.-]{1,64}$/.test(p.id) || out.some((q) => q.id === p.id)) continue;
-    if (!okText(p.label) || !okText(p.short) || !Number.isSafeInteger(p.size) || p.size <= 0) continue;
-    if (!Array.isArray(files) || !files.length || !files.every(okName)) continue;
-    if (files.slice(1).some((f) => !SIDE_CAR_RE.test(f)) || !inferDevice(files[0])) continue;
-    out.push({ id: p.id, label: p.label, short: p.short, files: [...files], size: p.size,
-      ...(p.clock === "2007" ? { clock: "2007" } : {}) });
+    if (!okText(p.label) || !okText(p.short)) continue;
+    if (!Array.isArray(files) || !files.length || !files.every(okFile)) continue;
+    if (files.slice(1).some((f) => !SIDE_CAR_RE.test(f.name)) || !inferDevice(files[0].name)) continue;
+    out.push({ ...sized({ id: p.id, label: p.label, short: p.short,
+      ...(p.clock === "2007" ? { clock: "2007" } : {}),
+      files: files.map((f) => ff(f.name, f.size, f.zsize, f.sha256)) }), base });
   }
-  return out.length ? { revision: doc.revision, presets: out } : null;
+  return out.length ? { revision: doc.revision, base, presets: out } : null;
 }
 
 // The list to start with: the fetched one (its text) when it is newer than
@@ -308,7 +335,7 @@ export function readPresets(text) {
 export function startPresets(fetchedText) {
   const got = readPresets(fetchedText);
   return got && got.revision > PRESETS_REVISION ? { ...got, fetched: true }
-    : { revision: PRESETS_REVISION, presets: PRESET_FULLFLASHES, fetched: false };
+    : { revision: PRESETS_REVISION, base: PAGE_BASE, presets: PRESET_FULLFLASHES, fetched: false };
 }
 
 // Fetches the list for the next start, kept when its revision is above
@@ -326,25 +353,82 @@ export async function refreshPresets(store, have = PRESETS_REVISION) {
   }
 }
 
-function fileUrl(file) {
-  return file.includes("://") ? file : FULLFLASH_REPO + file;
+const fileUrl = (entry, f) => (entry.base ?? PAGE_BASE) + encodeURIComponent(f.name) + ".zst";
+
+/* ------------------------------------------------------------------ */
+/* unpacking                                                            */
+/* ------------------------------------------------------------------ */
+
+// fzstd needs about 0.3 s for a 64 MiB image, which would stop Please wait
+// on the page's own thread. Node (the unit tests) has no Worker and unpacks
+// in place.
+export async function unzstd(bytes) {
+  let out;
+  if (typeof Worker === "undefined") {
+    out = (await import("./fzstd.js")).decompress(bytes);
+  } else {
+    const w = new Worker(new URL("./unzstd-worker.js", import.meta.url), { type: "module" });
+    try {
+      out = await new Promise((resolve, reject) => {
+        w.onmessage = ({ data }) => (data instanceof Uint8Array ? resolve(data) : reject(new Error(data?.error ?? "unzstd failed")));
+        w.onerror = (e) => reject(new Error(`the unpacking worker failed: ${e.message || e.type}`));
+        w.postMessage(bytes, [bytes.buffer]);
+      });
+    } finally {
+      w.terminate();
+    }
+  }
+  // the boot hands qemu out.buffer as the image, so it must be nothing more
+  return out.byteOffset === 0 && out.byteLength === out.buffer.byteLength ? out : out.slice();
+}
+
+async function sha256(bytes) {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// The file's bytes from its .zst, or null when they are not the ones the
+// list names. `check` also compares the hash: the first time, after a
+// download; later boots trust what the cache kept and only see the size.
+async function unpack(blob, f, { check = false } = {}) {
+  let raw;
+  try {
+    raw = await unzstd(new Uint8Array(await blob.arrayBuffer()));
+  } catch {
+    return null;
+  }
+  if (raw.length !== f.size) return null;
+  if (check && await sha256(raw) !== f.sha256) return null;
+  return raw;
 }
 
 /* ------------------------------------------------------------------ */
 /* Cache API plumbing                                                   */
 /* ------------------------------------------------------------------ */
 
-const CACHE_NAME = "fullflashes-v1";
-// custom header we stamp on cached responses so the cached size is readable
-// without pulling the whole body out of the cache
+// v1 held the files as they are; its presets are downloaded again, packed
+const CACHE_NAME = "fullflashes-v2";
+const OLD_CACHES = ["fullflashes-v1"];
+// headers stamped on what the cache keeps, read without pulling the body out
 const SIZE_HEADER = "x-fullflash-size";
+// A download is kept as it comes in, in parts of PART bytes under the file's
+// URL plus ?part=<offset>, so a Cancel, a lost connection or a closed tab
+// costs at most one part: the next Start asks the server for the rest.
+// Each part says which copy on the server it is from (its ETag, sent back as
+// If-Range, so a file replaced in between is fetched whole again) and how
+// long the file is.
+const PART = 8 << 20;
+const ETAG_HEADER = "x-part-etag";
+const TOTAL_HEADER = "x-part-total";
 
 // `caches` can be there and refuse every call (site data blocked, some
 // private modes): one open at start-up says which. Without a cache a preset
 // is fetched on every Start instead.
 let cacheRefused = false;
 export const cacheChecked = typeof caches !== "undefined"
-  ? caches.open(CACHE_NAME).then(() => {}, () => { cacheRefused = true; })
+  ? caches.open(CACHE_NAME).then(() => {
+    for (const name of OLD_CACHES) caches.delete(name).catch(() => {});
+  }, () => { cacheRefused = true; })
   : Promise.resolve();
 
 export function cacheAvailable() {
@@ -353,141 +437,227 @@ export function cacheAvailable() {
 
 const openCache = async () => (cacheAvailable() ? caches.open(CACHE_NAME).catch(() => null) : null);
 
+const partUrl = (url, offset) => `${url}?part=${offset}`;
+const stamped = (body, headers) => new Response(body, { headers });
+
+// Every part kept for a file, by offset: [{ url, offset, size, etag, total }].
+async function partsOf(cache, url) {
+  const keys = await cache.keys(url, { ignoreSearch: true }).catch(() => []);
+  const parts = [];
+  for (const req of keys) {
+    const u = typeof req === "string" ? req : req.url;
+    const m = /\?part=(\d+)$/.exec(u);
+    const res = m && await cache.match(u).catch(() => null);
+    if (!res) continue;
+    parts.push({ url: u, offset: Number(m[1]), size: Number(res.headers.get(SIZE_HEADER)) || 0,
+      etag: res.headers.get(ETAG_HEADER) ?? "", total: Number(res.headers.get(TOTAL_HEADER)) || 0 });
+  }
+  return parts.sort((a, b) => a.offset - b.offset);
+}
+
+// The parts a download can go on from: one run from offset 0, every part
+// where the last one ended and from the same copy. The rest is dropped.
+async function resumable(cache, url) {
+  const parts = await partsOf(cache, url);
+  const run = [];
+  let at = 0;
+  for (const p of parts) {
+    if (p.offset !== at || !p.size || p.etag !== parts[0].etag || p.total !== parts[0].total) break;
+    run.push(p);
+    at += p.size;
+  }
+  for (const p of parts.slice(run.length)) await cache.delete(p.url).catch(() => {});
+  return run;
+}
+
+const dropParts = async (cache, parts) => {
+  for (const p of parts) await cache.delete(p.url).catch(() => {});
+};
+
 // Which of the entry's files are already cached. Returned state:
-//   { complete, count, totalSize } — totalSize sums the stored sizes (0 if
-//   a file was cached by an older revision without the size header).
+//   { complete, count, totalSize } — count is the files with anything kept,
+//   whole or in parts, and totalSize the bytes kept for them.
 export async function entryCacheState(entry) {
   const cache = await openCache();
   if (!cache) return { complete: false, count: 0, totalSize: 0 };
   let count = 0, totalSize = 0, complete = true;
-  for (const file of entry.files) {
-    const res = await cache.match(fileUrl(file)).catch(() => null);
-    if (!res) { complete = false; continue; }
-    count++;
-    totalSize += Number(res.headers.get(SIZE_HEADER)) || 0;
+  for (const f of entry.files) {
+    const url = fileUrl(entry, f);
+    const res = await cache.match(url).catch(() => null);
+    if (res) {
+      count++;
+      totalSize += Number(res.headers.get(SIZE_HEADER)) || 0;
+      continue;
+    }
+    complete = false;
+    const kept = (await partsOf(cache, url)).reduce((n, p) => n + p.size, 0);
+    if (kept) { count++; totalSize += kept; }
   }
   return { complete, count, totalSize };
 }
 
-// fetch -> Blob, reporting (file, loadedBytes, totalBytes) while the body
-// streams in. An aborted signal rejects the pending read with AbortError; a
-// network failure (fetch's bare "TypeError: Failed to fetch") is said in
-// words.
-async function fetchWithProgress(file, onProgress, signal) {
+// One file's .zst, from where its kept parts end, reporting (name, bytes
+// fetched now, bytes this request brings) as it streams in; then unpacked
+// and checked against the list. Returns { raw, stored }: stored is false when
+// the cache would not keep it whole (it stays in parts, and the next Start
+// puts it together without the network).
+async function fetchFile(cache, url, f, onProgress, signal) {
+  let parts = cache ? await resumable(cache, url) : [];
+  let have = parts.reduce((n, p) => n + p.size, 0);
+  let etag = parts[0]?.etag ?? "", total = parts[0]?.total ?? 0;
+  let keep = !!cache;   // false once the cache refuses a part: the rest stays in memory
+  const memory = [];
+
+  if (!(have && have === total)) {
+    const headers = have ? { Range: `bytes=${have}-`, ...(etag ? { "If-Range": etag } : {}) } : {};
+    // no-store: the HTTP cache would keep a second copy of every preset
+    const res = await fetch(url, { mode: "cors", cache: "no-store", signal, headers });
+    const range = /^bytes (\d+)-\d+\/(\d+)$/.exec(res.headers.get("content-range") ?? "");
+    if (res.status === 206 && have && range && Number(range[1]) === have) {
+      total = Number(range[2]);
+    } else if (res.status === 200) {
+      // the server has another copy than the parts came from, or sent it whole
+      await dropParts(cache, parts);
+      parts = [];
+      have = 0;
+      etag = res.headers.get("etag") ?? "";
+      total = Number(res.headers.get("content-length")) || 0;
+    } else {
+      // a range other than the one asked for: start over next time
+      if (res.status === 206) await dropParts(cache, parts);
+      throw new Error(`${f.name}: HTTP ${res.status}`);
+    }
+
+    let buf = [], bufLen = 0, offset = have, loaded = 0;
+    const flush = async () => {
+      if (!bufLen) return;
+      const blob = new Blob(buf);
+      const at = offset;
+      buf = [];
+      offset += bufLen;
+      bufLen = 0;
+      if (keep) {
+        try {
+          const key = partUrl(url, at);
+          await cache.put(key, stamped(blob, {
+            [SIZE_HEADER]: String(blob.size), [ETAG_HEADER]: etag, [TOTAL_HEADER]: String(total),
+          }));
+          parts.push({ url: key, offset: at, size: blob.size });
+          return;
+        } catch {
+          keep = false;
+        }
+      }
+      memory.push(blob);
+    };
+    const reader = res.body.getReader();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf.push(value);
+        bufLen += value.byteLength;
+        loaded += value.byteLength;
+        onProgress?.(f.name, loaded, total - have);
+        if (bufLen >= PART) await flush();
+      }
+    } catch (e) {
+      // what came before a Cancel or a dropped connection is good: kept for the next Start
+      await flush().catch(() => {});
+      throw e;
+    }
+    await flush();
+  }
+
+  const blobs = [];
+  for (const p of parts) {
+    const b = await (await cache.match(p.url).catch(() => null))?.blob();
+    if (!b) throw new Error(`${f.name}: part of the download went missing from the cache — press Start again`);
+    blobs.push(b);
+  }
+  const zst = new Blob([...blobs, ...memory], { type: "application/zstd" });
+  const raw = (!total || zst.size === total) ? await unpack(zst, f, { check: true }) : null;
+  if (!raw) {
+    if (cache) await dropParts(cache, await partsOf(cache, url));
+    throw new Error(`${f.name} did not arrive as the preset list has it — it was dropped, Start downloads it again.`);
+  }
+  let stored = false;
+  if (keep) {
+    try {
+      await cache.put(url, stamped(zst, { "Content-Type": "application/zstd", [SIZE_HEADER]: String(zst.size) }));
+      stored = true;
+      await dropParts(cache, parts);
+    } catch { /* the parts stay: the next Start puts the file together from them */ }
+  }
+  return { raw, stored };
+}
+
+// fetchFile, with a network failure (fetch's bare "TypeError: Failed to
+// fetch") said in words. An aborted signal rejects with AbortError.
+async function fetchWithWords(cache, url, f, onProgress, signal) {
   try {
-    return await fetchBlob(file, onProgress, signal);
+    return await fetchFile(cache, url, f, onProgress, signal);
   } catch (e) {
     if (!(e instanceof TypeError) || signal?.aborted) throw e;
-    throw new Error(`Could not download ${file} from ${new URL(fileUrl(file)).host}`
-      + " — check the connection and press Start again.", { cause: e });
+    throw new Error(`Could not download ${f.name} from ${new URL(url).host}`
+      + " — check the connection and press Start again to go on.", { cause: e });
   }
 }
 
-async function fetchBlob(file, onProgress, signal) {
-  const url = fileUrl(file);
-  const res = await fetch(url, { mode: "cors", signal });
-  if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
-  const type = res.headers.get("content-type") ?? "application/octet-stream";
-  const total = Number(res.headers.get("content-length")) || 0;
-  if (!res.body) { // no streaming support: nothing to report until the end
-    const blob = await res.blob();
-    onProgress?.(file, blob.size, blob.size);
-    return blob;
-  }
-  const reader = res.body.getReader();
-  const chunks = [];
-  let loaded = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    loaded += value.byteLength;
-    onProgress?.(file, loaded, total);
-  }
-  return new Blob(chunks, { type });
+// A cached file's bytes; one that does not unpack to its size is dropped.
+async function readFile(cache, url, f, res) {
+  const raw = await unpack(await res.blob(), f);
+  if (raw) return raw;
+  await cache.delete(url).catch(() => {});
+  throw new Error(`${f.name} was damaged in the cache — it was dropped, Start downloads it again.`);
 }
 
-// what the cache keeps for a file (cache.put stores constructed responses
-// fine; it only rejects opaque ones)
-const cacheResponse = (blob) => new Response(blob, {
-  headers: { "Content-Type": blob.type, [SIZE_HEADER]: String(blob.size) },
-});
-
-// The inventory's `size` is the entry's files together. An entry cached at
-// another size is not the image the inventory names (a truncated transfer,
-// the repo serving an error page or another file under that name): it is
-// dropped, so the next Start fetches it afresh.
-async function checkEntrySize(cache, entry, got) {
-  if (!entry.size || got === entry.size) return;
-  for (const file of entry.files) await cache.delete(fileUrl(file));
-  throw new Error(`${entry.files[0]}: ${got} bytes, but the inventory says ${entry.size}` +
-    " — it was dropped from the cache, Start downloads it again.");
-}
-
-// Download every not-yet-cached file of the entry (already-cached files are
-// skipped, so a retry after a partial failure only fetches what's missing —
-// cache.put is atomic per file, a cached file is always complete). Aborting
-// the optional signal throws AbortError; whatever finished stays cached, so
-// pressing Start again resumes at the next file. Throws when the files
-// together are not the inventory's size. Returns null when the entry is
-// cached; when the cache is unavailable or would not keep a file (a quota),
-// the entry's files as readCachedEntry() gives them, from memory.
+// Downloads every file of the entry that is not cached whole yet (a file
+// kept in parts goes on where they end) and returns all of them unpacked, in
+// entry.files order (main .bin first, sidecars after): { files: [{ name,
+// bytes }], stored }. stored is false when the cache is unavailable or would
+// not keep a file (a quota): the entry boots from memory this time. Aborting
+// the optional signal throws AbortError; what came in stays cached.
 export async function downloadEntry(entry, onProgress, signal) {
   const cache = await openCache();
-  const kept = new Map();   // file -> the Blob the cache did not take
-  for (const file of entry.files) {
+  const files = [];
+  let stored = !!cache;
+  for (const f of entry.files) {
     signal?.throwIfAborted();
-    const url = fileUrl(file);
-    if (await cache?.match(url).catch(() => null)) continue;
-    const blob = await fetchWithProgress(file, onProgress, signal);
-    try {
-      if (!cache) throw new Error("no cache");
-      await cache.put(url, cacheResponse(blob));
-    } catch {
-      kept.set(file, blob);
+    const url = fileUrl(entry, f);
+    const res = await cache?.match(url).catch(() => null);
+    if (res) {
+      files.push({ name: f.name, bytes: await readFile(cache, url, f, res) });
+      continue;
     }
+    const got = await fetchWithWords(cache, url, f, onProgress, signal);
+    stored &&= got.stored;
+    files.push({ name: f.name, bytes: got.raw });
   }
   // a Cancel while the last file went into the cache
   signal?.throwIfAborted();
-  if (kept.size) {
-    const out = [];
-    for (const file of entry.files) {
-      const blob = kept.get(file) ?? await (await cache.match(fileUrl(file)))?.blob();
-      if (!blob) throw new Error(`${file} is not cached — download it again`);
-      out.push({ name: file, bytes: new Uint8Array(await blob.arrayBuffer()) });
-    }
-    const got = out.reduce((n, f) => n + f.bytes.length, 0);
-    if (entry.size && got !== entry.size) {
-      throw new Error(`${entry.files[0]}: ${got} bytes, but the inventory says ${entry.size}`);
-    }
-    return out;
-  }
-  let got = 0;
-  for (const file of entry.files) {
-    const res = await cache.match(fileUrl(file));
-    got += Number(res?.headers.get(SIZE_HEADER)) || (res ? (await res.blob()).size : 0);
-  }
-  await checkEntrySize(cache, entry, got);
-  return null;
+  return { files, stored };
 }
 
 export async function deleteEntry(entry) {
   const cache = await caches.open(CACHE_NAME);
-  for (const file of entry.files) await cache.delete(fileUrl(file));
+  for (const f of entry.files) {
+    const url = fileUrl(entry, f);
+    await cache.delete(url);
+    await dropParts(cache, await partsOf(cache, url));
+  }
 }
 
-// Read the entry back from the cache, in entry.files order (main .bin
-// first, sidecars after). Throws if any file is missing, or if together
-// they are not the inventory's size (an entry cached before that was
-// checked).
+// Read the entry back from the cache, unpacked, in entry.files order.
+// Throws if a file is not cached whole, or no longer unpacks to its size.
 export async function readCachedEntry(entry) {
   const cache = await caches.open(CACHE_NAME);
   const out = [];
-  for (const file of entry.files) {
-    const res = await cache.match(fileUrl(file));
-    if (!res) throw new Error(`${file} is not cached — download it again`);
-    out.push({ name: file, bytes: new Uint8Array(await res.arrayBuffer()) });
+  for (const f of entry.files) {
+    const url = fileUrl(entry, f);
+    const res = await cache.match(url);
+    if (!res) throw new Error(`${f.name} is not cached — download it again`);
+    out.push({ name: f.name, bytes: await readFile(cache, url, f, res) });
   }
-  await checkEntrySize(cache, entry, out.reduce((n, f) => n + f.bytes.length, 0));
   return out;
 }

@@ -3,7 +3,7 @@
 # out of the context:
 #  - the site (platforms/web/deploy/nginx/Dockerfile): the bundle (dist/,
 #    from platforms/web/scripts/bundle-dist.sh) and its own config, not the
-#    .env beside it;
+#    .env beside it, nor the presets, which nginx gets from a mount;
 #  - the relay (platforms/web/deploy/gsmrelay/Dockerfile): relay.py and its
 #    sound clips only, never a local run's balances.json, numbers.json or
 #    relay.log.
@@ -12,6 +12,7 @@
 *
 !dist/
 !dist/**
+dist/fullflashes
 !platforms/web/deploy/nginx/**
 platforms/web/deploy/nginx/.env
 !platforms/web/deploy/gsmrelay/**

@@ -9,12 +9,22 @@ There is no other UI, no flag and no toggle.
 - **Phone emulator**, the start screen, picks a phone. The **Phones** list,
   by brand, has the presets of `site/features/fullflashes.js`: Siemens
   CX70 v56, EL71 v41, SL65 v49 (TIM) and S75 v40, LG KE800 v11b and KE970
-  v10d with their `.cfi-efa`, from the fullflashes repository on
-  `git.siepatch.dev`. **Start phone** downloads a preset on first use
-  (progress on Please wait) and keeps it in the browser's Cache API
-  storage, so later boots read it from there. The desktop and Android
+  v10d with their `.cfi-efa`, from the fullflashes repository
+  (`platforms/web/fullflashes`, a submodule). The page's server hands
+  them out zstd-compressed (`dist/fullflashes/<file>.zst`, packed by
+  `bundle-dist.sh`; the apps use emu.siepatch.dev's). **Start phone**
+  downloads a preset on first use (progress on Please wait) and keeps it,
+  still compressed, in the browser's Cache API storage, so later boots
+  unpack it from there (`fzstd` in a worker, about 0.3 s for 64 MiB). A
+  download is kept as it comes in, in 8 MiB parts: after a Cancel, a lost
+  connection or a closed tab the next Start asks the server for the rest
+  (`Range` with `If-Range`, so a file replaced on the server since is
+  fetched whole again), and the row says "Partly downloaded". Each file is
+  checked against the size and SHA-256 the list pins before it is kept.
+  The desktop and Android
   apps follow the deployed page's list, `presets.json` on
-  emu.siepatch.dev (`PRESETS_URL`, written by `bundle-dist.sh`): they
+  emu.siepatch.dev (`PRESETS_URL`, written by `bundle-dist.sh`, with the
+  download address said once, as `base`): they
   start with the newest list they have, the one they were built with or
   the one they fetched last (localStorage `presets`), by
   `PRESETS_REVISION`, and fetch the next copy in the background, kept for

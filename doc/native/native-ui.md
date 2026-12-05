@@ -564,12 +564,16 @@ drive it too.
 - **Permissions:** the mic, the folder picker (`showDirectoryPicker`, the
   card's folder sync), the clipboard and fullscreen, for the page's own
   origin only. Links out of the page open in the system browser.
-- **Presets work as on the web (checked 2026-11-29).**
-  - **The download.** The page is `crossOriginIsolated` on `app://`.
-    git.siepatch.dev answers `Access-Control-Allow-Origin: *` with a
-    `Content-Length`, so the page's `mode: "cors"` fetch
-    (`site/features/fullflashes.js:315`) passes COEP `require-corp`, with progress.
-    CX70v56 (32 MiB) came in 7.5–8 s.
+- **Presets work as on the web (checked 2026-11-29, against
+  git.siepatch.dev, where the presets came from then).**
+  - **The download.** The page is `crossOriginIsolated` on `app://`. The
+    presets now come compressed from emu.siepatch.dev (`PRESETS_BASE` in
+    `site/features/fullflashes.js`), whose nginx answers
+    `Access-Control-Allow-Origin: *` with a `Content-Length`, exposes
+    `Content-Range` and `ETag` and answers the preflight of a resumed
+    download, so the page's `mode: "cors"` fetch passes COEP
+    `require-corp`, with progress. CX70v56 (32 MiB, then uncompressed)
+    came in 7.5–8 s.
   - **The cache.** The Cache API works on the privileged scheme. The cache
     lives in the profile (`~/.config/pmb887x emulator/Service
     Worker/CacheStorage` on Linux) and survives the app's restart: the

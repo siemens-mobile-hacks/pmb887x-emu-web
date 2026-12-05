@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { zstdCompressSync } from "node:zlib";
 import {
-  inferDevice, variantFor, detectDevice, downloadEntry, readCachedEntry, entryCacheState,
+  inferDevice, variantFor, detectDevice, downloadEntry, readCachedEntry, entryCacheState, deleteEntry,
 } from "../../site/features/fullflashes.js";
 
 const BOARD_DIR = new URL("../../bsp/lib/data/board/", import.meta.url);
@@ -87,60 +89,163 @@ test("detectDevice: the stand-in table, else the library's board wherever it exi
   assert.equal(await detectDevice(new Blob([new Uint8Array(0x1000)])), null);
 });
 
-// the Cache API over a Map, and a repo that serves `bodies` by file name
-function fakeRepo(t, bodies) {
+// The Cache API over a Map, and a server that hands out `files` (name ->
+// raw bytes) as .zst with ETags and byte ranges, as nginx does. `cut` makes
+// the next answer for a name break off after that many bytes.
+const BASE = "https://srv.test/ff/";
+const MiB = 1 << 20;
+
+function fakeServer(t, files) {
   const store = new Map();
   const cache = {
     match: async (url) => store.get(url)?.clone(),
     put: async (url, res) => { store.set(url, new Response(await res.blob(), { headers: res.headers })); },
     delete: async (url) => store.delete(url),
+    keys: async (url, { ignoreSearch } = {}) =>
+      [...store.keys()].filter((k) => (ignoreSearch ? k.split("?")[0] === url.split("?")[0] : k === url)).map((k) => ({ url: k })),
   };
   globalThis.caches = { open: async () => cache };
   t.after(() => { delete globalThis.caches; });
-  t.mock.method(globalThis, "fetch", async (url) =>
-    new Response(bodies[url.split("/").at(-1)], { headers: { "content-type": "application/octet-stream" } }));
-  return store;
+  const served = {};
+  const put = (name, raw, etag = `"${name}-1"`) => { served[name] = { zst: new Uint8Array(zstdCompressSync(raw)), etag }; };
+  for (const [name, raw] of Object.entries(files)) put(name, raw);
+  const cut = {};
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, opts = {}) => {
+    const name = decodeURIComponent(url.slice(BASE.length)).replace(/\.zst$/, "");
+    const h = opts.headers ?? {};
+    requests.push({ name, range: h.Range ?? null, ifRange: h["If-Range"] ?? null });
+    const s = served[name];
+    if (!s) return new Response("not found", { status: 404 });
+    const from = h.Range && (!h["If-Range"] || h["If-Range"] === s.etag) ? Number(/bytes=(\d+)-/.exec(h.Range)[1]) : 0;
+    const stop = cut[name];
+    delete cut[name];
+    let pos = from;
+    const stream = new ReadableStream({
+      pull(c) {
+        if (stop != null && pos >= stop) { c.error(new TypeError("network error")); return; }
+        const n = Math.min(MiB, s.zst.length - pos, stop != null ? stop - pos : Infinity);
+        if (!n) { c.close(); return; }
+        c.enqueue(s.zst.slice(pos, pos + n));
+        pos += n;
+      },
+    });
+    const headers = { etag: s.etag, "content-length": String(s.zst.length - from) };
+    if (from) headers["content-range"] = `bytes ${from}-${s.zst.length - 1}/${s.zst.length}`;
+    return new Response(stream, { status: from ? 206 : 200, headers });
+  });
+  return { store, served, put, cut, requests };
 }
 
-test("downloadEntry: an entry that is not the inventory's size is dropped", async (t) => {
-  const entry = { files: ["X.bin", "X.bin.cfi-efa"], size: 1000 + 24 };
-  const store = fakeRepo(t, { "X.bin": new Uint8Array(1000), "X.bin.cfi-efa": new Uint8Array(24) });
-  await downloadEntry(entry);
-  assert.equal((await readCachedEntry(entry)).length, 2);
-  assert.equal(store.size, 2);
+const sha = (b) => createHash("sha256").update(b).digest("hex");
+const presetOf = (id, files, srv) => ({
+  id, base: BASE,
+  files: Object.entries(files).map(([name, raw]) => ({ name, size: raw.length, zsize: srv.served[name].zst.length, sha256: sha(raw) })),
+});
+const noise = (n, seed = 1) => {
+  const b = new Uint8Array(n);
+  let x = seed;
+  for (let i = 0; i < n; i++) { x = (Math.imul(x, 1103515245) + 12345) >>> 0; b[i] = x >>> 24; }
+  return b;
+};
 
-  const short = { files: ["Y.bin"], size: 1000 };
-  fakeRepo(t, { "Y.bin": new Uint8Array(999) });
-  await assert.rejects(downloadEntry(short), /999 bytes, but the inventory says 1000/);
-  assert.equal((await entryCacheState(short)).count, 0, "the short file was dropped");
+test("downloadEntry: a preset is kept packed and read back unpacked", async (t) => {
+  const files = { "X.bin": new Uint8Array(1000).fill(7), "X.bin.cfi-efa": new Uint8Array(24).fill(1) };
+  const srv = fakeServer(t, files);
+  const entry = presetOf("x", files, srv);
+  const got = await downloadEntry(entry);
+  assert.equal(got.stored, true);
+  assert.deepEqual(got.files.map((f) => [f.name, f.bytes.length, f.bytes[0]]), [["X.bin", 1000, 7], ["X.bin.cfi-efa", 24, 1]]);
+  assert.deepEqual([...srv.store.keys()], [BASE + "X.bin.zst", BASE + "X.bin.cfi-efa.zst"], "whole files, no parts left");
+  assert.equal((await srv.store.get(BASE + "X.bin.zst").clone().arrayBuffer()).byteLength, srv.served["X.bin"].zst.length, "kept packed");
+  const back = await readCachedEntry(entry);
+  assert.deepEqual(back.map((f) => [f.name, f.bytes.length, f.bytes[0]]), [["X.bin", 1000, 7], ["X.bin.cfi-efa", 24, 1]]);
+  assert.equal(back[0].bytes.buffer.byteLength, 1000, "the image's buffer is the image alone");
+  assert.deepEqual(await entryCacheState(entry), { complete: true, count: 2, totalSize: entry.files[0].zsize + entry.files[1].zsize });
 });
 
-test("readCachedEntry: an entry cached at another size is dropped", async (t) => {
-  const entry = { files: ["Z.bin"], size: 1000 };
-  const store = fakeRepo(t, {});
-  store.set(entry.files.map((f) => `https://git.siepatch.dev/api/v1/repos/siepatch/fullflashes/raw/${f}`)[0],
-    new Response(new Uint8Array(512)));
-  await assert.rejects(readCachedEntry(entry), /512 bytes, but the inventory says 1000/);
-  assert.equal(store.size, 0);
+test("downloadEntry: a broken download goes on where it stopped", async (t) => {
+  const files = { "R.bin": noise(9 * MiB) };
+  const srv = fakeServer(t, files);
+  const entry = presetOf("r", files, srv);
+  const stop = 8 * MiB + MiB / 2;
+  srv.cut["R.bin"] = stop;
+  await assert.rejects(downloadEntry(entry), /Could not download R\.bin from srv\.test/);
+  assert.deepEqual(await entryCacheState(entry), { complete: false, count: 1, totalSize: stop }, "every byte that came is kept");
+
+  const seen = [];
+  const got = await downloadEntry(entry, (name, loaded, total) => seen.push([loaded, total]));
+  assert.deepEqual(srv.requests.at(-1), { name: "R.bin", range: `bytes=${stop}-`, ifRange: '"R.bin-1"' });
+  assert.equal(seen.at(-1)[0], entry.files[0].zsize - stop, "progress counts what this request brings");
+  assert.equal(sha(got.files[0].bytes), entry.files[0].sha256);
+  assert.deepEqual([...srv.store.keys()], [BASE + "R.bin.zst"], "the parts gave way to the whole file");
+});
+
+test("downloadEntry: a file replaced on the server since is fetched whole again", async (t) => {
+  const files = { "P.bin": noise(9 * MiB, 2) };
+  const srv = fakeServer(t, files);
+  const entry = presetOf("p", files, srv);
+  srv.cut["P.bin"] = 8 * MiB + 100;
+  await assert.rejects(downloadEntry(entry), /Could not download/);
+  srv.served["P.bin"].etag = '"P.bin-2"';
+  const got = await downloadEntry(entry);
+  assert.deepEqual(srv.requests.at(-1).ifRange, '"P.bin-1"', "asked for the rest of the old copy");
+  assert.equal(sha(got.files[0].bytes), entry.files[0].sha256, "and took the new one whole");
+  assert.deepEqual([...srv.store.keys()], [BASE + "P.bin.zst"]);
+});
+
+test("downloadEntry: a file that is not the one the list names is dropped", async (t) => {
+  const files = { "Y.bin": new Uint8Array(1000) };
+  const srv = fakeServer(t, files);
+  const entry = presetOf("y", files, srv);
+  srv.put("Y.bin", new Uint8Array(1000).fill(3));
+  await assert.rejects(downloadEntry(entry), /Y\.bin did not arrive as the preset list has it/);
+  assert.equal(srv.store.size, 0);
+  srv.put("Y.bin", new Uint8Array(999));
+  await assert.rejects(downloadEntry(entry), /did not arrive/);
+});
+
+test("readCachedEntry: a file damaged in the cache is dropped", async (t) => {
+  const files = { "Z.bin": new Uint8Array(1000) };
+  const srv = fakeServer(t, files);
+  const entry = presetOf("z", files, srv);
+  srv.store.set(BASE + "Z.bin.zst", new Response(zstdCompressSync(new Uint8Array(512))));
+  await assert.rejects(readCachedEntry(entry), /Z\.bin was damaged in the cache/);
+  assert.equal(srv.store.size, 0);
+  srv.store.set(BASE + "Z.bin.zst", new Response("not zstd"));
+  await assert.rejects(readCachedEntry(entry), /damaged/);
 });
 
 test("downloadEntry: a file the cache will not keep is handed back from memory", async (t) => {
-  const entry = { files: ["Q.bin", "Q.bin.cfi-efa"], size: 1000 + 24 };
-  const store = fakeRepo(t, { "Q.bin": new Uint8Array(1000).fill(7), "Q.bin.cfi-efa": new Uint8Array(24) });
+  const files = { "Q.bin": new Uint8Array(1000).fill(7), "Q.bin.cfi-efa": new Uint8Array(24) };
+  const srv = fakeServer(t, files);
+  const entry = presetOf("q", files, srv);
   const { open } = globalThis.caches;
   globalThis.caches.open = async () => {
     const c = await open();
     return { ...c, put: async (url, res) => {
-      if (url.endsWith(".bin")) throw new DOMException("quota", "QuotaExceededError");
+      if (url.includes(".bin.zst")) throw new DOMException("quota", "QuotaExceededError");
       return c.put(url, res);
     } };
   };
-  const files = await downloadEntry(entry);
-  assert.deepEqual(files.map((f) => [f.name, f.bytes.length, f.bytes[0]]),
-    [["Q.bin", 1000, 7], ["Q.bin.cfi-efa", 24, 0]]);
-  assert.equal(store.size, 1, "the sidecar the cache took stays cached");
+  const got = await downloadEntry(entry);
+  assert.equal(got.stored, false);
+  assert.deepEqual(got.files.map((f) => [f.name, f.bytes.length, f.bytes[0]]), [["Q.bin", 1000, 7], ["Q.bin.cfi-efa", 24, 0]]);
+  assert.deepEqual([...srv.store.keys()], [BASE + "Q.bin.cfi-efa.zst"], "the sidecar the cache took stays cached");
 
   globalThis.caches.open = async () => { throw new DOMException("denied", "SecurityError"); };
-  assert.equal((await downloadEntry(entry)).length, 2, "a refusing cache: everything from memory");
+  const again = await downloadEntry(entry);
+  assert.deepEqual([again.stored, again.files.length], [false, 2], "a refusing cache: everything from memory");
   assert.deepEqual(await entryCacheState(entry), { complete: false, count: 0, totalSize: 0 });
+});
+
+test("deleteEntry: the parts of a download go too", async (t) => {
+  const files = { "D.bin": noise(9 * MiB, 3) };
+  const srv = fakeServer(t, files);
+  const entry = presetOf("d", files, srv);
+  srv.cut["D.bin"] = 8 * MiB + 1;
+  await assert.rejects(downloadEntry(entry));
+  assert.equal(srv.store.size, 2);
+  await deleteEntry(entry);
+  assert.equal(srv.store.size, 0);
 });

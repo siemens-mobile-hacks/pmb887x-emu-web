@@ -382,7 +382,7 @@ async function selectPreset(id) {
   selectedPreset = presetById(id);
   if (selectedPreset) {
     store.set("ff-preset", selectedPreset.id);
-    syncKeyboardToDevice(inferDevice(selectedPreset.files[0]));
+    syncKeyboardToDevice(inferDevice(selectedPreset.files[0].name));
   }
   refreshPresetUi();
 }
@@ -489,7 +489,7 @@ function pickDevice(dev) {
 
 function currentDevice() {
   if (ffMode === "preset") {
-    return selectedPreset ? inferDevice(selectedPreset.files[0]) : null;
+    return selectedPreset ? inferDevice(selectedPreset.files[0].name) : null;
   }
   return ownDevice || null;
 }
@@ -1148,8 +1148,8 @@ function startCancelled(e) {
   if (e === BOOT_CANCELLED) {
     setProgress("cancelled");
   } else if (e?.name === "AbortError" || engineCancelled) {
-    // a cancelled preset keeps whatever files finished; the engine's
-    // partial fetch leaves nothing behind
+    // a cancelled preset keeps what came in, and the next Start goes on
+    // from there; the engine's partial fetch leaves nothing behind
     setProgress("cancelled");
     engineCancelled = false;
   } else {
@@ -1346,7 +1346,7 @@ async function boot({ restart = false } = {}) {
   // below): a Start that fails or is cancelled before that leaves them be.
   const flashName = restart ? ranFlashName
     : ffMode === "own" ? ownBin?.name ?? null
-    : preset?.files[0] ?? null;
+    : preset?.files[0].name ?? null;
   firstFrameV = null;
   litV = null;
   blankHint = false;
@@ -1378,14 +1378,14 @@ async function boot({ restart = false } = {}) {
       // (live progress; later boots come straight from the cache).
       const st = await entryCacheState(preset);
       checkCancel();
-      // the files from memory when the browser would not cache them
+      // what the download unpacked, so the first boot does not read it back
       let fetched = null;
       if (!st.complete) {
         presetBusy = true;
         // a 64 MiB fullflash is a long wait — Cancel stops it (the catch
         // below turns the AbortError into a plain "cancelled")
         downloadAbort = new AbortController();
-        dlLoaded = st.totalSize;   // the files already cached
+        dlLoaded = st.totalSize;   // what is already cached, whole or in parts
         dlTotal = preset.size;
         dlWhat = "fullflash";
         setEmuState("downloading");
@@ -1394,7 +1394,7 @@ async function boot({ restart = false } = {}) {
         // finished file at what it actually brought
         let doneBytes = st.totalSize, curFile = null, curLoaded = 0;
         try {
-          fetched = await downloadEntry(preset, (name, loaded, total) => {
+          const got = await downloadEntry(preset, (name, loaded, total) => {
             if (name !== curFile) { doneBytes += curLoaded; curFile = name; }
             curLoaded = loaded;
             dlLoaded = doneBytes + loaded;
@@ -1402,6 +1402,11 @@ async function boot({ restart = false } = {}) {
             // once per stream chunk: the progress event, not a cache-state refresh
             setProgress("downloading fullflash");
           }, downloadAbort.signal);
+          fetched = got.files;
+          if (!got.stored) {
+            say(`${preset.files[0].name} is not cached: the ${NATIVE ? "app" : "browser"} would not store it`);
+            console.warn("[preset] not cached, booting from memory:", preset.id);
+          }
         } finally {
           presetBusy = false;
           downloadAbort = null;
@@ -1409,10 +1414,6 @@ async function boot({ restart = false } = {}) {
         setEmuState("booting");
         refreshPresetUi();
         checkCancel();
-      }
-      if (fetched) {
-        say(`${preset.files[0]} is not cached: the ${NATIVE ? "app" : "browser"} would not store it`);
-        console.warn("[preset] not cached, booting from memory:", preset.id);
       }
       setProgress("reading fullflash");
       const cached = fetched ?? await readCachedEntry(preset); // main .bin first
@@ -4226,7 +4227,7 @@ fetch(new URL("version.json", import.meta.url), { cache: "no-cache" })
   }, () => {});
 
 setMode("preset");   // Preset, with the last-used entry selected
-if (selectedPreset) syncKeyboardToDevice(inferDevice(selectedPreset.files[0]));
+if (selectedPreset) syncKeyboardToDevice(inferDevice(selectedPreset.files[0].name));
 
 if (!crossOriginIsolated && !NATIVE) diagnoseIsolation();
 if (NATIVE) {

@@ -27,7 +27,7 @@ web-release: ## the page from the pinned sources only, rebuilt clean, into dist/
 # The address printed is the one the default route leaves by; in a
 # container that is the container's, and the port is on the docker host's.
 serve: ## dist/ with the GPRS gateway and the relay in docker, https on the LAN
-	git -C "$(ROOT)" submodule update --init platforms/web/deploy/gprs-gw/bts-emulator platforms/web/gsmrelay
+	git -C "$(ROOT)" submodule update --init platforms/web/deploy/gprs-gw/bts-emulator platforms/web/gsmrelay platforms/web/fullflashes
 	@[ -f "$(ROOT)/dist/index.html" ] || $(MAKE) -f "$(ROOT)/Makefile" web
 	cd "$(NGINX_DIR)" && LAN_SITE_DIR="$(ROOT)/dist" $(LAN_COMPOSE) up -d --build
 	@env_of() { sed -nE "s/^[[:space:]]*$$1[[:space:]]*=[[:space:]]*//p" "$(NGINX_DIR)/.env" 2>/dev/null | tail -n 1 | \

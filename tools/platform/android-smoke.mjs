@@ -212,7 +212,7 @@ async function connect(ms = 30000) {
   page.on("pageerror", (e) => { pageErrors.push(String(e).slice(0, 200)); note(`pageerror ${String(e).slice(0, 200)}`); });
   page.on("request", (r) => {
     if (/qemu-system-arm\.(wasm|js)/.test(r.url())) wasmFetches.push(r.url());
-    if (/git\.siepatch\.dev/.test(r.url())) repoRequests.push(r.url());
+    if (r.url().startsWith("https://emu.siepatch.dev/fullflashes/")) repoRequests.push(r.url());
   });
   await page.waitForFunction(() => window.__ui && window.__uiCtx?.S, null, { timeout: ms });
   return page;

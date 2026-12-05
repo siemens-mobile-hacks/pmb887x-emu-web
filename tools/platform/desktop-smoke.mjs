@@ -89,8 +89,8 @@ const WINE = a.opt("wine", null);
 if (WINE && !APP) throw new Error("--wine runs a Windows app: give it --app");
 // what a wine process calls a host path: Z: is the host's root
 const hostPath = (p) => WINE ? "Z:" + p.replaceAll("/", "\\") : p;
-// site/features/fullflashes.js FULLFLASH_REPO
-const PRESET_REPO = "https://git.siepatch.dev/api/v1/repos/siepatch/fullflashes/raw/";
+// site/features/fullflashes.js PRESETS_BASE: the apps fetch the presets from the public server
+const PRESET_REPO = "https://emu.siepatch.dev/fullflashes/";
 
 const results = [];
 const check = (name, ok, detail = "") => {

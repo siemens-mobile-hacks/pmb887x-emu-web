@@ -23,3 +23,8 @@
 	url = https://github.com/siemens-mobile-hacks/qemu-pmb887x
 	branch = ui
 	shallow = true
+[submodule "fullflashes"]
+	path = platforms/web/fullflashes
+	url = https://git.siepatch.dev/siepatch/fullflashes.git
+	shallow = true
+	branch = main

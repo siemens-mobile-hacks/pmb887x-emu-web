@@ -232,7 +232,8 @@ gate_lint_handoff() {
 
 # Each tracked docker-compose.yml, alone and with each docker-compose.*.yml
 # beside it, resolves without the local .env, and the build contexts,
-# Dockerfiles and bind-mounted directories it names exist
+# Dockerfiles and bind-mounted directories it names exist. A mount from
+# dist/ is the bundle's (the presets), which a fresh checkout has not made.
 gate_lint_compose() {
   docker compose version >/dev/null 2>&1 || { echo "gate: no docker compose here"; return 77; }
   cd "$ROOT" || return 1
@@ -242,8 +243,9 @@ gate_lint_compose() {
       files=(-f "$base")
       [ -z "$overlay" ] || files+=(-f "$overlay")
       echo "gate: docker compose ${files[*]} config"
-      docker compose --env-file /dev/null "${files[@]}" config --format json | node -e '
+      docker compose --env-file /dev/null "${files[@]}" config --format json | ROOT="$ROOT" node -e '
         const fs = require("fs"), path = require("path");
+        const built = path.join(process.env.ROOT, "dist") + path.sep;
         const bad = [];
         for (const [name, s] of Object.entries(JSON.parse(fs.readFileSync(0)).services)) {
           if (s.build) {
@@ -252,7 +254,7 @@ gate_lint_compose() {
             if (!fs.existsSync(df)) bad.push(`${name}: no Dockerfile ${df}`);
           }
           for (const v of s.volumes || [])
-            if (v.type === "bind" && !fs.existsSync(v.source)) bad.push(`${name}: no ${v.source} to mount`);
+            if (v.type === "bind" && !v.source.startsWith(built) && !fs.existsSync(v.source)) bad.push(`${name}: no ${v.source} to mount`);
         }
         if (bad.length) { console.error(bad.join("\n")); process.exit(1); }
       ' || rc=1

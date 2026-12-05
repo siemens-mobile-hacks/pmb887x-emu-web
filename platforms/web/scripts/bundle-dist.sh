@@ -11,6 +11,8 @@
 #   BUNDLE_SYMBOLS=1 ...             + qemu-system-arm.js.symbols (profiling)
 #   BUNDLE_OUT=dir GZIP_LEVEL=6 ...  alternate destination / faster gzip
 #   PRERENDER=0 ...                  no prerendered start screen (tools/build/prerender.mjs)
+#   BUNDLE_PRESETS=0 ...             without the presets (dist/fullflashes/)
+#   FULLFLASHES_DIR=dir ...          the presets from dir instead of the submodule
 #   platforms/web/scripts/bundle-dist.sh --check   the page lists below only, no build outputs
 #                                    needed (scripts/gate.sh lint)
 #
@@ -143,6 +145,18 @@ printf '{"version": "%s", "commit": "%s"}\n' "$(tr -d '[:space:]' < "$WEB_DIR/VE
 node -e 'import(require("url").pathToFileURL(process.argv[1])).then((m) => process.stdout.write(m.presetsJson()))' \
   "$SITE/features/fullflashes.js" > "$OUT/presets.json" ||
   fail "presets.json: site/features/fullflashes.js did not load in node"
+
+# The presets themselves (dist/fullflashes/<file>.zst), from the fullflashes
+# submodule. nginx serves them from a mount rather than its image
+# (platforms/web/deploy/nginx/README.md); the directory is made either way,
+# or docker would make it as root.
+mkdir -p "$OUT/fullflashes"
+if [ "${BUNDLE_PRESETS:-1}" = 1 ]; then
+  command -v zstd >/dev/null || fail "zstd not found (BUNDLE_PRESETS=0 bundles without the presets)"
+  node "$WEB_DIR/tools/build/pack-presets.mjs" "$OUT/fullflashes" \
+    "${FULLFLASHES_DIR:-$WEB_DIR/platforms/web/fullflashes}" "${WEB_BUILD:-$WEB_DIR/build}/presets-zst" ||
+    fail "the presets could not be packed (BUNDLE_PRESETS=0 bundles without them)"
+fi
 
 # -------------------------------------------------------------- prerender --
 
