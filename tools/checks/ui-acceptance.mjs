@@ -570,7 +570,7 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   ok("card: Read-only folder turned off with writing refused stays on, and says writing was refused",
     await roRow() === "true" && /No permission to write to/.test(refused)
       && await ev(page, () => window.__uiCtx.B.bootSettings.cardReadOnly === true), refused);
-  await page.click(sel("ok"));
+  await page.locator(`${sel("ok")}:visible`).last().click();
   await ev(page, () => { window.__pickDir = null; });
   await page.locator("#ui button.gb", { hasText: "Choose another folder" }).click();
   await page.waitForTimeout(300);
