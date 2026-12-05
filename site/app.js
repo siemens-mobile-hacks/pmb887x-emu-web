@@ -4511,8 +4511,8 @@ const uiBridge = {
   // missing permission (e.busy). Once, a picker it lost track of stayed
   // "already active" with no window: ours is forgotten when the window has
   // the focus back, so a click then says so instead of nothing happening.
-  // A read-only card asks to read the folder only. e.write: the refusal was
-  // to write.
+  // A read-only card asks to read the folder only. e.write: what was refused
+  // was writing, not reading.
   async pickCardFolder() {
     if (folderPick) return "busy";
     const mine = folderPick = {};
@@ -4530,6 +4530,7 @@ const uiBridge = {
     } catch (e) {
       if (e.name === "AbortError") return "cancel";
       if (e.name === "NotAllowedError" && /already active/i.test(e.message)) e.busy = true;
+      e.write ??= mode === "readwrite";
       throw e;
     } finally {
       if (folderPick === mine) folderPick = null;
