@@ -126,11 +126,14 @@ if (!errors.length) {
     await w.close();
   }, null, "add file");
 
+  // the question is expected from what the phone had written before the
+  // click, and answered whenever it shows: a write in between still asks
+  const mustAsk = READ_ONLY && await call(() => window.__uiCtx.B.cardChanged(), null, "card changed");
   await clickControl(page, "refresh-card", { timeout: 10000 });
-  if (READ_ONLY && await call(() => window.__uiCtx.B.cardChanged(), null, "card changed")) {
+  if (READ_ONLY) {
     const ask = page.locator(sel("refresh-confirm"));
     if (await ask.waitFor({ state: "visible", timeout: 3000 }).then(() => true, () => false)) await ask.click();
-    else errors.push("Refresh contents did not ask before dropping the phone's changes");
+    else if (mustAsk) errors.push("Refresh contents did not ask before dropping the phone's changes");
   }
   const t = Date.now();
   let files = [], st = "";
