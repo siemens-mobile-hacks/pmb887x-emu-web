@@ -4346,7 +4346,7 @@ const uiBridge = {
       siemensMode: siemensMode(), siemensKeys: siemensKeysApply(), esnCached: cachedEsnCount(),
       cardDir: cardDir?.name ?? null, cardImage: cardImage && { name: cardImage.name, size: cardImage.bytes.length },
       cardRun, cardBusy, cardState, cardRetryAt, cardStep, cardManual,
-      // the run's folder card is read-only (before Start, the UI's setting says)
+      // the running card's folder; before Start the UI goes by its own setting
       cardReadOnly: !!cardSync?.readOnly,
       // the card can change under the running phone (card assist); a native
       // qemu without it takes a folder card's changes at the run's end only
