@@ -12,6 +12,7 @@ export const BOOT_DEFAULTS = Object.freeze({
   imei: "490154203237518",
   esn: "12345678",
   clock: "auto",         // "auto" (the preset's, else now) | null (now) | "2007" | "YYYY-MM-DDTHH:MM" in GMT
+  cardReadOnly: false,   // a folder card: the phone's writes stay on the card, never in the folder
 });
 
 export const bootSettings = { ...BOOT_DEFAULTS };
