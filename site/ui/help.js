@@ -17,7 +17,7 @@ const DIGITS = "Digits are 0–9. The numpad keeps the phone's layout: its 7 8 9
 // the S75's and EL71's symbol picker has no "`" (keyboards.js), so there it types nothing
 const TYPING_KEYS = "While typing, - = / and ` type their characters (` where the phone has one); volume, # and * move to the numpad.";
 const works = () => worksWords(U.s, cardSlot(U.s, U.B));
-const NOT_YET = "Camera, vibration, key clicks, SRT, IrDA, Bluetooth, FM radio on the EL71, MP3 on the S75.";
+const NOT_YET = "Camera, vibration, key clicks, SRT, IrDA, Bluetooth, backlight, flashlight, FM radio on the E71, MP3 on the S75.";
 
 const keyRows = (list) => h("div", { class: "ktab" }, list.map(([k, v]) => row({ label: k, value: v })));
 const testNumbers = () => infoBox([["7777", "Answers SMS"], ["300", "Echo call"], ["*100#", "USSD balance"]]);

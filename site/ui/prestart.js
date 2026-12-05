@@ -227,7 +227,7 @@ const EXPECT = (s) => {
     worksWords(s, card),
     // an own fullflash is never downloaded
     s.ffMode === "own" ? "It boots for about 30 s." : "First start downloads 32–128 MiB, then boots for about 30 s.",
-    "Not emulated yet: camera, vibration, key clicks, SRT, IrDA, Bluetooth, FM radio on the EL71, MP3 on the S75.",
+    "Not emulated yet: camera, vibration, key clicks, SRT, IrDA, Bluetooth, backlight, flashlight, FM radio on the E71, MP3 on the S75.",
     card ? "To keep your changes outside the memory card, export the flash file." : "To keep your changes, export the flash file.",
   ];
 };
