@@ -47,7 +47,7 @@ manifest.sha256` verifies a copy/deploy.  Dev-only extras
 (`.symbols` maps, tcgisa/tcgbench images) are excluded unless
 `BUNDLE_SYMBOLS=1` / `BUNDLE_TESTS=1`.
 
-**The presets.** `dist/fullflashes/<file>.zst` is every file of the page's
+**The presets.** `dist/fullflashes/<file>.<sha256 start>.zst` is every file of the page's
 preset list (`PRESET_FULLFLASHES` in `site/features/fullflashes.js`),
 `zstd -19` from the fullflashes submodule
 (`git submodule update --init platforms/web/fullflashes`, about 470 MB;
@@ -56,8 +56,22 @@ checks each file against the size and SHA-256 the list pins and stops on
 any other, since the page would drop every download of it. Packing them all
 takes minutes, so each `.zst` is made once and kept in `build/presets-zst/`
 under its hash; later bundles copy it with its mtime, so an `rsync -a` of
-`dist/` leaves the presets be and nginx's ETag for them stays the same (a
-download in progress goes on from where it stopped only while it does).
+`dist/` leaves the presets be. The hash in the name (`packedName` in
+`site/features/fullflashes.js`) means what is at a URL never changes, so
+`presets.conf` (the presets' location, included by `site.conf`) lets
+caches keep them for good: Cloudflare caches `.zst` by default and then
+answers for them, ranges included, without asking this server. Only
+answers that succeed carry that `Cache-Control`, so a 404 from before a
+deploy is not kept.
+
+**The CDN host name.** The page and the apps ask `emu-cdn.siepatch.dev`
+for the presets first (`PRESETS_CDN`), then the page's own server, then,
+uncompressed, git.siepatch.dev. `site.conf`'s second server answers any
+host name whose first label ends in `-cdn` with the presets and nothing
+else (no page: `/` is a 404). To run it, point the name at this host
+through Cloudflare (proxied) and give the front both names:
+`VIRTUAL_HOST=emu.siepatch.dev,emu-cdn.siepatch.dev`, and the same in
+`LETSENCRYPT_HOST`.
 `BUNDLE_PRESETS=0` bundles without them. The image leaves them out
 (`.dockerignore`): `docker-compose.yml` mounts `dist/fullflashes` at
 `/srv/fullflashes` (`PRESETS_DIR` names another), so a rebuild neither
@@ -274,8 +288,8 @@ host is on more than the LAN.
 | `Cross-Origin-Embedder-Policy` | `require-corp` | as above; `require-corp` (not `credentialless`) because Safari supports only that, and this page loads same-origin resources exclusively |
 | `Cross-Origin-Resource-Policy` | `same-origin`; `cross-origin` for `presets.json` and `/fullflashes/` | explicit; everything the page loads is same-origin, and the apps read the presets from their own origin |
 | `Access-Control-Allow-Origin` | `*` for `presets.json` and `/fullflashes/` only | the desktop and Android apps fetch the preset list and the presets |
-| `Access-Control-Expose-Headers`, `-Allow-Headers` | `Content-Range, ETag`; `Range, If-Range` (`/fullflashes/` only) | a resumed download asks for the rest with `Range` and `If-Range` and reads where it got to; an app's request with `If-Range` is preflighted, and `OPTIONS` there answers 204 |
-| `Cache-Control` | `no-cache` | every visit revalidates: a redeployed bundle is picked up on the next reload, unchanged files stay 304-cached — and Chromium keeps its wasm code cache for `qemu-system-arm.wasm` (incl. TurboFan tier-up) |
+| `Access-Control-Expose-Headers`, `-Allow-Headers` | `Content-Range`; `Range` (`/fullflashes/` only) | a resumed download asks for the rest with `Range` and reads where it got to; where a browser preflights the `Range`, `OPTIONS` there answers 204 |
+| `Cache-Control` | `no-cache`; `public, max-age=31536000, immutable` for `/fullflashes/` | every visit revalidates: a redeployed bundle is picked up on the next reload, unchanged files stay 304-cached — and Chromium keeps its wasm code cache for `qemu-system-arm.wasm` (incl. TurboFan tier-up). A preset's name changes with it, so Cloudflare and other caches keep the presets without revalidating |
 | `ETag` | size+mtime (nginx default) | the revalidation anchor for the above |
 | `Vary` | `Accept-Encoding` | identity vs `.gz` is chosen per request (one explicit header, sidecar or not) |
 | `X-Content-Type-Options` | `nosniff` | hygiene |

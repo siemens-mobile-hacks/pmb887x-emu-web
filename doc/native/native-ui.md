@@ -567,11 +567,12 @@ drive it too.
 - **Presets work as on the web (checked 2026-11-29, against
   git.siepatch.dev, where the presets came from then).**
   - **The download.** The page is `crossOriginIsolated` on `app://`. The
-    presets now come compressed from emu.siepatch.dev (`PRESETS_BASE` in
+    presets now come compressed from emu-cdn.siepatch.dev and then
+    emu.siepatch.dev (`PRESETS_CDN`, `PRESETS_BASE` in
     `site/features/fullflashes.js`), whose nginx answers
     `Access-Control-Allow-Origin: *` with a `Content-Length`, exposes
-    `Content-Range` and `ETag` and answers the preflight of a resumed
-    download, so the page's `mode: "cors"` fetch passes COEP
+    `Content-Range` and answers the preflight a resumed download can need,
+    so the page's `mode: "cors"` fetch passes COEP
     `require-corp`, with progress. CX70v56 (32 MiB, then uncompressed)
     came in 7.5–8 s.
   - **The cache.** The Cache API works on the privileged scheme. The cache

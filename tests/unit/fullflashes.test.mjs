@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { zstdCompressSync } from "node:zlib";
 import {
-  inferDevice, variantFor, detectDevice, downloadEntry, readCachedEntry, entryCacheState, deleteEntry,
+  inferDevice, variantFor, detectDevice, downloadEntry, readCachedEntry, entryCacheState, deleteEntry, presetTimeouts, packedName,
 } from "../../site/features/fullflashes.js";
 
 const BOARD_DIR = new URL("../../bsp/lib/data/board/", import.meta.url);
@@ -89,12 +89,16 @@ test("detectDevice: the stand-in table, else the library's board wherever it exi
   assert.equal(await detectDevice(new Blob([new Uint8Array(0x1000)])), null);
 });
 
-// The Cache API over a Map, and a server that hands out `files` (name ->
-// raw bytes) as .zst with ETags and byte ranges, as nginx does. `cut` makes
-// the next answer for a name break off after that many bytes; `down` makes
-// it unreachable, or answer with that status. The fallback, git.siepatch.dev,
-// hands out the files as they are.
+// The Cache API over a Map, and two servers, a CDN and the page's, that hand
+// out `files` (name -> raw bytes) as .zst with byte ranges, as nginx does.
+// `cut` makes the next answer for a name break off after that many bytes,
+// and `stall` stop sending there until the request is aborted; `down` (the
+// page's server) and `cdnDown` make one unreachable, answer with that
+// status, or ("hang") never answer. The fallback, git.siepatch.dev, hands
+// out the files as they are.
 const BASE = "https://srv.test/ff/";
+const CDN = "https://cdn.test/ff/";
+const KEY = "https://emu.siepatch.dev/fullflashes/";
 const OLD = "https://git.siepatch.dev/api/v1/repos/siepatch/fullflashes/raw/";
 const MiB = 1 << 20;
 
@@ -110,11 +114,12 @@ function fakeServer(t, files) {
   globalThis.caches = { open: async () => cache };
   t.after(() => { delete globalThis.caches; });
   const served = {};
-  const put = (name, raw, etag = `"${name}-1"`) => { served[name] = { zst: new Uint8Array(zstdCompressSync(raw)), etag }; };
+  const put = (name, raw) => { served[name] = { zst: new Uint8Array(zstdCompressSync(raw)) }; };
   for (const [name, raw] of Object.entries(files)) put(name, raw);
   const cut = {};
+  const stall = {};
   const requests = [];
-  const state = { down: null, fallbackDown: false };
+  const state = { down: null, cdnDown: null, fallbackDown: false, noRanges: false };
   t.mock.method(globalThis, "fetch", async (url, opts = {}) => {
     if (url.startsWith(OLD)) {
       const name = decodeURIComponent(url.slice(OLD.length));
@@ -123,36 +128,57 @@ function fakeServer(t, files) {
       return files[name] ? new Response(files[name], { headers: { "content-length": String(files[name].length) } })
         : new Response("not found", { status: 404 });
     }
-    if (state.down === "network") throw new TypeError("Failed to fetch");
-    if (state.down) return new Response("down", { status: state.down });
-    const name = decodeURIComponent(url.slice(BASE.length)).replace(/\.zst$/, "");
+    const base = [BASE, CDN].find((b) => url.startsWith(b));
+    const name = decodeURIComponent(url.slice(base.length)).replace(/\.[0-9a-f]{16}\.zst$/, "");
     const h = opts.headers ?? {};
-    requests.push({ name, range: h.Range ?? null, ifRange: h["If-Range"] ?? null });
+    requests.push({ name, host: new URL(base).host, range: h.Range ?? null });
+    const down = base === CDN ? state.cdnDown : state.down;
+    if (down === "network") throw new TypeError("Failed to fetch");
+    const aborted = () => new Promise((resolve) => {
+      if (opts.signal?.aborted) resolve();
+      opts.signal?.addEventListener("abort", resolve, { once: true });
+    });
+    if (down === "hang") {
+      await aborted();
+      throw opts.signal.reason;
+    }
+    if (down) return new Response("down", { status: down });
     const s = served[name];
     if (!s) return new Response("not found", { status: 404 });
-    const from = h.Range && (!h["If-Range"] || h["If-Range"] === s.etag) ? Number(/bytes=(\d+)-/.exec(h.Range)[1]) : 0;
+    if (url !== base + encodeURIComponent(packedName({ name, sha256: sha(files[name]) }))) {
+      return new Response("not found", { status: 404 });
+    }
+    const from = h.Range && !state.noRanges ? Number(/bytes=(\d+)-/.exec(h.Range)[1]) : 0;
     const stop = cut[name];
     delete cut[name];
+    const hold = stall[name];
+    delete stall[name];
     let pos = from;
     const stream = new ReadableStream({
-      pull(c) {
+      async pull(c) {
         if (stop != null && pos >= stop) { c.error(new TypeError("network error")); return; }
-        const n = Math.min(MiB, s.zst.length - pos, stop != null ? stop - pos : Infinity);
+        if (hold != null && pos >= hold) {
+          await aborted();
+          c.error(opts.signal.reason);
+          return;
+        }
+        const n = Math.min(MiB, s.zst.length - pos, (stop ?? hold) != null ? (stop ?? hold) - pos : Infinity);
         if (!n) { c.close(); return; }
         c.enqueue(s.zst.slice(pos, pos + n));
         pos += n;
       },
     });
-    const headers = { etag: s.etag, "content-length": String(s.zst.length - from) };
+    const headers = { "content-length": String(s.zst.length - from) };
     if (from) headers["content-range"] = `bytes ${from}-${s.zst.length - 1}/${s.zst.length}`;
     return new Response(stream, { status: from ? 206 : 200, headers });
   });
-  return { store, served, put, cut, requests, state };
+  const key = (name) => KEY + encodeURIComponent(packedName({ name, sha256: sha(files[name]) }));
+  return { store, served, put, cut, stall, requests, state, key };
 }
 
 const sha = (b) => createHash("sha256").update(b).digest("hex");
-const presetOf = (id, files, srv) => ({
-  id, base: BASE,
+const presetOf = (id, files, srv, bases = [BASE]) => ({
+  id, bases,
   files: Object.entries(files).map(([name, raw]) => ({ name, size: raw.length, zsize: srv.served[name].zst.length, sha256: sha(raw) })),
 });
 const noise = (n, seed = 1) => {
@@ -169,8 +195,8 @@ test("downloadEntry: a preset is kept packed and read back unpacked", async (t) 
   const got = await downloadEntry(entry);
   assert.equal(got.stored, true);
   assert.deepEqual(got.files.map((f) => [f.name, f.bytes.length, f.bytes[0]]), [["X.bin", 1000, 7], ["X.bin.cfi-efa", 24, 1]]);
-  assert.deepEqual([...srv.store.keys()], [BASE + "X.bin.zst", BASE + "X.bin.cfi-efa.zst"], "whole files, no parts left");
-  assert.equal((await srv.store.get(BASE + "X.bin.zst").clone().arrayBuffer()).byteLength, srv.served["X.bin"].zst.length, "kept packed");
+  assert.deepEqual([...srv.store.keys()], [srv.key("X.bin"), srv.key("X.bin.cfi-efa")], "whole files, no parts left");
+  assert.equal((await srv.store.get(srv.key("X.bin")).clone().arrayBuffer()).byteLength, srv.served["X.bin"].zst.length, "kept packed");
   const back = await readCachedEntry(entry);
   assert.deepEqual(back.map((f) => [f.name, f.bytes.length, f.bytes[0]]), [["X.bin", 1000, 7], ["X.bin.cfi-efa", 24, 1]]);
   assert.equal(back[0].bytes.buffer.byteLength, 1000, "the image's buffer is the image alone");
@@ -181,30 +207,32 @@ test("downloadEntry: a broken download goes on where it stopped", async (t) => {
   const files = { "R.bin": noise(9 * MiB) };
   const srv = fakeServer(t, files);
   const entry = presetOf("r", files, srv);
+  srv.state.fallbackDown = true;
   const stop = 8 * MiB + MiB / 2;
   srv.cut["R.bin"] = stop;
-  await assert.rejects(downloadEntry(entry), /Could not download R\.bin from srv\.test/);
+  await assert.rejects(downloadEntry(entry), /Could not download R\.bin from srv\.test or git\.siepatch\.dev/);
   assert.deepEqual(await entryCacheState(entry), { complete: false, count: 1, totalSize: stop }, "every byte that came is kept");
 
   const seen = [];
   const got = await downloadEntry(entry, (name, loaded, total) => seen.push([loaded, total]));
-  assert.deepEqual(srv.requests.at(-1), { name: "R.bin", range: `bytes=${stop}-`, ifRange: '"R.bin-1"' });
+  assert.deepEqual(srv.requests.at(-1), { name: "R.bin", host: "srv.test", range: `bytes=${stop}-` });
   assert.equal(seen.at(-1)[0], entry.files[0].zsize - stop, "progress counts what this request brings");
   assert.equal(sha(got.files[0].bytes), entry.files[0].sha256);
-  assert.deepEqual([...srv.store.keys()], [BASE + "R.bin.zst"], "the parts gave way to the whole file");
+  assert.deepEqual([...srv.store.keys()], [srv.key("R.bin")], "the parts gave way to the whole file");
 });
 
-test("downloadEntry: a file replaced on the server since is fetched whole again", async (t) => {
+test("downloadEntry: a server that ignores the Range sends the file whole, and the parts give way", async (t) => {
   const files = { "P.bin": noise(9 * MiB, 2) };
   const srv = fakeServer(t, files);
   const entry = presetOf("p", files, srv);
+  srv.state.fallbackDown = true;
   srv.cut["P.bin"] = 8 * MiB + 100;
   await assert.rejects(downloadEntry(entry), /Could not download/);
-  srv.served["P.bin"].etag = '"P.bin-2"';
+  srv.state.noRanges = true;
   const got = await downloadEntry(entry);
-  assert.deepEqual(srv.requests.at(-1).ifRange, '"P.bin-1"', "asked for the rest of the old copy");
-  assert.equal(sha(got.files[0].bytes), entry.files[0].sha256, "and took the new one whole");
-  assert.deepEqual([...srv.store.keys()], [BASE + "P.bin.zst"]);
+  assert.equal(srv.requests.at(-1).range, `bytes=${8 * MiB + 100}-`, "asked for the rest");
+  assert.equal(sha(got.files[0].bytes), entry.files[0].sha256, "and took it whole");
+  assert.deepEqual([...srv.store.keys()], [srv.key("P.bin")]);
 });
 
 test("downloadEntry: a file that is not the one the list names is dropped", async (t) => {
@@ -222,10 +250,10 @@ test("readCachedEntry: a file damaged in the cache is dropped", async (t) => {
   const files = { "Z.bin": new Uint8Array(1000) };
   const srv = fakeServer(t, files);
   const entry = presetOf("z", files, srv);
-  srv.store.set(BASE + "Z.bin.zst", new Response(zstdCompressSync(new Uint8Array(512))));
+  srv.store.set(srv.key("Z.bin"), new Response(zstdCompressSync(new Uint8Array(512))));
   await assert.rejects(readCachedEntry(entry), /Z\.bin was damaged in the cache/);
   assert.equal(srv.store.size, 0);
-  srv.store.set(BASE + "Z.bin.zst", new Response("not zstd"));
+  srv.store.set(srv.key("Z.bin"), new Response("not zstd"));
   await assert.rejects(readCachedEntry(entry), /damaged/);
 });
 
@@ -237,14 +265,14 @@ test("downloadEntry: a file the cache will not keep is handed back from memory",
   globalThis.caches.open = async () => {
     const c = await open();
     return { ...c, put: async (url, res) => {
-      if (url.includes(".bin.zst")) throw new DOMException("quota", "QuotaExceededError");
+      if (url.startsWith(srv.key("Q.bin"))) throw new DOMException("quota", "QuotaExceededError");
       return c.put(url, res);
     } };
   };
   const got = await downloadEntry(entry);
   assert.equal(got.stored, false);
   assert.deepEqual(got.files.map((f) => [f.name, f.bytes.length, f.bytes[0]]), [["Q.bin", 1000, 7], ["Q.bin.cfi-efa", 24, 0]]);
-  assert.deepEqual([...srv.store.keys()], [BASE + "Q.bin.cfi-efa.zst"], "the sidecar the cache took stays cached");
+  assert.deepEqual([...srv.store.keys()], [srv.key("Q.bin.cfi-efa")], "the sidecar the cache took stays cached");
 
   globalThis.caches.open = async () => { throw new DOMException("denied", "SecurityError"); };
   const again = await downloadEntry(entry);
@@ -256,6 +284,7 @@ test("deleteEntry: the parts of a download go too", async (t) => {
   const files = { "D.bin": noise(9 * MiB, 3) };
   const srv = fakeServer(t, files);
   const entry = presetOf("d", files, srv);
+  srv.state.fallbackDown = true;
   srv.cut["D.bin"] = 8 * MiB + 1;
   await assert.rejects(downloadEntry(entry));
   assert.equal(srv.store.size, 2);
@@ -300,16 +329,42 @@ test("downloadEntry: both servers out of reach is said with both names", async (
   await assert.rejects(downloadEntry(entry), /Could not download B\.bin from srv\.test or git\.siepatch\.dev/);
 });
 
-test("downloadEntry: a connection lost partway does not fall back; the next Start resumes", async (t) => {
+test("downloadEntry: the CDN is asked first, and the page's server only when it is not there", async (t) => {
+  const files = { "C.bin": new Uint8Array(1000).fill(8) };
+  const srv = fakeServer(t, files);
+  const entry = presetOf("c", files, srv, [CDN, BASE]);
+  assert.equal((await downloadEntry(entry)).files[0].bytes[0], 8);
+  assert.deepEqual(srv.requests.map((r) => r.host), ["cdn.test"]);
+  await deleteEntry(entry);
+  srv.state.cdnDown = 503;
+  const got = await downloadEntry(entry);
+  assert.deepEqual([got.fallback, got.files[0].bytes[0]], [false, 8]);
+  assert.deepEqual(srv.requests.slice(1).map((r) => r.host), ["cdn.test", "srv.test"]);
+});
+
+test("downloadEntry: a connection lost partway on the CDN goes on from the page's server where it stopped", async (t) => {
   const files = { "L.bin": noise(9 * MiB, 4) };
   const srv = fakeServer(t, files);
-  const entry = presetOf("l", files, srv);
+  const entry = presetOf("l", files, srv, [CDN, BASE]);
   srv.cut["L.bin"] = 8 * MiB + 10;
-  await assert.rejects(downloadEntry(entry), /Could not download L\.bin from srv\.test —/);
-  assert.equal(srv.requests.some((r) => r.fallback), false);
   const got = await downloadEntry(entry);
   assert.equal(got.fallback, false);
-  assert.equal(srv.requests.at(-1).range, `bytes=${8 * MiB + 10}-`);
+  assert.deepEqual(srv.requests.map((r) => [r.host, r.range]), [["cdn.test", null], ["srv.test", `bytes=${8 * MiB + 10}-`]]);
+  assert.equal(sha(got.files[0].bytes), entry.files[0].sha256);
+  assert.deepEqual([...srv.store.keys()], [srv.key("L.bin")]);
+});
+
+test("downloadEntry: with both packed servers out, git.siepatch.dev", async (t) => {
+  const files = { "G.bin": new Uint8Array(1000).fill(7) };
+  const srv = fakeServer(t, files);
+  const entry = presetOf("g", files, srv, [CDN, BASE]);
+  srv.state.cdnDown = "network";
+  srv.state.down = 404;
+  const got = await downloadEntry(entry);
+  assert.deepEqual([got.fallback, got.files[0].bytes[0]], [true, 7]);
+  srv.state.fallbackDown = true;
+  await deleteEntry(entry);
+  await assert.rejects(downloadEntry(entry), /Could not download G\.bin from cdn\.test, srv\.test or git\.siepatch\.dev/);
 });
 
 test("readCachedEntry: a preset cached uncompressed before the presets were packed still boots", async (t) => {
@@ -324,4 +379,60 @@ test("readCachedEntry: a preset cached uncompressed before the presets were pack
   assert.equal(got.files[0].bytes.length, 1000);
   srv.store.set(OLD + "V.bin", new Response(new Uint8Array(512)));
   await assert.rejects(readCachedEntry(entry), /V\.bin was damaged in the cache/);
+});
+
+// short timeouts for the tests below, and no skipping unless a test asks
+function quickTimeouts(t, skip = 0) {
+  const was = { ...presetTimeouts };
+  Object.assign(presetTimeouts, { answer: 50, stall: 50, skip });
+  t.after(() => Object.assign(presetTimeouts, was));
+}
+
+test("downloadEntry: a page server that never answers (an ISP's block) gives way to the fallback", async (t) => {
+  quickTimeouts(t);
+  const files = { "H.bin": new Uint8Array(1000).fill(4) };
+  const srv = fakeServer(t, files);
+  const entry = presetOf("h", files, srv);
+  srv.state.down = "hang";
+  const got = await downloadEntry(entry);
+  assert.deepEqual([got.fallback, got.stored, got.files[0].bytes[0]], [true, true, 4]);
+});
+
+test("downloadEntry: a download that stalls partway gives way to the fallback, its parts dropped once that is in", async (t) => {
+  quickTimeouts(t);
+  const files = { "S.bin": noise(9 * MiB, 5) };
+  const srv = fakeServer(t, files);
+  const entry = presetOf("s", files, srv);
+  srv.stall["S.bin"] = 8 * MiB + 5;
+  const got = await downloadEntry(entry);
+  assert.equal(got.fallback, true);
+  assert.equal(sha(got.files[0].bytes), entry.files[0].sha256);
+  assert.deepEqual([...srv.store.keys()], [OLD + "S.bin"]);
+});
+
+test("downloadEntry: once the page server timed out, the next downloads go to the fallback straight away", async (t) => {
+  quickTimeouts(t, 60000);
+  const files = { "A.bin": new Uint8Array(1000).fill(1), "C.bin": new Uint8Array(1000).fill(3) };
+  const srv = fakeServer(t, files);
+  srv.state.down = "hang";
+  assert.equal((await downloadEntry(presetOf("a", { "A.bin": files["A.bin"] }, srv))).fallback, true);
+  srv.state.down = null;
+  const before = srv.requests.length;
+  assert.equal((await downloadEntry(presetOf("c", { "C.bin": files["C.bin"] }, srv))).fallback, true);
+  assert.deepEqual(srv.requests.slice(before).map((r) => !!r.fallback), [true], "the page server was not asked");
+  presetTimeouts.skip = 0;
+  await deleteEntry(presetOf("c", { "C.bin": files["C.bin"] }, srv));
+  assert.equal((await downloadEntry(presetOf("c", { "C.bin": files["C.bin"] }, srv))).fallback, false, "asked again after the skip");
+});
+
+test("downloadEntry: a Cancel while the page server hangs is a Cancel, not a fallback", async (t) => {
+  quickTimeouts(t);
+  presetTimeouts.answer = 10000;
+  const files = { "K.bin": new Uint8Array(1000) };
+  const srv = fakeServer(t, files);
+  srv.state.down = "hang";
+  const ctl = new AbortController();
+  setTimeout(() => ctl.abort(new DOMException("cancelled", "AbortError")), 30);
+  await assert.rejects(downloadEntry(presetOf("k", files, srv), null, ctl.signal), { name: "AbortError" });
+  assert.equal(srv.requests.some((r) => r.fallback), false);
 });

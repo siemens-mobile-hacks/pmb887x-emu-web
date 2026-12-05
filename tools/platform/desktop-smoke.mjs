@@ -89,8 +89,9 @@ const WINE = a.opt("wine", null);
 if (WINE && !APP) throw new Error("--wine runs a Windows app: give it --app");
 // what a wine process calls a host path: Z: is the host's root
 const hostPath = (p) => WINE ? "Z:" + p.replaceAll("/", "\\") : p;
-// site/features/fullflashes.js PRESETS_BASE: the apps fetch the presets from the public server
-const PRESET_REPO = "https://emu.siepatch.dev/fullflashes/";
+// site/features/fullflashes.js PRESETS_CDN and PRESETS_BASE: the apps fetch the
+// presets from the CDN, or the public server when it is out
+const PRESET_REPO = /^https:\/\/emu(-cdn)?\.siepatch\.dev\/fullflashes\//;
 
 const results = [];
 const check = (name, ok, detail = "") => {
@@ -431,7 +432,7 @@ async function ownFlash(app) {
 // Returns what the run fetched from the repo and how long each part took.
 async function presetRun(page, id) {
   const repo = [];
-  const onRequest = (r) => { if (r.url().startsWith(PRESET_REPO)) repo.push(r.url()); };
+  const onRequest = (r) => { if (PRESET_REPO.test(r.url())) repo.push(r.url()); };
   page.on("request", onRequest);
   try {
     await leaveStopped(page, 1000);

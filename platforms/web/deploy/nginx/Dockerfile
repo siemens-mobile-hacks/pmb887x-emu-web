@@ -16,6 +16,7 @@ RUN apk add --no-cache openssl \
     && chmod 755 /docker-entrypoint.d/40-lan-tls.sh \
     && mkdir -p /etc/nginx/lan-tls
 COPY platforms/web/deploy/nginx/site.conf /etc/nginx/conf.d/default.conf
+COPY platforms/web/deploy/nginx/presets.conf /etc/nginx/presets.conf
 COPY dist/ /usr/share/nginx/html/
 
 EXPOSE 80

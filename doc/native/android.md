@@ -89,11 +89,13 @@ qemu), stays: it is part of the UI, as on desktop.
   (native-ui.md § 8);
 - the phone layout and touch handling (`pointer: coarse` paths,
   `site/style.css:302`), and system Back through the page's history;
-- the presets: the list (`presets.json`) and the files (`/fullflashes/`)
-  come from emu.siepatch.dev, whose nginx sends
+- the presets: the list (`presets.json`) comes from emu.siepatch.dev, the
+  files (`/fullflashes/`) from emu-cdn.siepatch.dev and then
+  emu.siepatch.dev, whose nginx sends
   `Access-Control-Allow-Origin: *` for those only, exposes `Content-Range`
-  and `ETag` and answers the preflight of a resumed download's `If-Range`
-  (ui.md, Phone emulator);
+  and answers the preflight a resumed download's `Range` can need (ui.md,
+  Phone emulator); when it does not answer, the files come uncompressed
+  from git.siepatch.dev;
 - device detection and Siemens keys (`siemens-recalc.wasm`, single-threaded,
   needs no isolation);
 - GPRS through slirp inside qemu, and no relay, as on desktop.

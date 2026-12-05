@@ -2,17 +2,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
-  PRESET_FULLFLASHES, PRESETS_REVISION, PRESETS_URL, PRESETS_KEY, PRESETS_BASE,
+  PRESET_FULLFLASHES, PRESETS_REVISION, PRESETS_URL, PRESETS_KEY, PRESETS_BASE, PRESETS_CDN,
   presetsJson, readPresets, startPresets, refreshPresets,
 } from "../../site/features/fullflashes.js";
 
 const BASE = "https://mirror.example.org/ff/";
+const BASES = ["https://cdn.example.org/ff/", BASE];
 const file = (name, over = {}) => ({ name, size: 67108864, zsize: 33167217, sha256: "a".repeat(64), ...over });
 const entry = (over = {}) => ({
   id: "s75v40lg1", label: "Siemens S75v40", short: "S75v40", files: [file("S75v40lg1.bin")], ...over,
 });
-const doc = (presets, revision = PRESETS_REVISION + 1, { format = 2, base = BASE } = {}) =>
-  JSON.stringify({ format, revision, base, presets });
+const doc = (presets, revision = PRESETS_REVISION + 1, { format = 2, bases = BASES } = {}) =>
+  JSON.stringify({ format, revision, bases, presets });
 const ids = (got) => got.presets.map((p) => p.id);
 
 // The list as it was at PRESETS_REVISION. A change to the list fails here:
@@ -33,18 +34,19 @@ test("presets: an entry's size is what its .zst files weigh", () => {
   for (const p of PRESET_FULLFLASHES) assert.equal(p.size, p.files.reduce((n, f) => n + f.zsize, 0), p.id);
 });
 
-test("presetsJson: the apps read back what the page publishes, fetched from the public server", () => {
+test("presetsJson: the apps read back what the page publishes, fetched from the CDN, then the public server", () => {
   const got = readPresets(presetsJson());
+  const bases = [PRESETS_CDN, PRESETS_BASE];
   assert.equal(got.revision, PRESETS_REVISION);
-  assert.equal(got.base, PRESETS_BASE);
-  assert.deepEqual(got.presets, PRESET_FULLFLASHES.map((p) => ({ ...p, base: PRESETS_BASE })));
-  assert.equal(JSON.parse(presetsJson()).presets.some((p) => "size" in p || "base" in p), false,
-    "size and base are said once, not per entry");
+  assert.deepEqual(got.bases, bases);
+  assert.deepEqual(got.presets, PRESET_FULLFLASHES.map((p) => ({ ...p, bases })));
+  assert.equal(JSON.parse(presetsJson()).presets.some((p) => "size" in p || "bases" in p), false,
+    "size and the servers are said once, not per entry");
 });
 
-test("readPresets: every entry is fetched from the list's base, its size from its files", () => {
+test("readPresets: every entry is fetched from the list's servers, its size from its files", () => {
   const [p] = readPresets(doc([entry({ size: 5, files: [file("S75v40lg1.bin", { zsize: 7 })] })])).presets;
-  assert.equal(p.base, BASE);
+  assert.deepEqual(p.bases, BASES);
   assert.equal(p.size, 7);
 });
 
@@ -75,10 +77,11 @@ test("readPresets: an entry this app can't boot is dropped, the rest kept", () =
 });
 
 test("readPresets: nothing usable is null", () => {
-  for (const text of [null, "", "{", "[]", doc([]), doc([entry()], 3, { format: 1 }), JSON.stringify({ format: 2, revision: 3, base: BASE }),
-    doc([entry()], 0), doc([entry()], "3"), JSON.stringify({ format: 2, base: BASE, presets: [entry()] }),
-    doc([entry()], 3, { base: null }), doc([entry()], 3, { base: "http://mirror.example.org/ff/" }),
-    doc([entry()], 3, { base: "https://mirror.example.org/ff" }), doc([entry()], 3, { base: "https://x/?a=/" }),
+  for (const text of [null, "", "{", "[]", doc([]), doc([entry()], 3, { format: 1 }), JSON.stringify({ format: 2, revision: 3, bases: BASES }),
+    doc([entry()], 0), doc([entry()], "3"), JSON.stringify({ format: 2, bases: BASES, presets: [entry()] }),
+    doc([entry()], 3, { bases: null }), doc([entry()], 3, { bases: [] }), doc([entry()], 3, { bases: BASE }),
+    doc([entry()], 3, { bases: [BASE, "http://mirror.example.org/ff/"] }), doc([entry()], 3, { bases: Array(5).fill(BASE) }),
+    doc([entry()], 3, { bases: ["https://mirror.example.org/ff"] }), doc([entry()], 3, { bases: ["https://x/?a=/"] }),
     doc([entry({ files: [] })]), " ".repeat(300 << 10)]) {
     assert.equal(readPresets(text), null, String(text).slice(0, 40));
   }
@@ -91,7 +94,7 @@ test("startPresets: a fetched list only when it is newer than the built-in one",
   builtIn(startPresets(doc([entry()], PRESETS_REVISION)));
   builtIn(startPresets(doc([entry()], PRESETS_REVISION - 1)));
   const newer = startPresets(doc([entry({ id: "n" })], PRESETS_REVISION + 1));
-  assert.deepEqual([newer.revision, newer.fetched, newer.base, ids(newer)], [PRESETS_REVISION + 1, true, BASE, ["n"]]);
+  assert.deepEqual([newer.revision, newer.fetched, newer.bases, ids(newer)], [PRESETS_REVISION + 1, true, BASES, ["n"]]);
 });
 
 test("refreshPresets: keeps a list it can read when it is newer, and only that", async (t) => {

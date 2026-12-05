@@ -1404,7 +1404,7 @@ async function boot({ restart = false } = {}) {
             setProgress("downloading fullflash");
           }, downloadAbort.signal);
           fetched = got.files;
-          if (got.fallback) say(`${preset.short} came from the fullflashes repository: the page's server did not have it`);
+          if (got.fallback) say(`${preset.short} came from the fullflashes repository: the presets' servers did not answer or did not have it`);
           if (!got.stored) {
             say(`${preset.files[0].name} is not cached: the ${NATIVE ? "app" : "browser"} would not store it`);
             console.warn("[preset] not cached, booting from memory:", preset.id);

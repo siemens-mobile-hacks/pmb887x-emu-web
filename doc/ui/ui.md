@@ -10,28 +10,37 @@ There is no other UI, no flag and no toggle.
   by brand, has the presets of `site/features/fullflashes.js`: Siemens
   CX70 v56, EL71 v41, SL65 v49 (TIM) and S75 v40, LG KE800 v11b and KE970
   v10d with their `.cfi-efa`, from the fullflashes repository
-  (`platforms/web/fullflashes`, a submodule). The page's server hands
-  them out zstd-compressed (`dist/fullflashes/<file>.zst`, packed by
-  `bundle-dist.sh`; the apps use emu.siepatch.dev's). **Start phone**
+  (`platforms/web/fullflashes`, a submodule). They are handed out
+  zstd-compressed (`dist/fullflashes/<file>.<sha256 start>.zst`, packed by
+  `bundle-dist.sh`) by emu-cdn.siepatch.dev, the same files through
+  Cloudflare, asked first, then by the page's own server (the apps:
+  emu.siepatch.dev). **Start phone**
   downloads a preset on first use (progress on Please wait) and keeps it,
   still compressed, in the browser's Cache API storage, so later boots
   unpack it from there (`fzstd` in a worker, about 0.3 s for 64 MiB). A
   download is kept as it comes in, in 8 MiB parts: after a Cancel, a lost
-  connection or a closed tab the next Start asks the server for the rest
-  (`Range` with `If-Range`, so a file replaced on the server since is
-  fetched whole again), and the row says "Partly downloaded". Each file is
+  connection or a closed tab the next Start asks for the rest (`Range`),
+  and the row says "Partly downloaded". A file's name on the server
+  carries the start of its SHA-256 (`packedName`), so what is at a URL
+  never changes: both servers hand out the same bytes, a download one of
+  them broke off goes on from the other where it stopped (the cache keeps
+  one copy under emu.siepatch.dev's URL), and nginx lets Cloudflare keep
+  the files for good. Each file is
   checked against the size and SHA-256 the list pins before it is kept.
-  When that server can't hand a file out (out of reach, or answering
-  with an error such as a deployment without the presets), it comes from
+  A server that can't hand a file out (out of reach, answering with an
+  error such as a deployment without the presets, losing the connection,
+  or blocked: no answer within 15 s, or nothing for 20 s partway,
+  `presetTimeouts`; after a timeout the next 10 minutes' downloads pass
+  it by) gives way to the next. When neither can, the file comes from
   the fullflashes repository on `git.siepatch.dev` instead, uncompressed
   and whole: its raw endpoint answers plain CORS requests, but not the
-  `Range`/`If-Range` preflight a resumed download needs. The cache
+  `Range` preflight a resumed download can need. The cache
   (`fullflashes-v1`) holds both kinds, so presets cached uncompressed
   before the presets were packed still boot without a new download.
   The desktop and Android
   apps follow the deployed page's list, `presets.json` on
   emu.siepatch.dev (`PRESETS_URL`, written by `bundle-dist.sh`, with the
-  download address said once, as `base`): they
+  servers said once, as `bases`): they
   start with the newest list they have, the one they were built with or
   the one they fetched last (localStorage `presets`), by
   `PRESETS_REVISION`, and fetch the next copy in the background, kept for

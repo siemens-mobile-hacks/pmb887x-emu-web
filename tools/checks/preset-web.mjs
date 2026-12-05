@@ -3,7 +3,7 @@
 // Requires the wasm build to be served (tools/dev/serve.mjs) at 127.0.0.1:$PORT (8080)
 // and the presets packed: dist/fullflashes from bundle-dist.sh, or
 // PRESETS_DIR. The page's fullflashes/ requests are answered from there the
-// way nginx answers them (ETag, byte ranges), since serve.mjs has no presets.
+// way nginx answers them (byte ranges), since serve.mjs has no presets.
 // Covers: select-only-no-download, lazy download with progress on Start, a
 // Cancel mid-download that keeps what came and a Start that asks only for
 // the rest, Cache API persistence across reloads, boot-from-cache (flash +
@@ -54,17 +54,16 @@ const cacheState = () => page.evaluate((id) => {
 const repoReqs = [];
 page.on("request", (r) => { if (r.url().includes("/fullflashes/")) repoReqs.push(r.url()); });
 // The presets from a server of this check's own, at about 5 MB/s so a Cancel
-// lands mid-file, answering Range and If-Range by ETag as nginx does. The
-// page's fullflashes/ requests go there unseen (route.continue with a URL).
+// lands mid-file, answering Range as nginx does. The page's fullflashes/
+// requests to its own server go there unseen (route.continue with a URL).
 const presetServer = createServer(async (req, res) => {
   const file = `${PRESETS}/${decodeURIComponent(req.url.slice(1))}`;
   const st = await stat(file).catch(() => null);
   if (!st) { res.writeHead(404); res.end(); return; }
   const body = await readFile(file);
-  const etag = `"${st.mtimeMs.toString(16)}-${st.size.toString(16)}"`;
   const m = /^bytes=(\d+)-$/.exec(req.headers.range ?? "");
-  const from = m && (!req.headers["if-range"] || req.headers["if-range"] === etag) ? Number(m[1]) : 0;
-  const headers = { "content-type": "application/zstd", "content-length": body.length - from, etag,
+  const from = m ? Number(m[1]) : 0;
+  const headers = { "content-type": "application/zstd", "content-length": body.length - from,
     "cross-origin-resource-policy": "cross-origin" };
   if (from) headers["content-range"] = `bytes ${from}-${body.length - 1}/${body.length}`;
   res.writeHead(from ? 206 : 200, headers);
@@ -76,8 +75,12 @@ const presetServer = createServer(async (req, res) => {
 });
 await new Promise((r) => presetServer.listen(0, "127.0.0.1", r));
 const presetHost = `http://127.0.0.1:${presetServer.address().port}/`;
-await page.route("**/fullflashes/*", (route) =>
-  route.continue({ url: presetHost + new URL(route.request().url()).pathname.split("/").pop() }));
+await page.route("**/fullflashes/*", (route) => {
+  const url = new URL(route.request().url());
+  // emu-cdn.siepatch.dev, asked first, is out here: the page goes on to its own server
+  if (url.origin !== new URL(page.url()).origin) return route.abort("connectionrefused");
+  return route.continue({ url: presetHost + url.pathname.split("/").pop() });
+});
 // the Phone stopped screen guards an unsaved flash against leaving the page
 page.on("dialog", (d) => d.accept().catch(() => {}));
 
@@ -171,10 +174,11 @@ await clearBtn().first().click();
 await page.waitForFunction((s) => !/Cached in this browser/.test(document.querySelector(s)?.textContent ?? ""),
   rowSel, { timeout: 60000 });
 assert("Clear cache empties the cache: " + (await rowText()).trim(),
-  await page.evaluate(async (url) => {
+  await page.evaluate(async (id) => {
+    const f = window.__uiCtx.B.presets.find((p) => p.id === id).files[0];
     const c = await caches.open("fullflashes-v1");
-    return !(await c.match(new URL(url, document.baseURI).href));
-  }, "fullflashes/KE800v11b.bin.zst"));
+    return !(await c.match(new URL(`fullflashes/${f.name}.${f.sha256.slice(0, 16)}.zst`, document.baseURI).href));
+  }, ID));
 assert("Clear cache hidden again", !(await clearBtn().count()));
 
 await page.screenshot({ path: resultPath("preset-web.png") }).catch(() => {});

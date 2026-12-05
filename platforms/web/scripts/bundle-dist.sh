@@ -146,7 +146,7 @@ node -e 'import(require("url").pathToFileURL(process.argv[1])).then((m) => proce
   "$SITE/features/fullflashes.js" > "$OUT/presets.json" ||
   fail "presets.json: site/features/fullflashes.js did not load in node"
 
-# The presets themselves (dist/fullflashes/<file>.zst), from the fullflashes
+# The presets themselves (dist/fullflashes/<file>.<sha256 start>.zst), from the fullflashes
 # submodule. nginx serves them from a mount rather than its image
 # (platforms/web/deploy/nginx/README.md); the directory is made either way,
 # or docker would make it as root.

@@ -238,11 +238,15 @@ async function scanLg(file) {
 
 // Where the presets come from: the server of emu.siepatch.dev hands out every
 // file zstd-compressed (platforms/web/scripts/bundle-dist.sh packs them from
-// the fullflashes submodule, platforms/web/fullflashes). The page asks the
-// server it came from, so a LAN deployment serves its own copies; the apps
-// have no server of their own and ask the public one.
+// the fullflashes submodule, platforms/web/fullflashes), and so does
+// emu-cdn.siepatch.dev, the same files through Cloudflare's cache, which is
+// asked first. After it the page asks the server it came from, so a LAN
+// deployment serves its own copies; the apps have no server of their own
+// and ask the public one. FALLBACK_BASE (below) is the last resort.
+export const PRESETS_CDN = "https://emu-cdn.siepatch.dev/fullflashes/";
 export const PRESETS_BASE = "https://emu.siepatch.dev/fullflashes/";
 const PAGE_BASE = globalThis.pmbNative ? PRESETS_BASE : new URL("../fullflashes/", import.meta.url).href;
+const PAGE_BASES = [...new Set([PRESETS_CDN, PAGE_BASE])];
 
 // One entry per bootable fullflash. files[0] is the main .bin; any further
 // files are its .cfi-* sidecars (see SIDE_CAR_RE) and are downloaded and
@@ -287,14 +291,15 @@ export const PRESETS_KEY = "presets";
 // have this revision never take the change; tests/unit/presets.test.mjs
 // fails on a list that changed without it.
 export const PRESETS_REVISION = 2;
-// 2: compressed files on emu.siepatch.dev, named once by `base`. An app
-// that reads format 1 keeps its own list, from git.siepatch.dev.
+// 2: compressed files, from the servers `bases` names once, in the order
+// they are asked. An app that reads format 1 keeps its own list, from
+// git.siepatch.dev.
 const PRESETS_FORMAT = 2;
 const PRESETS_MAX = 256 << 10;
 
 export function presetsJson(presets = PRESET_FULLFLASHES, revision = PRESETS_REVISION) {
   const listed = presets.map(({ id, label, short, files, clock }) => ({ id, label, short, files, ...(clock ? { clock } : {}) }));
-  return JSON.stringify({ format: PRESETS_FORMAT, revision, base: PRESETS_BASE, presets: listed }, null, 2) + "\n";
+  return JSON.stringify({ format: PRESETS_FORMAT, revision, bases: [PRESETS_CDN, PRESETS_BASE], presets: listed }, null, 2) + "\n";
 }
 
 const okName = (f) => typeof f === "string" && /^[\w.() -]{1,128}$/.test(f);
@@ -303,8 +308,8 @@ const okBytes = (n) => Number.isSafeInteger(n) && n > 0;
 const okFile = (f) => okName(f?.name) && okBytes(f.size) && okBytes(f.zsize)
   && typeof f.sha256 === "string" && /^[0-9a-f]{64}$/.test(f.sha256);
 
-// A presets.json as { revision, base, presets }, the entries this page can
-// boot, each with the base its files are fetched from; null when there are
+// A presets.json as { revision, bases, presets }, the entries this page can
+// boot, each with the bases its files are fetched from; null when there are
 // none. An entry it can't (a phone added after this app was built, a field
 // it doesn't know how to read) is left out on its own, so an older app
 // still offers the rest.
@@ -314,8 +319,9 @@ export function readPresets(text) {
   try { doc = JSON.parse(text); } catch { return null; }
   if (doc?.format !== PRESETS_FORMAT || !Array.isArray(doc.presets)) return null;
   if (!Number.isSafeInteger(doc.revision) || doc.revision < 1) return null;
-  const base = doc.base;
-  if (typeof base !== "string" || !/^https:\/\/[^\s?#]+\/$/.test(base)) return null;
+  const bases = doc.bases;
+  const okBase = (b) => typeof b === "string" && /^https:\/\/[^\s?#]+\/$/.test(b);
+  if (!Array.isArray(bases) || !bases.length || bases.length > 4 || !bases.every(okBase)) return null;
   const out = [];
   for (const p of doc.presets) {
     const files = p?.files;
@@ -325,9 +331,9 @@ export function readPresets(text) {
     if (files.slice(1).some((f) => !SIDE_CAR_RE.test(f.name)) || !inferDevice(files[0].name)) continue;
     out.push({ ...sized({ id: p.id, label: p.label, short: p.short,
       ...(p.clock === "2007" ? { clock: "2007" } : {}),
-      files: files.map((f) => ff(f.name, f.size, f.zsize, f.sha256)) }), base });
+      files: files.map((f) => ff(f.name, f.size, f.zsize, f.sha256)) }), bases: [...bases] });
   }
-  return out.length ? { revision: doc.revision, base, presets: out } : null;
+  return out.length ? { revision: doc.revision, bases: [...bases], presets: out } : null;
 }
 
 // The list to start with: the fetched one (its text) when it is newer than
@@ -335,7 +341,7 @@ export function readPresets(text) {
 export function startPresets(fetchedText) {
   const got = readPresets(fetchedText);
   return got && got.revision > PRESETS_REVISION ? { ...got, fetched: true }
-    : { revision: PRESETS_REVISION, base: PAGE_BASE, presets: PRESET_FULLFLASHES, fetched: false };
+    : { revision: PRESETS_REVISION, bases: PAGE_BASES, presets: PRESET_FULLFLASHES, fetched: false };
 }
 
 // Fetches the list for the next start, kept when its revision is above
@@ -353,7 +359,14 @@ export async function refreshPresets(store, have = PRESETS_REVISION) {
   }
 }
 
-const fileUrl = (entry, f) => (entry.base ?? PAGE_BASE) + encodeURIComponent(f.name) + ".zst";
+// A file's name on the server carries the start of its SHA-256: what is at
+// a URL never changes, so Cloudflare keeps the files for good, every server
+// hands out the same bytes under it, and a download resumes without asking
+// whether the file changed in between, from whichever server answers.
+// The cache keeps it under one key for all of them, the public server's.
+export const packedName = (f) => `${f.name}.${f.sha256.slice(0, 16)}.zst`;
+const fileKey = (f) => PRESETS_BASE + encodeURIComponent(packedName(f));
+const fileUrls = (entry, f) => (entry.bases ?? PAGE_BASES).map((b) => b + encodeURIComponent(packedName(f)));
 
 // Where the presets came from before: the fullflashes repository's own
 // server, the files as they are. A file comes from there when the server
@@ -361,6 +374,16 @@ const fileUrl = (entry, f) => (entry.base ?? PAGE_BASE) + encodeURIComponent(f.n
 // file cached from there before is booted as it is.
 const FALLBACK_BASE = "https://git.siepatch.dev/api/v1/repos/siepatch/fullflashes/raw/";
 const fallbackUrl = (f) => FALLBACK_BASE + encodeURIComponent(f.name);
+
+// A blocked server rarely says so: its connections hang, before any answer
+// or after the first few kilobytes, until the browser gives up minutes
+// later. So each server gets `answer` ms to answer and `stall` ms between
+// two pieces of a file before the next one is asked, and once a server has
+// timed out, the downloads of the next `skip` ms pass it by instead of
+// waiting on it again.
+export const presetTimeouts = { answer: 15000, stall: 20000, skip: 10 * 60000 };
+const timedOutAt = new Map();   // host -> when it last timed out
+const skipped = (url) => Date.now() < (timedOutAt.get(new URL(url).host) ?? -Infinity) + presetTimeouts.skip;
 
 /* ------------------------------------------------------------------ */
 /* unpacking                                                            */
@@ -422,11 +445,8 @@ const SIZE_HEADER = "x-fullflash-size";
 // A download is kept as it comes in, in parts of PART bytes under the file's
 // URL plus ?part=<offset>, so a Cancel, a lost connection or a closed tab
 // costs at most one part: the next Start asks the server for the rest.
-// Each part says which copy on the server it is from (its ETag, sent back as
-// If-Range, so a file replaced in between is fetched whole again) and how
-// long the file is.
+// Each part says how long the whole file is.
 const PART = 8 << 20;
-const ETAG_HEADER = "x-part-etag";
 const TOTAL_HEADER = "x-part-total";
 
 // `caches` can be there and refuse every call (site data blocked, some
@@ -446,7 +466,7 @@ const openCache = async () => (cacheAvailable() ? caches.open(CACHE_NAME).catch(
 const partUrl = (url, offset) => `${url}?part=${offset}`;
 const stamped = (body, headers) => new Response(body, { headers });
 
-// Every part kept for a file, by offset: [{ url, offset, size, etag, total }].
+// Every part kept for a file, by offset: [{ url, offset, size, total }].
 async function partsOf(cache, url) {
   const keys = await cache.keys(url, { ignoreSearch: true }).catch(() => []);
   const parts = [];
@@ -456,19 +476,19 @@ async function partsOf(cache, url) {
     const res = m && await cache.match(u).catch(() => null);
     if (!res) continue;
     parts.push({ url: u, offset: Number(m[1]), size: Number(res.headers.get(SIZE_HEADER)) || 0,
-      etag: res.headers.get(ETAG_HEADER) ?? "", total: Number(res.headers.get(TOTAL_HEADER)) || 0 });
+      total: Number(res.headers.get(TOTAL_HEADER)) || 0 });
   }
   return parts.sort((a, b) => a.offset - b.offset);
 }
 
 // The parts a download can go on from: one run from offset 0, every part
-// where the last one ended and from the same copy. The rest is dropped.
+// where the last one ended. The rest is dropped.
 async function resumable(cache, url) {
   const parts = await partsOf(cache, url);
   const run = [];
   let at = 0;
   for (const p of parts) {
-    if (p.offset !== at || !p.size || p.etag !== parts[0].etag || p.total !== parts[0].total) break;
+    if (p.offset !== at || !p.size || p.total !== parts[0].total) break;
     run.push(p);
     at += p.size;
   }
@@ -483,7 +503,7 @@ const dropParts = async (cache, parts) => {
 // A file kept whole: its .zst, or the file as the fallback brought it.
 // { key, res, packed } or null.
 async function cachedFile(cache, entry, f) {
-  for (const [key, packed] of [[fileUrl(entry, f), true], [fallbackUrl(f), false]]) {
+  for (const [key, packed] of [[fileKey(f), true], [fallbackUrl(f), false]]) {
     const res = await cache.match(key).catch(() => null);
     if (res) return { key, res, packed };
   }
@@ -498,7 +518,6 @@ export async function entryCacheState(entry) {
   if (!cache) return { complete: false, count: 0, totalSize: 0 };
   let count = 0, totalSize = 0, complete = true;
   for (const f of entry.files) {
-    const url = fileUrl(entry, f);
     const res = (await cachedFile(cache, entry, f))?.res;
     if (res) {
       count++;
@@ -506,7 +525,7 @@ export async function entryCacheState(entry) {
       continue;
     }
     complete = false;
-    const kept = (await partsOf(cache, url)).reduce((n, p) => n + p.size, 0);
+    const kept = (await partsOf(cache, fileKey(f))).reduce((n, p) => n + p.size, 0);
     if (kept) { count++; totalSize += kept; }
   }
   return { complete, count, totalSize };
@@ -517,32 +536,58 @@ export async function entryCacheState(entry) {
 // and checked against the list. Returns { raw, stored }: stored is false when
 // the cache would not keep it whole (it stays in parts, and the next Start
 // puts it together without the network).
-async function fetchFile(cache, url, f, onProgress, signal) {
-  let parts = cache ? await resumable(cache, url) : [];
+async function fetchFile(cache, key, url, f, onProgress, signal) {
+  if (skipped(url)) throw new Unreachable(new Error("timed out a moment ago"));
+  // this request's own abort, for a timeout, besides the caller's Cancel
+  const ctl = new AbortController();
+  const cancel = () => ctl.abort(signal.reason);
+  signal?.addEventListener("abort", cancel, { once: true });
+  let timedOut = false, timer = 0;
+  const wait = (ms) => {
+    clearTimeout(timer);
+    if (ms != null) timer = setTimeout(() => { timedOut = true; ctl.abort(); }, ms);
+  };
+  try {
+    return await fetchFileWith(cache, key, url, f, onProgress, ctl.signal, wait);
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    if (timedOut) timedOutAt.set(new URL(url).host, Date.now());
+    // a lost connection too: the next server goes on from the parts kept
+    if (timedOut || e instanceof TypeError) throw new Unreachable(e);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", cancel);
+  }
+}
+
+// fetchFile's work. wait(ms) arms the timeout that ends the request, wait(null) disarms it.
+async function fetchFileWith(cache, key, url, f, onProgress, signal, wait) {
+  let parts = cache ? await resumable(cache, key) : [];
   let have = parts.reduce((n, p) => n + p.size, 0);
-  let etag = parts[0]?.etag ?? "", total = parts[0]?.total ?? 0;
+  let total = parts[0]?.total ?? 0;
   let keep = !!cache;   // false once the cache refuses a part: the rest stays in memory
   const memory = [];
 
   if (!(have && have === total)) {
-    const headers = have ? { Range: `bytes=${have}-`, ...(etag ? { "If-Range": etag } : {}) } : {};
+    const headers = have ? { Range: `bytes=${have}-` } : {};
     // no-store: the HTTP cache would keep a second copy of every preset
     let res;
+    wait(presetTimeouts.answer);
     try {
       res = await fetch(url, { mode: "cors", cache: "no-store", signal, headers });
     } catch (e) {
-      if (signal?.aborted) throw e;
+      if (signal.aborted) throw e;
       throw new Unreachable(e);
     }
     const range = /^bytes (\d+)-\d+\/(\d+)$/.exec(res.headers.get("content-range") ?? "");
     if (res.status === 206 && have && range && Number(range[1]) === have) {
       total = Number(range[2]);
     } else if (res.status === 200) {
-      // the server has another copy than the parts came from, or sent it whole
+      // a server that sends it whole, ranges or not
       await dropParts(cache, parts);
       parts = [];
       have = 0;
-      etag = res.headers.get("etag") ?? "";
       total = Number(res.headers.get("content-length")) || 0;
     } else if (res.status === 206) {
       // a range other than the one asked for: start over next time
@@ -562,11 +607,11 @@ async function fetchFile(cache, url, f, onProgress, signal) {
       bufLen = 0;
       if (keep) {
         try {
-          const key = partUrl(url, at);
-          await cache.put(key, stamped(blob, {
-            [SIZE_HEADER]: String(blob.size), [ETAG_HEADER]: etag, [TOTAL_HEADER]: String(total),
+          const part = partUrl(key, at);
+          await cache.put(part, stamped(blob, {
+            [SIZE_HEADER]: String(blob.size), [TOTAL_HEADER]: String(total),
           }));
-          parts.push({ url: key, offset: at, size: blob.size });
+          parts.push({ url: part, offset: at, size: blob.size });
           return;
         } catch {
           keep = false;
@@ -577,6 +622,7 @@ async function fetchFile(cache, url, f, onProgress, signal) {
     const reader = res.body.getReader();
     try {
       for (;;) {
+        wait(presetTimeouts.stall);
         const { done, value } = await reader.read();
         if (done) break;
         buf.push(value);
@@ -586,10 +632,12 @@ async function fetchFile(cache, url, f, onProgress, signal) {
         if (bufLen >= PART) await flush();
       }
     } catch (e) {
-      // what came before a Cancel or a dropped connection is good: kept for the next Start
+      // what came before a Cancel, a dropped connection or a stall is good:
+      // kept for the next Start
       await flush().catch(() => {});
       throw e;
     }
+    wait(null);
     await flush();
   }
 
@@ -602,13 +650,13 @@ async function fetchFile(cache, url, f, onProgress, signal) {
   const zst = new Blob([...blobs, ...memory], { type: "application/zstd" });
   const raw = (!total || zst.size === total) ? await unpack(zst, f, { check: true }) : null;
   if (!raw) {
-    if (cache) await dropParts(cache, await partsOf(cache, url));
+    if (cache) await dropParts(cache, await partsOf(cache, key));
     throw new Error(`${f.name} did not arrive as the preset list has it — it was dropped, Start downloads it again.`);
   }
   let stored = false;
   if (keep) {
     try {
-      await cache.put(url, stamped(zst, { "Content-Type": "application/zstd", [SIZE_HEADER]: String(zst.size) }));
+      await cache.put(key, stamped(zst, { "Content-Type": "application/zstd", [SIZE_HEADER]: String(zst.size) }));
       stored = true;
       await dropParts(cache, parts);
     } catch { /* the parts stay: the next Start puts the file together from them */ }
@@ -626,7 +674,7 @@ class Unreachable extends Error {
 }
 
 // The file from the fallback, whole: that server answers no ranged request
-// from another origin (its preflight allows no Range or If-Range), so there
+// from another origin (its preflight allows no Range), so there
 // is nothing to resume, and the file is kept as it came.
 async function fetchRaw(cache, f, onProgress, signal) {
   const url = fallbackUrl(f);
@@ -658,22 +706,30 @@ async function fetchRaw(cache, f, onProgress, signal) {
   return { raw, stored };
 }
 
-// fetchFile, or fetchRaw when the page's server can't hand the file out,
-// with a network failure (fetch's bare "TypeError: Failed to fetch") said
-// in words. An aborted signal rejects with AbortError.
+// fetchFile from each of the entry's servers in turn, the next one going on
+// where the last left off, then fetchRaw when none of them can hand the file
+// out; a network failure (fetch's bare "TypeError: Failed to fetch") said in
+// words. An aborted signal rejects with AbortError.
 async function fetchWithWords(cache, entry, f, onProgress, signal) {
-  const url = fileUrl(entry, f);
-  let from = new URL(url).host;
+  const key = fileKey(f);
+  const hosts = [];
   try {
-    try {
-      return { ...await fetchFile(cache, url, f, onProgress, signal), fallback: false };
-    } catch (e) {
-      if (!(e instanceof Unreachable) || signal?.aborted) throw e;
-      from = `${from} or ${new URL(FALLBACK_BASE).host}`;
-      return { ...await fetchRaw(cache, f, onProgress, signal), fallback: true };
+    for (const url of fileUrls(entry, f)) {
+      hosts.push(new URL(url).host);
+      try {
+        return { ...await fetchFile(cache, key, url, f, onProgress, signal), fallback: false };
+      } catch (e) {
+        if (!(e instanceof Unreachable) || signal?.aborted) throw e;
+      }
     }
+    hosts.push(new URL(FALLBACK_BASE).host);
+    const got = await fetchRaw(cache, f, onProgress, signal);
+    // a .zst that stopped partway is not needed any more
+    if (got.stored) await dropParts(cache, await partsOf(cache, key));
+    return { ...got, fallback: true };
   } catch (e) {
     if (!(e instanceof TypeError) || signal?.aborted) throw e;
+    const from = hosts.length > 1 ? `${hosts.slice(0, -1).join(", ")} or ${hosts.at(-1)}` : hosts[0];
     throw new Error(`Could not download ${f.name} from ${from}`
       + " — check the connection and press Start again to go on.", { cause: e });
   }
@@ -718,10 +774,9 @@ export async function downloadEntry(entry, onProgress, signal) {
 export async function deleteEntry(entry) {
   const cache = await caches.open(CACHE_NAME);
   for (const f of entry.files) {
-    const url = fileUrl(entry, f);
-    await cache.delete(url);
+    await cache.delete(fileKey(f));
     await cache.delete(fallbackUrl(f));
-    await dropParts(cache, await partsOf(cache, url));
+    await dropParts(cache, await partsOf(cache, fileKey(f)));
   }
 }
 

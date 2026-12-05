@@ -1,9 +1,11 @@
 // The presets as the server hands them out: every file the page's list names
 // (PRESET_FULLFLASHES, site/features/fullflashes.js), taken from the
-// fullflashes submodule and written zstd-compressed to <out>/<name>.zst.
+// fullflashes submodule and written zstd-compressed to <out>/<name>.<sha256
+// start>.zst (packedName: the name changes with the file, so the server can
+// let caches keep it for good).
 //   node tools/build/pack-presets.mjs <out> <src> <cache>
 // bundle-dist.sh runs it. Compressing all of them takes minutes, so each
-// .zst is made once and kept in <cache> under the SHA-256 of what it holds;
+// .zst is made once and kept in <cache> under the SHA-256 of the file it packs;
 // later bundles copy it with its mtime, and an rsync of dist/ leaves it be.
 // A source file that is not the one the list pins stops the bundle: the
 // page would drop every download of it. A .zst of another size than the
@@ -13,7 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { PRESET_FULLFLASHES } from "../../site/features/fullflashes.js";
+import { PRESET_FULLFLASHES, packedName } from "../../site/features/fullflashes.js";
 
 const [out, src, cache] = process.argv.slice(2);
 if (!out || !src || !cache) {
@@ -49,7 +51,7 @@ for (const p of PRESET_FULLFLASHES) {
       fs.renameSync(tmp, zst);
     }
     const st = fs.statSync(zst);
-    const to = path.join(out, `${f.name}.zst`);
+    const to = path.join(out, packedName(f));
     fs.copyFileSync(zst, to);
     fs.utimesSync(to, st.atime, st.mtime);
     if (st.size !== f.zsize) {
