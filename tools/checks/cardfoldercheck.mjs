@@ -2,22 +2,29 @@
 // folder picker answered by an origin-private folder (OPFS) the check fills.
 //
 //   node tools/checks/cardfoldercheck.mjs [--dist dist] [--flash <id|image>]
-//       [--boot 90] [--wait 120] [--port P (default $PORT, else 8080)]
+//       [--boot 90] [--wait 120] [--port P (default $PORT, else 8080)] [--read-only]
 //
 // After --boot seconds a file is added to the folder, as an editor would, and
 // "Refresh contents" is pressed: the card must hold the new file and the phone must
 // read it again (state "in") within --wait seconds.
+// --read-only: the folder is the Memory card screen's Read-only folder. The
+// picker must be asked to read only, Refresh contents must ask first once
+// the phone has written to the card (the S75 makes Pictures/ and Videos/ on
+// it), and the folder must hold only its own files, during the run and
+// after Stop, while the run's card image is still there to save.
 // PASS = that, no firmware exit, no abort and no page error.
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 import { parseArgs } from "../lib/argv.mjs";
 import { FULLFLASHES, flashFiles, withSidecar } from "../lib/boards.mjs";
-import { bootOwnFlash, clickControl, pageCall } from "../lib/page.mjs";
+import { bootOwnFlash, clickControl, pageCall, pressStop, setSettings, sel } from "../lib/page.mjs";
 
-const { opt } = parseArgs(process.argv.slice(2), {
+const { opt, flag } = parseArgs(process.argv.slice(2), {
   values: ["dist", "flash", "boot", "wait", "port"],
-  usage: "node tools/checks/cardfoldercheck.mjs [--dist d] [--flash id|image] [--boot s] [--wait s] [--port P]",
+  flags: ["read-only"],
+  usage: "node tools/checks/cardfoldercheck.mjs [--dist d] [--flash id|image] [--boot s] [--wait s] [--port P] [--read-only]",
 });
+const READ_ONLY = flag("read-only");
 const DIST = opt("dist", "dist");
 const PORT = opt("port", process.env.PORT || "8080");
 const BOOT = Number(opt("boot", 90));
@@ -50,13 +57,16 @@ await call(async () => {
   const w = await (await dir.getFileHandle("before.txt", { create: true })).createWritable();
   await w.write("on the card from the start");
   await w.close();
-  window.showDirectoryPicker = async () => dir;
+  window.showDirectoryPicker = async (o) => { window.__pickMode = o?.mode; return dir; };
   window.__cardFolder = dir;
 }, null, "folder");
 // Memory card > Folder: the picker the UI calls, answered by the stub above
 await page.waitForFunction(() => window.__uiCtx?.B, null, { timeout: 30000 });
+if (READ_ONLY) await setSettings(page, { cardReadOnly: true });
 const picked = await call(() => window.__uiCtx.B.pickCardFolder(), null, "pick folder");
 if (picked !== "ok") errors.push(`the folder was not taken (${picked})`);
+const pickMode = await call(() => window.__pickMode, null, "pick mode");
+if (pickMode !== (READ_ONLY ? "read" : "readwrite")) errors.push(`the picker was asked for ${pickMode}`);
 await bootOwnFlash(page, flash);
 
 const live = () => call(() => ({
@@ -84,8 +94,32 @@ const cardText = () => call(() => {
   return st < 0 ? "Card: reading…" : "Card: " + B.cardStates[st];
 }, null, "card state");
 
+// everything in the folder, folders ending in "/"
+const folderFiles = () => call(async () => {
+  const out = [];
+  const walk = async (dir, prefix) => {
+    for await (const [name, h] of dir.entries()) {
+      out.push(prefix + name + (h.kind === "directory" ? "/" : ""));
+      if (h.kind === "directory") await walk(h, prefix + name + "/");
+    }
+  };
+  await walk(window.__cardFolder, "");
+  return out.sort();
+}, null, "folder files");
+const onlyOwn = async (when, own) => {
+  const got = await folderFiles();
+  if (got.join() !== own.join()) errors.push(`${when}: the read-only folder holds ${got.join(", ")}, not only ${own.join(", ")}`);
+};
+
 if (!errors.length) {
   console.log("card at boot:", (await cardFiles()).join(", "));
+  if (READ_ONLY) {
+    // past the 3 s a pull would have waited for the phone to be quiet
+    await sleep(5000);
+    const wrote = await call(() => window.__uiCtx.B.cardChanged(), null, "card changed");
+    if (!wrote) console.log("note: the phone has not written to the card, Refresh contents will not ask");
+    await onlyOwn("after boot", ["before.txt"]);
+  }
   await call(async () => {
     const w = await (await window.__cardFolder.getFileHandle("added.txt", { create: true })).createWritable();
     await w.write("added while the phone ran");
@@ -93,6 +127,11 @@ if (!errors.length) {
   }, null, "add file");
 
   await clickControl(page, "refresh-card", { timeout: 10000 });
+  if (READ_ONLY && await call(() => window.__uiCtx.B.cardChanged(), null, "card changed")) {
+    const ask = page.locator(sel("refresh-confirm"));
+    if (await ask.waitFor({ state: "visible", timeout: 3000 }).then(() => true, () => false)) await ask.click();
+    else errors.push("Refresh contents did not ask before dropping the phone's changes");
+  }
   const t = Date.now();
   let files = [], st = "";
   do {
@@ -107,6 +146,17 @@ if (!errors.length) {
 }
 const s1 = await live().catch((e) => ({ exit: String(e) }));
 if (s1.exit) errors.push("firmware exit: " + s1.exit);
+if (READ_ONLY && !errors.length) {
+  await sleep(5000);
+  await onlyOwn("after the refresh", ["added.txt", "before.txt"]);
+  await pressStop(page);
+  await page.waitForFunction(() => window.__ui.state === "idle", null, { timeout: 30000 }).catch(() => {});
+  await sleep(3000);
+  await onlyOwn("after Stop", ["added.txt", "before.txt"]);
+  const size = await call(() => window.__uiCtx.B.cardSize(), null, "card size");
+  const save = await page.locator(`${sel("save-card")}:visible`).count();
+  if (!size || !save) errors.push(`after Stop the card image cannot be saved (size ${size}, Memory card buttons ${save})`);
+}
 await browser.close();
 for (const e of errors) console.log("error:", e);
 console.log(errors.length ? "FAIL" : "PASS");

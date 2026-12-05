@@ -19,7 +19,7 @@ export async function setSettings(page, opts = {}) {
     const U = window.__uiCtx;
     const s = U.S.set;
     if (o.operator != null) { s.mcc = String(o.operator).slice(0, 3); s.mnc = String(o.operator).slice(3); }
-    for (const k of ["startup", "gsm", "relay", "sim", "imei", "esn"]) if (k in o) s[k] = o[k];
+    for (const k of ["startup", "gsm", "relay", "sim", "imei", "esn", "cardReadOnly"]) if (k in o) s[k] = o[k];
     U.pushSettings();
     U.invalidate();
   }, set);
