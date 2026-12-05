@@ -172,7 +172,7 @@ await page.waitForFunction((s) => !/Cached in this browser/.test(document.queryS
   rowSel, { timeout: 60000 });
 assert("Clear cache empties the cache: " + (await rowText()).trim(),
   await page.evaluate(async (url) => {
-    const c = await caches.open("fullflashes-v2");
+    const c = await caches.open("fullflashes-v1");
     return !(await c.match(new URL(url, document.baseURI).href));
   }, "fullflashes/KE800v11b.bin.zst"));
 assert("Clear cache hidden again", !(await clearBtn().count()));

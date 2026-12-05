@@ -21,6 +21,13 @@ There is no other UI, no flag and no toggle.
   (`Range` with `If-Range`, so a file replaced on the server since is
   fetched whole again), and the row says "Partly downloaded". Each file is
   checked against the size and SHA-256 the list pins before it is kept.
+  When that server can't hand a file out (out of reach, or answering
+  with an error such as a deployment without the presets), it comes from
+  the fullflashes repository on `git.siepatch.dev` instead, uncompressed
+  and whole: its raw endpoint answers plain CORS requests, but not the
+  `Range`/`If-Range` preflight a resumed download needs. The cache
+  (`fullflashes-v1`) holds both kinds, so presets cached uncompressed
+  before the presets were packed still boot without a new download.
   The desktop and Android
   apps follow the deployed page's list, `presets.json` on
   emu.siepatch.dev (`PRESETS_URL`, written by `bundle-dist.sh`, with the

@@ -91,8 +91,11 @@ test("detectDevice: the stand-in table, else the library's board wherever it exi
 
 // The Cache API over a Map, and a server that hands out `files` (name ->
 // raw bytes) as .zst with ETags and byte ranges, as nginx does. `cut` makes
-// the next answer for a name break off after that many bytes.
+// the next answer for a name break off after that many bytes; `down` makes
+// it unreachable, or answer with that status. The fallback, git.siepatch.dev,
+// hands out the files as they are.
 const BASE = "https://srv.test/ff/";
+const OLD = "https://git.siepatch.dev/api/v1/repos/siepatch/fullflashes/raw/";
 const MiB = 1 << 20;
 
 function fakeServer(t, files) {
@@ -111,7 +114,17 @@ function fakeServer(t, files) {
   for (const [name, raw] of Object.entries(files)) put(name, raw);
   const cut = {};
   const requests = [];
+  const state = { down: null, fallbackDown: false };
   t.mock.method(globalThis, "fetch", async (url, opts = {}) => {
+    if (url.startsWith(OLD)) {
+      const name = decodeURIComponent(url.slice(OLD.length));
+      requests.push({ name, fallback: true, range: opts.headers?.Range ?? null });
+      if (state.fallbackDown) throw new TypeError("Failed to fetch");
+      return files[name] ? new Response(files[name], { headers: { "content-length": String(files[name].length) } })
+        : new Response("not found", { status: 404 });
+    }
+    if (state.down === "network") throw new TypeError("Failed to fetch");
+    if (state.down) return new Response("down", { status: state.down });
     const name = decodeURIComponent(url.slice(BASE.length)).replace(/\.zst$/, "");
     const h = opts.headers ?? {};
     requests.push({ name, range: h.Range ?? null, ifRange: h["If-Range"] ?? null });
@@ -134,7 +147,7 @@ function fakeServer(t, files) {
     if (from) headers["content-range"] = `bytes ${from}-${s.zst.length - 1}/${s.zst.length}`;
     return new Response(stream, { status: from ? 206 : 200, headers });
   });
-  return { store, served, put, cut, requests };
+  return { store, served, put, cut, requests, state };
 }
 
 const sha = (b) => createHash("sha256").update(b).digest("hex");
@@ -248,4 +261,67 @@ test("deleteEntry: the parts of a download go too", async (t) => {
   assert.equal(srv.store.size, 2);
   await deleteEntry(entry);
   assert.equal(srv.store.size, 0);
+});
+
+test("downloadEntry: with the page's server out of reach, the file comes as it is from git.siepatch.dev", async (t) => {
+  const files = { "F.bin": new Uint8Array(1000).fill(5), "F.bin.cfi-efa": new Uint8Array(24).fill(6) };
+  const srv = fakeServer(t, files);
+  const entry = presetOf("f", files, srv);
+  srv.state.down = "network";
+  const got = await downloadEntry(entry);
+  assert.deepEqual([got.stored, got.fallback], [true, true]);
+  assert.deepEqual(got.files.map((f) => [f.name, f.bytes.length, f.bytes[0]]), [["F.bin", 1000, 5], ["F.bin.cfi-efa", 24, 6]]);
+  assert.deepEqual([...srv.store.keys()], [OLD + "F.bin", OLD + "F.bin.cfi-efa"], "kept as they came");
+  assert.equal(srv.requests.filter((r) => r.fallback).some((r) => r.range), false, "no ranges asked of the fallback");
+  assert.deepEqual(await entryCacheState(entry), { complete: true, count: 2, totalSize: 1024 });
+  srv.state.down = null;
+  const back = await readCachedEntry(entry);
+  assert.deepEqual(back.map((f) => f.bytes[0]), [5, 6], "booted uncompressed, without asking again");
+  await deleteEntry(entry);
+  assert.equal(srv.store.size, 0);
+});
+
+test("downloadEntry: a server without the presets (404) falls back too", async (t) => {
+  const files = { "N.bin": new Uint8Array(1000).fill(2) };
+  const srv = fakeServer(t, files);
+  const entry = presetOf("n", files, srv);
+  srv.state.down = 404;
+  const got = await downloadEntry(entry);
+  assert.equal(got.fallback, true);
+  assert.equal(got.files[0].bytes[0], 2);
+});
+
+test("downloadEntry: both servers out of reach is said with both names", async (t) => {
+  const files = { "B.bin": new Uint8Array(1000) };
+  const srv = fakeServer(t, files);
+  const entry = presetOf("b", files, srv);
+  srv.state.down = "network";
+  srv.state.fallbackDown = true;
+  await assert.rejects(downloadEntry(entry), /Could not download B\.bin from srv\.test or git\.siepatch\.dev/);
+});
+
+test("downloadEntry: a connection lost partway does not fall back; the next Start resumes", async (t) => {
+  const files = { "L.bin": noise(9 * MiB, 4) };
+  const srv = fakeServer(t, files);
+  const entry = presetOf("l", files, srv);
+  srv.cut["L.bin"] = 8 * MiB + 10;
+  await assert.rejects(downloadEntry(entry), /Could not download L\.bin from srv\.test —/);
+  assert.equal(srv.requests.some((r) => r.fallback), false);
+  const got = await downloadEntry(entry);
+  assert.equal(got.fallback, false);
+  assert.equal(srv.requests.at(-1).range, `bytes=${8 * MiB + 10}-`);
+});
+
+test("readCachedEntry: a preset cached uncompressed before the presets were packed still boots", async (t) => {
+  const files = { "V.bin": new Uint8Array(1000).fill(9) };
+  const srv = fakeServer(t, files);
+  const entry = presetOf("v", files, srv);
+  srv.store.set(OLD + "V.bin", new Response(files["V.bin"], { headers: { "x-fullflash-size": "1000" } }));
+  assert.deepEqual(await entryCacheState(entry), { complete: true, count: 1, totalSize: 1000 });
+  assert.equal((await readCachedEntry(entry))[0].bytes[0], 9);
+  const got = await downloadEntry(entry);
+  assert.equal(srv.requests.length, 0, "nothing downloaded");
+  assert.equal(got.files[0].bytes.length, 1000);
+  srv.store.set(OLD + "V.bin", new Response(new Uint8Array(512)));
+  await assert.rejects(readCachedEntry(entry), /V\.bin was damaged in the cache/);
 });

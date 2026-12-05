@@ -355,6 +355,13 @@ export async function refreshPresets(store, have = PRESETS_REVISION) {
 
 const fileUrl = (entry, f) => (entry.base ?? PAGE_BASE) + encodeURIComponent(f.name) + ".zst";
 
+// Where the presets came from before: the fullflashes repository's own
+// server, the files as they are. A file comes from there when the server
+// above can't hand it out (down, or deployed without the presets), and a
+// file cached from there before is booted as it is.
+const FALLBACK_BASE = "https://git.siepatch.dev/api/v1/repos/siepatch/fullflashes/raw/";
+const fallbackUrl = (f) => FALLBACK_BASE + encodeURIComponent(f.name);
+
 /* ------------------------------------------------------------------ */
 /* unpacking                                                            */
 /* ------------------------------------------------------------------ */
@@ -406,9 +413,10 @@ async function unpack(blob, f, { check = false } = {}) {
 /* Cache API plumbing                                                   */
 /* ------------------------------------------------------------------ */
 
-// v1 held the files as they are; its presets are downloaded again, packed
-const CACHE_NAME = "fullflashes-v2";
-const OLD_CACHES = ["fullflashes-v1"];
+// One cache for both kinds: a .zst under the page server's URL, or the file
+// as it is under the fallback's (FALLBACK_BASE), which is also where every
+// preset cached before the presets were packed is
+const CACHE_NAME = "fullflashes-v1";
 // headers stamped on what the cache keeps, read without pulling the body out
 const SIZE_HEADER = "x-fullflash-size";
 // A download is kept as it comes in, in parts of PART bytes under the file's
@@ -426,9 +434,7 @@ const TOTAL_HEADER = "x-part-total";
 // is fetched on every Start instead.
 let cacheRefused = false;
 export const cacheChecked = typeof caches !== "undefined"
-  ? caches.open(CACHE_NAME).then(() => {
-    for (const name of OLD_CACHES) caches.delete(name).catch(() => {});
-  }, () => { cacheRefused = true; })
+  ? caches.open(CACHE_NAME).then(() => {}, () => { cacheRefused = true; })
   : Promise.resolve();
 
 export function cacheAvailable() {
@@ -474,6 +480,16 @@ const dropParts = async (cache, parts) => {
   for (const p of parts) await cache.delete(p.url).catch(() => {});
 };
 
+// A file kept whole: its .zst, or the file as the fallback brought it.
+// { key, res, packed } or null.
+async function cachedFile(cache, entry, f) {
+  for (const [key, packed] of [[fileUrl(entry, f), true], [fallbackUrl(f), false]]) {
+    const res = await cache.match(key).catch(() => null);
+    if (res) return { key, res, packed };
+  }
+  return null;
+}
+
 // Which of the entry's files are already cached. Returned state:
 //   { complete, count, totalSize } — count is the files with anything kept,
 //   whole or in parts, and totalSize the bytes kept for them.
@@ -483,7 +499,7 @@ export async function entryCacheState(entry) {
   let count = 0, totalSize = 0, complete = true;
   for (const f of entry.files) {
     const url = fileUrl(entry, f);
-    const res = await cache.match(url).catch(() => null);
+    const res = (await cachedFile(cache, entry, f))?.res;
     if (res) {
       count++;
       totalSize += Number(res.headers.get(SIZE_HEADER)) || 0;
@@ -511,7 +527,13 @@ async function fetchFile(cache, url, f, onProgress, signal) {
   if (!(have && have === total)) {
     const headers = have ? { Range: `bytes=${have}-`, ...(etag ? { "If-Range": etag } : {}) } : {};
     // no-store: the HTTP cache would keep a second copy of every preset
-    const res = await fetch(url, { mode: "cors", cache: "no-store", signal, headers });
+    let res;
+    try {
+      res = await fetch(url, { mode: "cors", cache: "no-store", signal, headers });
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      throw new Unreachable(e);
+    }
     const range = /^bytes (\d+)-\d+\/(\d+)$/.exec(res.headers.get("content-range") ?? "");
     if (res.status === 206 && have && range && Number(range[1]) === have) {
       total = Number(range[2]);
@@ -522,10 +544,12 @@ async function fetchFile(cache, url, f, onProgress, signal) {
       have = 0;
       etag = res.headers.get("etag") ?? "";
       total = Number(res.headers.get("content-length")) || 0;
-    } else {
+    } else if (res.status === 206) {
       // a range other than the one asked for: start over next time
-      if (res.status === 206) await dropParts(cache, parts);
+      await dropParts(cache, parts);
       throw new Error(`${f.name}: HTTP ${res.status}`);
+    } else {
+      throw new Unreachable(new Error(`HTTP ${res.status}`));
     }
 
     let buf = [], bufLen = 0, offset = have, loaded = 0;
@@ -592,51 +616,103 @@ async function fetchFile(cache, url, f, onProgress, signal) {
   return { raw, stored };
 }
 
-// fetchFile, with a network failure (fetch's bare "TypeError: Failed to
-// fetch") said in words. An aborted signal rejects with AbortError.
-async function fetchWithWords(cache, url, f, onProgress, signal) {
+// The server did not answer the request at all, or answered it with an
+// error: the file is fetched from the fallback instead. A connection lost
+// partway is not this; its parts wait for the next Start.
+class Unreachable extends Error {
+  constructor(cause) {
+    super("unreachable", { cause });
+  }
+}
+
+// The file from the fallback, whole: that server answers no ranged request
+// from another origin (its preflight allows no Range or If-Range), so there
+// is nothing to resume, and the file is kept as it came.
+async function fetchRaw(cache, f, onProgress, signal) {
+  const url = fallbackUrl(f);
+  const res = await fetch(url, { mode: "cors", cache: "no-store", signal });
+  if (!res.ok) throw new Error(`${f.name}: HTTP ${res.status} from ${new URL(url).host}`);
+  const total = Number(res.headers.get("content-length")) || f.size;
+  const chunks = [];
+  let loaded = 0;
+  const reader = res.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    loaded += value.byteLength;
+    onProgress?.(f.name, loaded, total);
+  }
+  const blob = new Blob(chunks);
+  const raw = new Uint8Array(await blob.arrayBuffer());
+  if (raw.length !== f.size || await sha256(raw) !== f.sha256) {
+    throw new Error(`${f.name} did not arrive as the preset list has it — Start downloads it again.`);
+  }
+  let stored = false;
+  if (cache) {
+    try {
+      await cache.put(url, stamped(blob, { [SIZE_HEADER]: String(blob.size) }));
+      stored = true;
+    } catch { /* booted from memory this time */ }
+  }
+  return { raw, stored };
+}
+
+// fetchFile, or fetchRaw when the page's server can't hand the file out,
+// with a network failure (fetch's bare "TypeError: Failed to fetch") said
+// in words. An aborted signal rejects with AbortError.
+async function fetchWithWords(cache, entry, f, onProgress, signal) {
+  const url = fileUrl(entry, f);
+  let from = new URL(url).host;
   try {
-    return await fetchFile(cache, url, f, onProgress, signal);
+    try {
+      return { ...await fetchFile(cache, url, f, onProgress, signal), fallback: false };
+    } catch (e) {
+      if (!(e instanceof Unreachable) || signal?.aborted) throw e;
+      from = `${from} or ${new URL(FALLBACK_BASE).host}`;
+      return { ...await fetchRaw(cache, f, onProgress, signal), fallback: true };
+    }
   } catch (e) {
     if (!(e instanceof TypeError) || signal?.aborted) throw e;
-    throw new Error(`Could not download ${f.name} from ${new URL(url).host}`
+    throw new Error(`Could not download ${f.name} from ${from}`
       + " — check the connection and press Start again to go on.", { cause: e });
   }
 }
 
-// A cached file's bytes; one that does not unpack to its size is dropped.
-async function readFile(cache, url, f, res) {
-  const raw = await unpack(await res.blob(), f);
-  if (raw) return raw;
-  await cache.delete(url).catch(() => {});
+// A cached file's bytes; one that is not its size (or does not unpack) is dropped.
+async function readFile(cache, { key, res, packed }, f) {
+  const raw = packed ? await unpack(await res.blob(), f) : new Uint8Array(await res.arrayBuffer());
+  if (raw && raw.length === f.size) return raw;
+  await cache.delete(key).catch(() => {});
   throw new Error(`${f.name} was damaged in the cache — it was dropped, Start downloads it again.`);
 }
 
 // Downloads every file of the entry that is not cached whole yet (a file
 // kept in parts goes on where they end) and returns all of them unpacked, in
 // entry.files order (main .bin first, sidecars after): { files: [{ name,
-// bytes }], stored }. stored is false when the cache is unavailable or would
-// not keep a file (a quota): the entry boots from memory this time. Aborting
-// the optional signal throws AbortError; what came in stays cached.
+// bytes }], stored, fallback }. stored is false when the cache is
+// unavailable or would not keep a file (a quota): the entry boots from
+// memory this time. fallback is true when a file came from FALLBACK_BASE.
+// Aborting the optional signal throws AbortError; what came in stays cached.
 export async function downloadEntry(entry, onProgress, signal) {
   const cache = await openCache();
   const files = [];
-  let stored = !!cache;
+  let stored = !!cache, fallback = false;
   for (const f of entry.files) {
     signal?.throwIfAborted();
-    const url = fileUrl(entry, f);
-    const res = await cache?.match(url).catch(() => null);
-    if (res) {
-      files.push({ name: f.name, bytes: await readFile(cache, url, f, res) });
+    const kept = cache && await cachedFile(cache, entry, f);
+    if (kept) {
+      files.push({ name: f.name, bytes: await readFile(cache, kept, f) });
       continue;
     }
-    const got = await fetchWithWords(cache, url, f, onProgress, signal);
+    const got = await fetchWithWords(cache, entry, f, onProgress, signal);
     stored &&= got.stored;
+    fallback ||= got.fallback;
     files.push({ name: f.name, bytes: got.raw });
   }
   // a Cancel while the last file went into the cache
   signal?.throwIfAborted();
-  return { files, stored };
+  return { files, stored, fallback };
 }
 
 export async function deleteEntry(entry) {
@@ -644,6 +720,7 @@ export async function deleteEntry(entry) {
   for (const f of entry.files) {
     const url = fileUrl(entry, f);
     await cache.delete(url);
+    await cache.delete(fallbackUrl(f));
     await dropParts(cache, await partsOf(cache, url));
   }
 }
@@ -654,10 +731,9 @@ export async function readCachedEntry(entry) {
   const cache = await caches.open(CACHE_NAME);
   const out = [];
   for (const f of entry.files) {
-    const url = fileUrl(entry, f);
-    const res = await cache.match(url);
-    if (!res) throw new Error(`${f.name} is not cached — download it again`);
-    out.push({ name: f.name, bytes: await readFile(cache, url, f, res) });
+    const kept = await cachedFile(cache, entry, f);
+    if (!kept) throw new Error(`${f.name} is not cached — download it again`);
+    out.push({ name: f.name, bytes: await readFile(cache, kept, f) });
   }
   return out;
 }

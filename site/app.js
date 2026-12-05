@@ -1398,11 +1398,13 @@ async function boot({ restart = false } = {}) {
             if (name !== curFile) { doneBytes += curLoaded; curFile = name; }
             curLoaded = loaded;
             dlLoaded = doneBytes + loaded;
-            dlTotal = preset.size || (doneBytes + total);
+            // a file from the fallback comes uncompressed, more than the list's size
+            dlTotal = Math.max(preset.size, doneBytes + total);
             // once per stream chunk: the progress event, not a cache-state refresh
             setProgress("downloading fullflash");
           }, downloadAbort.signal);
           fetched = got.files;
+          if (got.fallback) say(`${preset.short} came from the fullflashes repository: the page's server did not have it`);
           if (!got.stored) {
             say(`${preset.files[0].name} is not cached: the ${NATIVE ? "app" : "browser"} would not store it`);
             console.warn("[preset] not cached, booting from memory:", preset.id);
