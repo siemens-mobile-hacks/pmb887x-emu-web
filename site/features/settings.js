@@ -11,7 +11,7 @@ export const BOOT_DEFAULTS = Object.freeze({
   nick: "",              // and this nickname with it
   imei: "490154203237518",
   esn: "12345678",
-  clock: null,           // null (now) | "2007" | "YYYY-MM-DDTHH:MM" in GMT
+  clock: "auto",         // "auto" (the preset's, else now) | null (now) | "2007" | "YYYY-MM-DDTHH:MM" in GMT
 });
 
 export const bootSettings = { ...BOOT_DEFAULTS };

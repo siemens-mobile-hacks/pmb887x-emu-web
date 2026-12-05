@@ -35,13 +35,15 @@ try {
 
 const SETTINGS_KEY = "ui-settings";
 // the values these settings take; anything else remembered is the default
-const CHOICES = { sim: ["virtual", "none"], startup: ["ONLINE", "PTEST", "OFFLINE"], clock: ["now", "2007", "custom"] };
+const CHOICES = { sim: ["virtual", "none"], startup: ["ONLINE", "PTEST", "OFFLINE"], startClock: ["auto", "now", "2007", "custom"] };
 
 export function loadSettings(defaults) {
   const def = {
     sim: "virtual", mcc: "001", mnc: "01", gsm: true, relay: true, showNum: true, nick: "",
     startup: "ONLINE", imei: defaults.imei, esn: defaults.esn, mic: false,
-    clock: "now", clockDate: "", clockTime: "",
+    // auto: the firmware's (B.s.firmwareClock). Not "clock", which an
+    // earlier build saved as "now" whatever the firmware
+    startClock: "auto", clockDate: "", clockTime: "",
   };
   let kept = {};
   try { kept = JSON.parse(store.get(SETTINGS_KEY) ?? "{}") ?? {}; } catch { kept = {}; }

@@ -245,15 +245,16 @@ const FULLFLASH_REPO =
 // cached together with it. `size` is the sum of the files' bytes — the page
 // says up front what a first Start will fetch, before anything is cached.
 // `short` is the name the UI writes for it: the phone list, titles and
-// Please wait (ui/prestart.js).
+// Please wait (ui/prestart.js). `clock: "2007"` starts the phone on today's
+// date in 2007 unless Advanced says otherwise; without it, today.
 // Extend this list as the repo grows.
 export const PRESET_FULLFLASHES = [
-    { id: "cx70v56lg3", label: "Siemens CX70v56", short: "CX70v56", files: ["CX70v56lg3.bin"], size: 33554432 },
-    { id: "el71v41lg91", label: "Siemens EL71v41", short: "EL71v41", files: ["EL71v41lg91.bin"], size: 67108864 },
-    { id: "sl65v49lg1_TIM", label: "Siemens SL65v49 (TIM)", short: "SL65v49 (TIM)", files: ["SL65v49lg1_TIM.bin"], size: 33554432 },
-    { id: "s75v40lg1", label: "Siemens S75v40", short: "S75v40", files: ["S75v40lg1.bin"], size: 67108864 },
-    { id: "ke800v11b", label: "LG KE800v11b", short: "KE800v11b", files: ["KE800v11b.bin", "KE800v11b.bin.cfi-efa"], size: 134250496 },
-    { id: "ke970v10d", label: "LG KE970v10d", short: "KE970v10d", files: ["KE970v10d.bin", "KE970v10d.bin.cfi-efa"], size: 134250496 },
+    { id: "cx70v56lg3", label: "Siemens CX70v56", short: "CX70v56", files: ["CX70v56lg3.bin"], size: 33554432, clock: "2007" },
+    { id: "el71v41lg91", label: "Siemens EL71v41", short: "EL71v41", files: ["EL71v41lg91.bin"], size: 67108864, clock: "2007" },
+    { id: "sl65v49lg1_TIM", label: "Siemens SL65v49 (TIM)", short: "SL65v49 (TIM)", files: ["SL65v49lg1_TIM.bin"], size: 33554432, clock: "2007" },
+    { id: "s75v40lg1", label: "Siemens S75v40", short: "S75v40", files: ["S75v40lg1.bin"], size: 67108864, clock: "2007" },
+    { id: "ke800v11b", label: "LG KE800v11b", short: "KE800v11b", files: ["KE800v11b.bin", "KE800v11b.bin.cfi-efa"], size: 134250496, clock: "2007" },
+    { id: "ke970v10d", label: "LG KE970v10d", short: "KE970v10d", files: ["KE970v10d.bin", "KE970v10d.bin.cfi-efa"], size: 134250496, clock: "2007" },
 ];
 
 function fileUrl(file) {

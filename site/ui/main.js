@@ -960,7 +960,7 @@ function pushSettings() {
     relay: set.relay,
     showNum: set.showNum,
     nick: set.nick,
-    clock: set.clock === "2007" ? "2007" : set.clock === "custom" ? `${set.clockDate}T${set.clockTime}` : null,
+    clock: set.startClock === "custom" ? `${set.clockDate}T${set.clockTime}` : set.startClock === "now" ? null : set.startClock,
   });
   // Brute-force ESN reads both from the image: what it found stays shown
   if (!P.bruteForce()) {
@@ -979,7 +979,7 @@ function badSetting() {
   if (!P.bruteForce()) {
     for (const k of ["imei", "esn"]) if (!RX[k].test(set[k].trim())) return { k, title: "Advanced", screen: U.layout === "desktop" ? "simadv" : "adv" };
   }
-  if (set.clock === "custom") {
+  if (set.startClock === "custom") {
     for (const k of ["clockDate", "clockTime"]) if (!RX[k].test(set[k])) return { k, title: "Advanced", screen: U.layout === "desktop" ? "simadv" : "adv" };
   }
   return null;

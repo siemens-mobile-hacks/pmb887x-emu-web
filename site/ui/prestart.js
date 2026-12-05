@@ -194,7 +194,7 @@ function startupRows(set, change) {
 function advChanged() {
   const { set, def } = U.S;
   return startupFor(set, U.s.currentDevice) !== def.startup || set.imei.trim() !== def.imei
-    || set.esn.trim().toLowerCase() !== def.esn.toLowerCase() || set.clock !== def.clock;
+    || set.esn.trim().toLowerCase() !== def.esn.toLowerCase() || set.startClock !== def.startClock;
 }
 
 function setupRows() {
@@ -570,7 +570,11 @@ const in2007 = (d) => {
 
 export function clockRows() {
   const set = U.S.set;
-  const change = (k, v) => { set[k] = v; saveSettings(set); U.pushSettings(); U.invalidate(); };
+  // a preset can start in 2007; picking what the firmware would leaves it
+  // to the firmware, so another preset or an own file starts at its own
+  const fw = U.s.firmwareClock;
+  const on = set.startClock === "auto" ? fw : set.startClock;
+  const change = (v) => { set.startClock = v === fw ? "auto" : v; saveSettings(set); U.pushSettings(); U.invalidate(); };
   const local = U.B.boardRtcLocal(U.s.currentDevice);
   const now = phoneNow(Date.now(), local);
   const pickCustom = () => {
@@ -578,24 +582,24 @@ export function clockRows() {
     const iso = in2007(now).toISOString();
     if (!set.clockDate) set.clockDate = iso.slice(0, 10);
     if (!set.clockTime) set.clockTime = iso.slice(11, 16);
-    change("clock", "custom");
+    change("custom");
   };
   // LG firmware shows the RTC as it is; Siemens firmware adds its time zone
   const timeLabel = local ? "Time:" : "Time (GMT):";
   return [
     lab("Date and time:"),
-    row({ kind: "radio", on: set.clock === "now", label: "Now", value: sysDate(now), test: "clock-now",
-      onClick: () => change("clock", "now") }),
-    row({ kind: "radio", on: set.clock === "2007", label: "Year 2007", value: sysDate(in2007(now)), test: "clock-2007",
-      onClick: () => change("clock", "2007") }),
-    row({ kind: "radio", on: set.clock === "custom", label: "Custom", test: "clock-custom", onClick: pickCustom }),
-    set.clock === "custom" ? [
+    row({ kind: "radio", on: on === "now", label: "Now", value: sysDate(now), test: "clock-now",
+      onClick: () => change("now") }),
+    row({ kind: "radio", on: on === "2007", label: "Year 2007", value: sysDate(in2007(now)), test: "clock-2007",
+      onClick: () => change("2007") }),
+    row({ kind: "radio", on: on === "custom", label: "Custom", test: "clock-custom", onClick: pickCustom }),
+    on === "custom" ? [
       lab("Date:", { id: "ui-l-clockDate" }),
       settingField("clockDate", { title: "Advanced", type: "date", min: "2000-01-01", max: "2099-12-31", aria: "Date" }),
       lab(timeLabel, { id: "ui-l-clockTime" }),
       settingField("clockTime", { title: "Advanced", type: "time", aria: timeLabel.slice(0, -1) }),
     ] : null,
-    set.clock === "now" ? null : txt("Set at Start. The phone's clock runs on from there."),
+    on === "now" ? null : txt("Set at Start. The phone's clock runs on from there."),
   ];
 }
 
@@ -621,7 +625,7 @@ export function advSections({ clock = true } = {}) {
     txt(brute ? "Brute-force ESN is selected, IMEI and ESN come from the fullflash."
       : "IMEI and ESN are written to the phone's memory at Start."),
     advChanged() ? greenBtn({ text: "Restore defaults", onClick: () => {
-      for (const k of ["startup", "imei", "esn", "clock"]) set[k] = S.def[k];
+      for (const k of ["startup", "imei", "esn", "startClock"]) set[k] = S.def[k];
       saveSettings(set); U.pushSettings(); U.invalidate();
     } }) : null,
   ];

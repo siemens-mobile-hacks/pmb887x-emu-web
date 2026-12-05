@@ -28,7 +28,11 @@ There is no other UI, no flag and no toggle.
   **Advanced** the IMEI and ESN (written into the flash's OTP), the
   startup mode and the date and time the phone's clock starts at: Now,
   Year 2007 (today's date and time in 2007) or Custom (a date and time
-  picked with the browser's own date and time inputs). It goes to qemu
+  picked with the browser's own date and time inputs). Until one is
+  picked it follows the firmware: Year 2007 for a preset with
+  `clock: "2007"` (all of today's), Now for any other and for an own
+  fullflash; picking the firmware's own choice goes back to following it
+  (`startClock: "auto"` in `ui-settings`). It goes to qemu
   as `-rtc base=`, once at Start, and the clock runs on from there.
   Siemens firmware reads the RTC as GMT and adds its own time-zone
   setting, so a Custom time there is GMT ("Time (GMT)"); LG firmware

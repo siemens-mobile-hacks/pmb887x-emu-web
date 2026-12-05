@@ -494,6 +494,11 @@ function currentDevice() {
 function firmwareReady() {
   if (startBlocked) return false;
   if (ffMode === "preset") return !!selectedPreset;
+// the clock the phone starts at while Advanced leaves it to the firmware
+function firmwareClock() {
+  return ffMode === "preset" && selectedPreset?.clock === "2007" ? "2007" : null;
+}
+
   // pendingDevice counts: boot() awaits boards.tar before reading the
   // dropdown, so a device inferred while the list was still loading is as
   // good as one already in it
@@ -1538,7 +1543,7 @@ async function boot({ restart = false } = {}) {
       : ["-accel", `tcg,thread=multi,vcpu-timers=on,vcpu-timers-bank=${bank},vcpu-timers-idle-lead=${idleLead},cross-page-links=on`];
     // Advanced's Date and time: the RTC model seeds its counter from this
     // once, at reset, and counts on the guest's clock from there
-    const rtc = extraArgs.includes("-rtc") ? null : rtcBase(bootSettings.clock, { local: boardRtcLocal(device) });
+    const rtc = extraArgs.includes("-rtc") ? null : rtcBase(bootSettings.clock === "auto" ? firmwareClock() : bootSettings.clock, { local: boardRtcLocal(device) });
     const rtcArgs = rtc ? ["-rtc", `base=${rtc}`] : [];
     // The guest's mixer resamples straight to the output device's own rate,
     // so the worklet copies frames instead of interpolating them. ?sound=off
@@ -4294,7 +4299,7 @@ const uiBridge = {
       emuState, running, firstFrameV, ffMode,
       presetId: selectedPreset?.id ?? null,
       ownBin, ownEfa, device: ownDevice || pendingDevice || null,
-      currentDevice: currentDevice(), ready: firmwareReady(),
+      currentDevice: currentDevice(), ready: firmwareReady(), firmwareClock: firmwareClock() ?? "now",
       dlWhat, dlLoaded, dlTotal, esnPct,
       errorMsg, errorFinal, startBlocked, errorRetry: !!errorRetry,
       exitReport, slow, stalled, stallSince: stallMark?.t ?? null, fatalMsg, blankScreen: blankHint,
