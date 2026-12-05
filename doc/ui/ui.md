@@ -375,7 +375,7 @@ recalculating the keys. Closing or reloading the tab never asks.
   `own-fullflash`, `own-row`, `preset:<id>`, `clear-cache`, `row-card`,
   `row-sim`, `row-adv`, `row-kbd`, `row-acc`, `show-number`, `sound`,
   `mic`, `record`, `screenshot`, `save-flash`, `save-efa`, `save-card`,
-  `save-screen`, `refresh-card`, `copy-diagnostics`, `serial-log`,
+  `save-screen`, `refresh-card`, `refresh-confirm`, `card-read-only`, `copy-diagnostics`, `serial-log`,
   `restart`, `launch-another`, `lcd`, `keypad`; and the file pickers,
   in the document from mount: `fullflash-input`, `card-image-input`.
 - **`window.__ui`** (app.js, rebuilt on every `render`): `state` (idle,
@@ -402,7 +402,7 @@ recalculating the keys. Closing or reloading the tab never asks.
 
 | Key | What |
 |---|---|
-| `ui-settings` | the SIM & network and Advanced settings (JSON) |
+| `ui-settings` | the SIM & network and Advanced settings, and Memory card's Read-only folder (JSON) |
 | `ui-recent` | the recently started phones (JSON) |
 | `ui-zoom`, `ui-zoom-custom` (desktop); `-phone`, `-land` suffixed on the phone layouts | the zoom and the last custom step |
 | `ff-preset` | the selected preset (app.js); on the first visit with no `ui-recent` it becomes the first recent phone, once |
@@ -426,6 +426,16 @@ one is removed either way.
   over the run.
 - While running, the Memory card section with no card is an info box
   "Card: None".
+- Memory card's Read-only folder is a check right under Folder on your
+  disk, shown whatever card is chosen: ticked before a folder is picked,
+  the picker asks only to read it. Turning it off asks to write to the
+  folder already picked; refused, it stays on. The screen's text says
+  the phone's writes stay on the card and to save the card image
+  ("Memory card" under Export) to keep them. While running, the card box
+  adds "Mode: Read-only" and "Phone writes stay on the card, not in the
+  folder."; Refresh contents asks "Refresh the card?" (Refresh, Cancel)
+  when the phone has written to the card, which it would drop
+  ([sd-card.md](../web/sd-card.md#read-only-folder)).
 - Online now shows only its label until the relay's first list.
 - Icons are data URIs (`icons.js`): the dev server (`serve.mjs`) serves
   `.svg` as octet-stream, which breaks CSS masks.
