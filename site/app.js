@@ -1995,6 +1995,9 @@ function savedFlashName() {
 //    card cache and reads it again (qemu's card assist, hw/arm/pmb887x/
 //    card-assist.c, turns the change into its card detect).
 // A file changed on both sides is kept twice: the phone's copy as "name~phone".
+// A read-only folder (bootSettings.cardReadOnly, taken at boot) is only ever
+// read: the phone writes to its image alone, Refresh contents puts the folder
+// back on the card as it is, and the image can still be saved.
 const CARD_PATH = "/data/card.img";
 const CARD_QUIET_MS = 3000;
 const CARD_GONE = new Error("the phone was stopped");   // card work for a run that ended
@@ -2016,6 +2019,7 @@ let cardPending = null;      // { sync, img }: a run's last changes no pull coul
 let cardFails = 0, cardRetryAt = 0;   // failed syncs in a row, and when the next may run
 let cardStep = null;         // where the last failed sync stopped: "save" (the phone's changes) or "read" (the folder)
 let cardManual = 0;          // Refresh contents' whole-refresh retries left
+let cardWritesIn = 0;        // the phone's write count when the card it has went in
 const CARD_STATES = ["in", "out", "going out", "reading", "not seen by the phone"];
 // a push waits at most this long for the phone to read the card (usually
 // about a second; without the model's timer shortcut the firmware's own card
@@ -2051,6 +2055,14 @@ const cardStepped = (e, step) => {
   return e;
 };
 
+function folderRefused(dir, mode) {
+  const err = new Error("no permission");
+  err.name = "NotAllowedError";
+  err.folder = dir.name;
+  err.write = mode === "readwrite";
+  return err;
+}
+
 // The image this boot starts with, null = no card; throws when it cannot be built
 async function cardBootImage(device) {
   cardRun = false;
@@ -2066,23 +2078,31 @@ async function cardBootImage(device) {
   try {
     let bytes;
     if (cardDir) {
+      const readOnly = !!bootSettings.cardReadOnly;
+      const mode = readOnly ? "read" : "readwrite";
       // (a handle without the permission calls, like OPFS, is always writable)
       if (cardDir.queryPermission &&
-          (await cardDir.queryPermission({ mode: "readwrite" })) !== "granted" &&
-          (await cardDir.requestPermission({ mode: "readwrite" })) !== "granted") {
-        throw new Error("no permission to write to the folder");
+          (await cardDir.queryPermission({ mode })) !== "granted" &&
+          (await cardDir.requestPermission({ mode })) !== "granted") {
+        throw new Error(`no permission to ${readOnly ? "read" : "write to"} the folder`);
       }
       // the last run's changes that never reached this folder go first: the
-      // new image is made from the folder, and would drop them
+      // new image is made from the folder, and would drop them. A read-only
+      // run leaves them waiting: they came from a run that was meant to
+      // write, and the next such run with this folder still writes them.
       if (cardPending && await cardPending.sync.dir.isSameEntry?.(cardDir)) {
-        try {
-          await cardPending.sync.pull(cardPending.img);
-          cardPending = null;
-        } catch (e) {
-          throw new Error(`the phone's changes from the last run could not be written to the folder (${e.message})`);
+        if (readOnly) {
+          cardLog(`The phone's last card changes are still kept for "${cardDir.name}", for a run that writes to it`);
+        } else {
+          try {
+            await cardPending.sync.pull(cardPending.img);
+            cardPending = null;
+          } catch (e) {
+            throw new Error(`the phone's changes from the last run could not be written to the folder (${e.message})`);
+          }
         }
       }
-      cardSync = new CardSync({ dir: cardDir, log: cardLog });
+      cardSync = new CardSync({ dir: cardDir, log: cardLog, readOnly });
       bytes = await cardSync.initialImage();
     } else {
       bytes = cardImage.bytes.slice();
@@ -2118,9 +2138,11 @@ function cardStart(on) {
   cardRetryAt = 0;
   cardStep = null;
   cardManual = 0;
+  cardWritesIn = 0;
   cardTimer = setInterval(cardTick, 1000);
   if (cardSync) {
-    cardLog(`Card in sync with "${cardDir.name}"`);
+    cardLog(cardSync.readOnly ? `Card made from "${cardDir.name}", read-only: the phone's writes stay on the card`
+      : `Card in sync with "${cardDir.name}"`);
   }
   window.__card = { sync: cardSync, now: () => cardRunExclusive(cardInsertNow), path: CARD_PATH };
   render();
@@ -2139,7 +2161,9 @@ function cardStop() {
   if (cardTimer) clearInterval(cardTimer);
   cardTimer = null;
   // the phone's last writes still go to the folder, after any operation
-  // under way: the image is taken now, the next run may replace the engine
+  // under way: the image is taken now, the next run may replace the engine.
+  // A read-only folder gets nothing; the run's image stays there to save.
+  if (cardSync?.readOnly) return;
   const m = emu, sync = cardSync;
   // a native qemu without card assist (upstream's) counts no writes: its
   // card, left in the run directory, is pulled whatever the phone did
@@ -2261,6 +2285,7 @@ function cardTick() {
     }
     return;
   }
+  if (cardSync.readOnly) return;
   const w = m.cardWrites();
   if (w !== cardWrites) {
     if (cardWrites >= 0) cardDirty = true;
@@ -2355,7 +2380,7 @@ async function cardUnmount(m) {
   return true;
 }
 
-// folder -> phone: unmount, out, pull, rebuild, in
+// folder -> phone: unmount, out, pull (not for a read-only folder), rebuild, in
 async function cardPush(m) {
   const clean = await cardUnmount(m);
   console.log("[card] clean unmount:", clean);
@@ -2363,8 +2388,10 @@ async function cardPush(m) {
   try {
     m.cardEject();
     await cardWait(m, d0 + 1);
-    const out = m.readRunFile ? await m.readRunFile(CARD_PATH) : m.readFile(CARD_PATH);
-    await cardSync.pull(out).catch((e) => { throw cardStepped(e, "save"); });
+    if (!cardSync.readOnly) {
+      const out = m.readRunFile ? await m.readRunFile(CARD_PATH) : m.readFile(CARD_PATH);
+      await cardSync.pull(out).catch((e) => { throw cardStepped(e, "save"); });
+    }
     const img = await cardSync.rebuild().catch((e) => { throw cardStepped(e, "read"); });
     m.writeFile(CARD_PATH, img);
   } finally {
@@ -2379,7 +2406,7 @@ async function cardPush(m) {
   // stopped engine is no base for the next writes
   if (liveEmu() !== m) throw CARD_GONE;
   // the new image is the base; what the phone writes from now on is pulled
-  cardWrites = m.cardWrites();
+  cardWrites = cardWritesIn = m.cardWrites();
   cardDirty = false;
   cardLog(`Card updated from "${cardDir.name}", the phone reads it...`);
   const st = await cardSettle(m);
@@ -2394,7 +2421,8 @@ async function cardPush(m) {
 async function cardInsertNow() {
   const m = liveEmu();
   if (!m || !cardSync) return;
-  cardLog(`Putting "${cardDir.name}" on the card…`);
+  cardLog(cardSync.readOnly ? `Putting "${cardDir.name}" on the card as it is, the phone's changes left behind…`
+    : `Putting "${cardDir.name}" on the card…`);
   await cardPush(m);
   cardShowState(m);
 }
@@ -2408,8 +2436,10 @@ async function cardRefresh() {
     await cardInsertNow();
   } catch (e) {
     // a run that ended under it (CARD_GONE, or a module that is gone) is
-    // not a failed sync
-    if (e !== CARD_GONE && running) cardFailure(e?.cardStep ?? "save");
+    // not a failed sync. A read-only folder has no changes to save: what
+    // failed is always the folder reaching the phone, and no background
+    // retry would ever clear a "save".
+    if (e !== CARD_GONE && running) cardFailure(cardSync?.readOnly ? "read" : e?.cardStep ?? "save");
     throw e;
   }
   cardFails = 0;
@@ -4319,6 +4349,8 @@ const uiBridge = {
       siemensMode: siemensMode(), siemensKeys: siemensKeysApply(), esnCached: cachedEsnCount(),
       cardDir: cardDir?.name ?? null, cardImage: cardImage && { name: cardImage.name, size: cardImage.bytes.length },
       cardRun, cardBusy, cardState, cardRetryAt, cardStep, cardManual,
+      // the running card's folder; before Start the UI goes by its own setting
+      cardReadOnly: !!cardSync?.readOnly,
       // the card can change under the running phone (card assist); a native
       // qemu without it takes a folder card's changes at the run's end only
       cardLive: running ? !!emu?.cardEject : !NATIVE || nativeCap(NATIVE_CAP_CARD),
@@ -4482,17 +4514,17 @@ const uiBridge = {
   // missing permission (e.busy). Once, a picker it lost track of stayed
   // "already active" with no window: ours is forgotten when the window has
   // the focus back, so a click then says so instead of nothing happening.
+  // A read-only card asks to read the folder only. e.write: what was refused
+  // was writing, not reading.
   async pickCardFolder() {
     if (folderPick) return "busy";
     const mine = folderPick = {};
+    const mode = bootSettings.cardReadOnly ? "read" : "readwrite";
     try {
-      const dir = await window.showDirectoryPicker({ id: "phone-card", mode: "readwrite" });
-      if (dir.queryPermission && (await dir.queryPermission({ mode: "readwrite" })) !== "granted"
-          && (await dir.requestPermission({ mode: "readwrite" })) !== "granted") {
-        const err = new Error("no permission");
-        err.name = "NotAllowedError";
-        err.folder = dir.name;
-        throw err;
+      const dir = await window.showDirectoryPicker({ id: "phone-card", mode });
+      if (dir.queryPermission && (await dir.queryPermission({ mode })) !== "granted"
+          && (await dir.requestPermission({ mode })) !== "granted") {
+        throw folderRefused(dir, mode);
       }
       cardDir = dir;
       cardImage = null;
@@ -4501,6 +4533,7 @@ const uiBridge = {
     } catch (e) {
       if (e.name === "AbortError") return "cancel";
       if (e.name === "NotAllowedError" && /already active/i.test(e.message)) e.busy = true;
+      e.write ??= mode === "readwrite";
       throw e;
     } finally {
       if (folderPick === mine) folderPick = null;
@@ -4515,6 +4548,23 @@ const uiBridge = {
     render();
   },
   cardNone() { cardDir = null; cardImage = null; render(); },
+  // Read-only turned off: a folder picked for reading asks to be written now,
+  // while the click still lets the browser ask. Throws the refusal, as
+  // pickCardFolder does.
+  async cardAllowWrites() {
+    const dir = cardDir;
+    if (!dir?.queryPermission || (await dir.queryPermission({ mode: "readwrite" })) === "granted") return;
+    if ((await dir.requestPermission({ mode: "readwrite" })) !== "granted") throw folderRefused(dir, "readwrite");
+  },
+  // the phone wrote to the card it has, which a read-only refresh drops
+  cardChanged() {
+    const m = liveEmu();
+    try {
+      return !m?.cardWrites || m.cardWrites() !== cardWritesIn;
+    } catch {
+      return false;   // the engine is gone
+    }
+  },
   // Refresh contents: resolves null, or the error that stopped it
   async syncCard() {
     cardManual = CARD_MANUAL_TRIES;   // it replaces a background retry that waits

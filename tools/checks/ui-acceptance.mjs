@@ -529,6 +529,62 @@ for (const [w, h, want] of [[390, 844, "phone"], [1267, 900, "phone"], [1268, 62
   rmSync(fakeDir, { recursive: true, force: true });
 }
 
+/* ---------------- card: a read-only folder ---------------- */
+{
+  const page = await open(PHONE);
+  // the picker hands out an OPFS folder and keeps the mode it was asked for
+  await ev(page, async () => {
+    const root = await navigator.storage.getDirectory();
+    const dir = await root.getDirectoryHandle("uiacc-ro", { create: true });
+    window.showDirectoryPicker = async (o) => {
+      window.__pickModes = [...(window.__pickModes ?? []), o?.mode];
+      return window.__pickDir ?? dir;
+    };
+  });
+  await ev(page, () => window.__uiCtx.open("card"));
+  await page.waitForTimeout(200);
+  const roRow = () => ev(page, () => document.querySelector('#ui [data-test="card-read-only"]')?.getAttribute("aria-checked") ?? null);
+  ok("card: Read-only folder is offered before a folder is picked, off", await roRow() === "false");
+  await page.click(sel("card-read-only"));
+  await page.waitForTimeout(200);
+  ok("card: Read-only folder ticked is remembered and goes to the next Start", await roRow() === "true"
+    && await ev(page, () => JSON.parse(localStorage.getItem("ui-settings")).cardReadOnly === true
+      && window.__uiCtx.B.bootSettings.cardReadOnly === true));
+  await clickRow(page, "Folder on your disk");
+  await page.waitForTimeout(300);
+  const how = await ev(page, () => document.querySelector("#ui")?.textContent ?? "");
+  ok("card: a read-only folder is picked for reading only, and the screen says the phone's writes stay on the card",
+    await ev(page, () => JSON.stringify(window.__pickModes) === '["read"]' && !!window.__uiCtx.B.s.cardDir)
+    && /never reach the folder/.test(how) && /save the card image/.test(how), await ev(page, () => JSON.stringify(window.__pickModes)));
+  // a folder the browser lets the page read but not write
+  await ev(page, () => {
+    window.__pickDir = { kind: "directory", name: "ro-only",
+      queryPermission: async ({ mode }) => (mode === "read" ? "granted" : "prompt"),
+      requestPermission: async ({ mode }) => (mode === "read" ? "granted" : "denied") };
+  });
+  await page.locator("#ui button.gb", { hasText: "Choose another folder" }).click();
+  await page.waitForTimeout(300);
+  await page.click(sel("card-read-only"));
+  await page.waitForTimeout(300);
+  const refused = await ev(page, () => window.__uiCtx.S.popups.at(-1)?.small ?? "");
+  ok("card: Read-only folder turned off with writing refused stays on, and says writing was refused",
+    await roRow() === "true" && /No permission to write to/.test(refused)
+      && await ev(page, () => window.__uiCtx.B.bootSettings.cardReadOnly === true), refused);
+  await page.locator(`${sel("ok")}:visible`).last().click();
+  await ev(page, () => { window.__pickDir = null; });
+  await page.locator("#ui button.gb", { hasText: "Choose another folder" }).click();
+  await page.waitForTimeout(300);
+  await page.click(sel("card-read-only"));
+  await page.waitForTimeout(300);
+  ok("card: Read-only folder turned off with the folder writable keeps the folder", await roRow() === "false"
+    && await ev(page, () => window.__uiCtx.B.bootSettings.cardReadOnly === false && !!window.__uiCtx.B.s.cardDir
+      && window.__uiCtx.S.popups.length === 0));
+  await page.locator("#ui button.gb", { hasText: "Choose another folder" }).click();
+  await page.waitForTimeout(300);
+  ok("card: with Read-only off the picker asks to write", await ev(page, () => window.__pickModes.at(-1) === "readwrite"));
+  await page.context().close();
+}
+
 /* ---------------- typing: the tables (site/features/keyboards.js) ---------------- */
 {
   const { typingTable, forDevice } = await import("../../site/features/keyboards.js");

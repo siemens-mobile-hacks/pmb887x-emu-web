@@ -14,6 +14,12 @@ test("ui words: the web's are as they were", () => {
   assert.equal(web.tryAgain, "Reload the page.");
 });
 
+test("ui words: a folder refused for reading is not asked to be writable", () => {
+  assert.equal(web.folderDenied(false), "Allow it when the browser asks, or in this site's settings.");
+  assert.equal(desktop.folderDenied(true), "Pick a folder you can write to.");
+  assert.equal(desktop.folderDenied(false), "Pick a folder you can read.");
+});
+
 test("ui words: an app names its machine and itself, never the browser or the page", () => {
   assert.equal(desktop.tagline, "Run real Siemens and compatible firmware on this computer.");
   assert.equal(android.about, "qemu-pmb887x runs the firmware on this device. Files you pick never leave it.");

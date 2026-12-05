@@ -44,6 +44,7 @@ export function loadSettings(defaults) {
     // auto: the firmware's (B.s.firmwareClock). Not "clock", which an
     // earlier build saved as "now" whatever the firmware
     startClock: "auto", clockDate: "", clockTime: "",
+    cardReadOnly: false,
   };
   let kept = {};
   try { kept = JSON.parse(store.get(SETTINGS_KEY) ?? "{}") ?? {}; } catch { kept = {}; }

@@ -737,6 +737,8 @@ function cardSection({ desk } = {}) {
   const { s } = U;
   if (!s.cardRun) return [lab("Memory card:"), infoBox([["Card", "None"]])];
   const rows = [[s.cardDir ? "Folder" : "Image file", P.fname(s.cardDir ?? s.cardImage?.name ?? "")]];
+  const readOnly = s.cardDir && s.cardReadOnly;
+  if (readOnly) rows.push(["Mode", "Read-only"]);
   // while a retry runs, the box shows the sync under way, as for any sync
   // shown once the failure popup is closed (106/107 draw the panel idle);
   // after the last full retry it has no countdown: the save-only retry
@@ -750,7 +752,8 @@ function cardSection({ desk } = {}) {
     infoBox(rows),
     desk ? cardStatusLine() : null,
     s.cardDir && s.cardLive ? refreshBtn() : null,
-    s.cardDir && !s.cardLive ? txt("Phone writes reach the folder when the phone stops.") : null,
+    readOnly ? txt("Phone writes stay on the card, not in the folder.")
+      : s.cardDir && !s.cardLive ? txt("Phone writes reach the folder when the phone stops.") : null,
   ];
 }
 
@@ -758,7 +761,17 @@ function cardSection({ desk } = {}) {
 function refreshBtn() {
   const { s } = U;
   return greenBtn({ text: "Refresh contents", test: "refresh-card", iconEl: crop("sync", { cls: "bi" }),
-    disabled: !!s.cardBusy || U.S.cardSyncing || !!s.paused, onClick: refreshCard });
+    disabled: !!s.cardBusy || U.S.cardSyncing || !!s.paused, onClick: askRefresh });
+}
+
+// a read-only folder's refresh drops what the phone wrote: asked first,
+// unless the phone wrote nothing
+function askRefresh() {
+  const { s, B } = U;
+  if (!s.cardReadOnly || !B.cardChanged()) { refreshCard(); return; }
+  U.popup({ id: "ask-refresh", kind: "q", pic: "1203", title: "Memory card", run: true,
+    text: "Refresh the card?", small: "The folder is read-only, so the phone's changes on the card will be lost. To keep them, save the card image first.",
+    buttons: "refresh-cancel", onRefresh: refreshCard });
 }
 
 async function refreshCard() {

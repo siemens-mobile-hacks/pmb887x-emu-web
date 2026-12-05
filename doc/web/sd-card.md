@@ -81,7 +81,11 @@ mcopy -i card.img@@1M new.txt ::Misc/            # any host-side change
 - `tools/checks/cardcheck.mjs --card <image>` boots a phone with the card in the page and runs out, in, a quick out+in, the
   clean unmount and a remount, each to the state the firmware must reach.
 - `tools/checks/cardfoldercheck.mjs` runs folder mode (the folder picker answered with an origin-private folder): a file added
-  after boot must reach the card on Refresh contents, and the phone must read the card again. Both are close-tier gate jobs (`card`, `cardfolder`).
+  after boot must reach the card on Refresh contents, and the phone must read the card again. With `--read-only` it
+  runs a Read-only folder: the picker is asked to read only, the S75's own `Pictures/` and `Videos/` never reach the
+  folder (during the run, after Refresh contents, after Stop), Refresh contents asks first and still brings the new
+  file in, and the card image can be saved after Stop. All three are close-tier gate jobs (`card`, `cardfolder`,
+  `cardfolder-ro`).
 
 ## Verified (2026-11-27, upstream MCI + sd-slot + the card assist)
 
@@ -256,6 +260,7 @@ To get there: My stuff > card tab > Options > Format card. It asks two confirmat
 
 **Memory card**, a row on the start screen and on Own fullflash (greyed out for a board without an sd-slot, which boots without a card), opens a screen with three choices, **None**, **Folder on your disk** and **Image file**; the chosen folder's or image's name shows there:
 - **Folder on your disk** (Chrome/Edge, File System Access API, read+write): the page builds a FAT16 SD image from the folder (`site/features/sdcard.js`: MBR with one FAT16 partition at LBA 2048, 2 FATs, 512 root entries, VFAT long names, power-of-two size 64 MB-2 GB, 4 to 64 sectors per cluster: at most 32 KiB, as standard FAT16 allows) and keeps the two in sync while the phone runs. Entries starting with `.` are left out.
+- **Read-only folder** (a check under Folder on your disk, remembered in `ui-settings` as `cardReadOnly`, taken at Start): the folder is only ever read (below).
 - **Image file** (`.img` or `.bin`): a raw card image is the card (padded to a power of two when qemu would refuse its size; an empty file or one over 2 GB is refused); no sync. What the phone writes stays in the page until it is closed: the next run starts from it, and **Memory card** (Export) downloads it. The file picked is never written. The page does not ask before it is left.
 - **Memory card** (under Export while the phone runs, and on Phone stopped): downloads the image as it is now. **Refresh contents** (the Memory card box of the Controls screen or, on desktop, of the left panel, and Export, folder mode only): put the folder on the card at once (below).
 
@@ -275,6 +280,30 @@ The image is a MEMFS file (`/data/card.img`) given to qemu as `-drive if=sd,form
 - **Names differing only in case** (a case-sensitive disk): FAT cannot hold both; the first listed goes on the card, the other (and what is under it) stays on the disk only (logged), and a pull never touches it.
 - **A card that cannot be read** (a broken cluster chain, a loop, a file shorter than its size: the phone mid-write, or a damaged card) syncs nothing: the pull fails and is tried again after 6 s, 12 s, ... up to a minute while the run lasts. A pull that fails after the run (the last one) keeps the image in the page: the next boot with the same folder writes it first, and does not start if that fails again (the image built from the folder would drop the phone's changes).
 - Long names are UTF-16 as VFAT stores them (an emoji is its surrogate pair).
+
+### Read-only folder
+
+The card is built from the folder as above and the phone writes to its image as to any card, but nothing goes back
+to the folder (owner, 2026-12-05): no pull after the phone goes quiet, none at the run's end, none before Refresh
+contents. `CardSync({ readOnly: true })` refuses a pull outright, so a slip in `app.js` fails loudly instead of half
+writing a folder that may be granted for reading only.
+- **Permission.** The picker and the check at Start ask for `mode: "read"`, so the browser asks to view the folder,
+  not to edit it. Turning Read-only folder off with a folder already picked asks for `readwrite` there and then (the
+  click still lets the browser ask); refused, it stays on rather than fail at Start.
+- **Refresh contents** puts the folder on the card as it is now: unmount, eject, rebuild from the folder, insert, as
+  above without the pull. The phone's changes on the card are dropped, as the next Start would drop them, so when the
+  phone has written to the card since it went in (`cardWrites()` against the count after the insert) the button asks
+  first: "Refresh the card?" with Refresh / Cancel. A merge of the folder's changes into the phone's image was left
+  out: it would need a three-way merge into a FAT image with conflict copies on the card side, for a mode whose point
+  is that the folder is the card's source. A failed refresh is always the folder not reaching the phone (step
+  "read"): there is nothing to save, and no background retry would clear a "save".
+- **Keeping the phone's writes**: **Memory card** under Export (and on Phone stopped) saves the run's image, as for
+  any card. The Memory card screen says so.
+- **The last run's changes kept for this folder** (a final pull that failed, above) are not written by a read-only
+  run, and not dropped either: they came from a run meant to write, and the next run that writes to the folder still
+  writes them first. The read-only run logs that they are waiting.
+- The mode is taken at Start: the running card's box says "Mode: Read-only", and changing the check while stopped
+  applies to the next run.
 
 
 The page shows a worker's own error text now (message, place) instead of "Uncaught [object ErrorEvent]"; the wasm stack is not in that event (emscripten rethrows it without it), the tool scripts get it by listening for `error` inside the workers.

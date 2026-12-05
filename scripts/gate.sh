@@ -170,6 +170,7 @@ JOBS=(
   "ui|close|yes|600|PORT=$PORT node '$ROOT/tools/checks/ui-acceptance.mjs' --flash s75"
   "card|close|yes|600|node '$ROOT/tools/checks/cardcheck.mjs' --port $PORT --dist $DIST --flash el71"
   "cardfolder|close|yes|600|node '$ROOT/tools/checks/cardfoldercheck.mjs' --port $PORT --dist $DIST --flash s75"
+  "cardfolder-ro|close|yes|600|node '$ROOT/tools/checks/cardfoldercheck.mjs' --port $PORT --dist $DIST --flash s75 --read-only"
   "web|apps|no|3600|gate_apps_web"
   "desktop|apps|no|7200|gate_apps_desktop"
   "android|apps|no|10800|gate_apps_android"
