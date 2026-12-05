@@ -497,10 +497,14 @@ function conflictName(path, k = 1) {
 
 // base: what both sides held after the last sync
 //   path -> { dir, hash, hostSig }   hostSig = size:lastModified on the disk
+// readOnly: the card is made from the folder, and nothing ever goes back.
+// The folder may have been granted for reading only, so a pull that slipped
+// through would fail halfway, after some files were written.
 export class CardSync {
-  constructor({ dir, log = () => {} }) {
+  constructor({ dir, log = () => {}, readOnly = false }) {
     this.dir = dir;
     this.log = log;
+    this.readOnly = readOnly;
     this.base = new Map();
     this.skipped = new Set();     // folder paths the card cannot hold (a case twin)
     this.conflicts = new Map();   // phone's copy written -> its hash
@@ -547,6 +551,7 @@ export class CardSync {
   // phone -> folder: what the image holds that the base does not. An image
   // that cannot be read throws (the caller tries again later)
   async pull(image) {
+    if (this.readOnly) throw new Error("the folder is read-only, nothing is written to it");
     let entries = readImage(image);
     const host = new Map((await listFolder(this.dir)).map((f) => [f.path, f]));
     // FAT names ignore case, and the phone may write a host name back in
@@ -629,7 +634,8 @@ export class CardSync {
     return n;
   }
 
-  // folder -> card: after a pull, the folder holds everything
+  // folder -> card: after a pull, the folder holds everything (read-only:
+  // the folder as it is, the phone's changes left behind)
   async rebuild() {
     return this.initialImage();
   }

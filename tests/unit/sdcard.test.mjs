@@ -267,3 +267,43 @@ test("a stale long name in front of a reused 8.3 slot does not name it", () => {
   img[sfnAt + 12] = 0;
   assert.deepEqual(readImage(img).map((f) => [f.path, text(f.data)]), [["NEW.TXT", "old"]]);
 });
+
+test("a read-only folder makes the card, takes new files on a rebuild, and is never written", async () => {
+  const root = new MemDir();
+  await put(root, "a.txt", "host a");
+  const misc = await root.getDirectoryHandle("Misc", { create: true });
+  await put(misc, "b.txt", "host b");
+  // a folder granted for reading only: anything that would write throws
+  const refuse = async () => { throw err("NotAllowedError"); };
+  const lock = (dir) => {
+    dir.removeEntry = refuse;
+    const getDir = dir.getDirectoryHandle.bind(dir), getFile = dir.getFileHandle.bind(dir);
+    dir.getDirectoryHandle = async (n, o = {}) => (o.create && !dir.kids.has(n) ? refuse() : lock(await getDir(n)));
+    dir.getFileHandle = async (n, o = {}) => {
+      if (o.create && !dir.kids.has(n)) return refuse();
+      const h = await getFile(n);
+      h.createWritable = refuse;
+      return h;
+    };
+    return dir;
+  };
+  lock(root);
+  const sync = new CardSync({ dir: root, readOnly: true });
+  const files = (img) => readImage(img).filter((e) => !e.dir).map((e) => [e.path, text(e.data)]).sort();
+  assert.deepEqual(files(await sync.initialImage()), [["Misc/b.txt", "host b"], ["a.txt", "host a"]]);
+
+  // the phone edits a.txt, deletes Misc/b.txt and makes a file of its own
+  const phone = buildImage([
+    { path: "a.txt", data: bytes("phone edit"), mtime: clock },
+    { path: "Misc", dir: true },
+    { path: "NEW.TXT", data: bytes("phone's"), mtime: clock },
+  ]);
+  await assert.rejects(sync.pull(phone), /read-only/);
+  assert.deepEqual([...root.kids.keys()].sort(), ["Misc", "a.txt"]);
+  assert.equal(text(root.kids.get("a.txt").data), "host a");
+  assert.deepEqual([...misc.kids.keys()], ["b.txt"]);
+
+  // a file added on the disk reaches the card; the phone's changes do not
+  root.kids.set("added.txt", Object.assign(new MemFileHandle("added.txt"), { data: bytes("added") }));
+  assert.deepEqual(files(await sync.rebuild()), [["Misc/b.txt", "host b"], ["a.txt", "host a"], ["added.txt", "added"]]);
+});
