@@ -506,6 +506,7 @@ function popupKeys(p) {
     case "retry-ok": return { left: { text: "Retry", test: "retry", onClick: () => { closePopup(p); p.onRetry?.(); } }, right: { text: "OK", test: "ok", onClick: close }, esc: close, enter: close };
     case "start-cancel": return { left: { text: "Start", test: "start-confirm", onClick: () => { closePopup(p); p.onStart?.(); } }, right: { text: "Cancel", test: "cancel", onClick: close }, esc: close, enter: () => { closePopup(p); p.onStart?.(); } };
     case "remove-cancel": return { left: { text: "Remove", test: "remove-confirm", onClick: () => { closePopup(p); p.onRemove?.(); } }, right: { text: "Cancel", test: "cancel", onClick: close }, esc: close, enter: close };
+    case "refresh-cancel": return { left: { text: "Refresh", test: "refresh-confirm", onClick: () => { closePopup(p); p.onRefresh?.(); } }, right: { text: "Cancel", test: "cancel", onClick: close }, esc: close, enter: close };
     case "stop-cancel": return { left: { text: "Stop", test: "stop-confirm", onClick: () => { closePopup(p); p.onStop?.(); } }, right: { text: "Cancel", test: "cancel", onClick: close }, esc: close, enter: close };
     case "force-wait": return { left: { text: "Force stop", test: "force-stop", onClick: () => { closePopup(p); p.onForce?.(); } }, right: { text: "Wait", onClick: () => { closePopup(p); p.onWait?.(); } }, esc: () => { closePopup(p); p.onWait?.(); }, enter: () => { closePopup(p); p.onWait?.(); } };
     case "retry": return { left: { text: "Retry", test: "retry", onClick: () => { closePopup(p); p.onRetry?.(); } }, esc: null, enter: () => { closePopup(p); p.onRetry?.(); } };
@@ -961,6 +962,7 @@ function pushSettings() {
     showNum: set.showNum,
     nick: set.nick,
     clock: set.startClock === "custom" ? `${set.clockDate}T${set.clockTime}` : set.startClock === "now" ? null : set.startClock,
+    cardReadOnly: set.cardReadOnly,
   });
   // Brute-force ESN reads both from the image: what it found stays shown
   if (!P.bruteForce()) {

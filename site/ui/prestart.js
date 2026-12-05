@@ -634,16 +634,21 @@ export function advSections({ clock = true } = {}) {
 // ---- Memory card ----
 
 export function cardSections() {
-  const { s, B } = U;
+  const { s, B, S } = U;
   const folderApi = B.folderApi();
   const coarse = matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches;
   const mode = s.cardDir ? "folder" : s.cardImage ? "image" : "none";
   const desk = U.layout === "desktop";
+  const readOnly = S.set.cardReadOnly;
   const radios = [
     row({ kind: "radio", on: mode === "none", label: "None", onClick: () => { B.cardNone(); U.invalidate(); } }),
     row({ kind: "radio", on: mode === "folder", label: "Folder on your disk",
       line2: !folderApi ? hostWords(s).noFolderApi(coarse) : (!desk && s.cardDir ? fname(s.cardDir) : null),
       disabled: !folderApi, onClick: () => { if (mode !== "folder") pickFolder(); } }),
+    // under the folder it belongs to, and there before a folder is picked:
+    // the picker then asks only to read it
+    folderApi ? row({ kind: "check", on: readOnly, label: "Read-only folder", test: "card-read-only",
+      line2: "Phone writes stay on the card", onClick: () => setReadOnly(!readOnly) }) : null,
     row({ kind: "radio", on: mode === "image", label: "Image file",
       // desktop: the info box under the radios has the name
       line2: s.cardImage && !desk ? [fname(s.cardImage.name), ` · ${fmtSize(s.cardImage.size)}`] : ".img or .bin, up to 2 GB",
@@ -656,7 +661,11 @@ export function cardSections() {
     desk && s.cardImage ? infoBox([["Name", fname(s.cardImage.name)], ["Size", fmtSize(s.cardImage.size)]]) : null,
     greenBtn({ text: "Choose another image…", onClick: pickImage }),
   ] : [];
-  const how = mode === "folder" && s.cardLive
+  const how = mode === "folder" && readOnly
+    ? "Phone writes stay on the card and never reach the folder. To keep them, save the card image: \"Memory card\" under Export. "
+      + (s.cardLive ? "\"Refresh contents\" puts the folder on the card as it is now, without the phone's changes."
+        : "New files in the folder reach the phone at the next Start.")
+    : mode === "folder" && s.cardLive
     ? "Phone writes reach the folder a few seconds after the phone stops writing. For new files in the folder to reach the phone, use the \"Refresh contents\" button."
     : mode === "folder"
     ? "Phone writes reach the folder when the phone stops. New files in the folder reach the phone at the next Start."
@@ -676,11 +685,35 @@ async function pickFolder() {
       U.invalidate();
       return;
     }
-    const name = e.folder ?? "the folder";
-    U.popup({ kind: "x", title: "Memory card", text: "Can't use the folder",
-      small: `No permission to write to ${fontSafe(name, true)}. ${hostWords(U.s).folderDenied}`,
-      buttons: "retry-ok", onRetry: pickFolder });
+    folderDenied(e, pickFolder);
   }
+  U.invalidate();
+}
+
+function folderDenied(e, retry) {
+  const name = fontSafe(e.folder ?? "the folder", true);
+  const write = e.write !== false;
+  U.popup({ kind: "x", title: "Memory card", text: "Can't use the folder",
+    small: `No permission to ${write ? `write to ${name}` : `read ${name}`}. ${hostWords(U.s).folderDenied(write)}`,
+    buttons: "retry-ok", onRetry: retry });
+}
+
+// Turning it off asks to write to the folder already picked: refused, the
+// card stays read-only rather than fail at Start
+async function setReadOnly(on) {
+  const { S, B } = U;
+  if (!on) {
+    try {
+      await B.cardAllowWrites();
+    } catch (e) {
+      folderDenied(e, () => setReadOnly(false));
+      U.invalidate();
+      return;
+    }
+  }
+  S.set.cardReadOnly = on;
+  saveSettings(S.set);
+  U.pushSettings();
   U.invalidate();
 }
 
