@@ -770,7 +770,7 @@ function askRefresh() {
   const { s, B } = U;
   if (!s.cardReadOnly || !B.cardChanged()) { refreshCard(); return; }
   U.popup({ id: "ask-refresh", kind: "q", pic: "1203", title: "Memory card", run: true,
-    text: "Refresh the card?", small: "The folder is read-only: the phone's changes on the card are lost. To keep them, save the card image first.",
+    text: "Refresh the card?", small: "The folder is read-only, so the phone's changes on the card will be lost. To keep them, save the card image first.",
     buttons: "refresh-cancel", onRefresh: refreshCard });
 }
 
