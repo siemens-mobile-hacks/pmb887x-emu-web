@@ -107,13 +107,20 @@ fixes only the fork has, which the apps still lack, are listed under
    of `platforms/desktop/debian-changelog` (the desktop build refuses a
    .deb without one), and set `platforms/desktop/package.json`'s version
    and its entry in `package-lock.json` to match.
-2. Tag that commit `vX.Y.Z`. No script reads the tag; it marks what the
-   packages were built from.
+2. Tag `vX.Y.Z` the commit the packages are built from: that one, or a
+   later one if more changes go in first.
 3. Build from a clean tree, with every submodule on its gitlink:
    `make web-release`, one `make desktop-<os>-<arch>` per package, and
    `make android-release`. `web-release` refuses local changes and a
    submodule off its gitlink; the desktop and Android builds refuse a qemu
    built from anything but `qemu-native/`'s gitlink.
+4. Write the release notes and publish: `scripts/publish-release.sh`
+   (where `gh` is logged in) checks that every package is there, built at
+   the tag and signed, and that GitHub has the qemu, bsp and pmb887x-emu
+   commits the packages carry, then pushes the branch and the tag and
+   creates the GitHub release with the packages and their SHA256SUMS.
+   `--draft` makes it a draft, `--dry-run` only checks; its header has the
+   rest.
 
 The Android release APKs are signed only when `PMB_KEYSTORE`,
 `PMB_KEYSTORE_PASSWORD`, `PMB_KEY_ALIAS` and `PMB_KEY_PASSWORD` are set,
