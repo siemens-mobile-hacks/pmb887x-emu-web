@@ -14,7 +14,8 @@
 #   platforms/desktop/icons/icon.png  the phone filling the canvas, for
 #       Windows and Linux, whose 16 and 32 px sizes have no pixels to spare
 #   platforms/desktop/icons/window.png  the same at 256, the Linux window's
-#   site/img/favicon.png  the same at 64
+#   site/img/favicon.png  the same at 256, which browsers scale down for
+#       tabs and keep sharp for bookmarks and shortcuts
 #   platforms/android/app/src/main/res/mipmap-*/ic_launcher_foreground.png
 #       the phone alone, small enough that its corners stay inside the 66dp
 #       circle every launcher's mask keeps of the 108dp layer.  The tile
@@ -54,7 +55,7 @@ rsvg-convert -w 1024 -h 1024 "$tmp/mac.svg" -o "$DESK/icon-mac.png"
 view "117 117 790 790" "$tmp/tight.svg"
 rsvg-convert -w 1024 -h 1024 "$tmp/tight.svg" -o "$DESK/icon.png"
 rsvg-convert -w 256 -h 256 "$tmp/tight.svg" -o "$DESK/window.png"
-rsvg-convert -w 64 -h 64 "$tmp/tight.svg" -o "$FAVICON"
+rsvg-convert -w 256 -h 256 "$tmp/tight.svg" -o "$FAVICON"
 
 # A window 1346 wide puts the phone at 55 % of the layer, its corners 30.3 %
 # from the centre, inside the safe circle's 30.6 %
