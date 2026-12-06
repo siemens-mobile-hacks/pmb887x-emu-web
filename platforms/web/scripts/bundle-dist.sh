@@ -61,8 +61,8 @@ if [ "$in_git" = 1 ]; then
 else
   mod_files=$(cd "$SITE" && find $mods -type f | sort)
 fi
-# page images (style.css references them by relative path)
-images="img/ke970-wheel.webp"
+# page images (style.css references them by relative path; index.html the favicon)
+images="img/ke970-wheel.webp img/favicon.png"
 
 # The engine: dist = the wasm64 TCG backend build.
 engines="dist"
