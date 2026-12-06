@@ -4,7 +4,8 @@
 # 100 in from each edge) and the Android themed icon; this then renders the
 # PNGs the builds take.  All of it is committed, so building the apps needs
 # none of the tools here: run this after editing icon.py.  Needs python3
-# with fontTools, DejaVu Sans Bold and rsvg-convert (librsvg2-bin).
+# with fontTools, DejaVu Sans Bold, rsvg-convert (librsvg2-bin) and
+# zopflipng (zopfli), which shrinks every PNG losslessly, by about a fifth.
 #
 # The desktop and the favicon show the phone alone, on transparency; only
 # Android keeps the tile, as the background layer an adaptive icon must have.
@@ -32,6 +33,7 @@ FAVICON="$ROOT/site/img/favicon.png"
 
 die() { echo "$(basename "$0"): $*" >&2; exit 1; }
 command -v rsvg-convert >/dev/null || die "needs rsvg-convert (librsvg2-bin)"
+command -v zopflipng >/dev/null || die "needs zopflipng (zopfli)"
 
 python3 "$HERE/icon.py"
 grep -q 'viewBox="0 0 1024 1024"' "$SVG" || die "$SVG is no longer on the 1024 grid this script crops"
@@ -64,5 +66,11 @@ for d in mdpi:108 hdpi:162 xhdpi:216 xxhdpi:324 xxxhdpi:432; do
   mkdir -p "$RES/mipmap-${d%:*}"
   rsvg-convert -w "${d#*:}" -h "${d#*:}" "$tmp/android.svg" -o "$RES/mipmap-${d%:*}/ic_launcher_foreground.png"
 done
+
+# Smaller files, the same pixels.  Not with --lossy_transparent: it recolours
+# the clear pixels, and those bleed into their neighbours wherever an icon is
+# scaled down, as electron-builder does to make every size from icon.png
+printf '%s\0' "$DESK"/{icon,icon-mac,window}.png "$FAVICON" "$RES"/mipmap-*/ic_launcher_foreground.png |
+  xargs -0 -P "$(nproc)" -I{} zopflipng -y -m {} {} >/dev/null
 
 echo "build-icons: $DESK/{icon,icon-mac,window}.png, $FAVICON and $RES/mipmap-*/ic_launcher_foreground.png"
