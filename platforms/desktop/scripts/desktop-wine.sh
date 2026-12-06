@@ -25,8 +25,10 @@
 #
 # Default: smoke.  Without a DISPLAY it runs itself under xvfb-run.
 # Env: WINE (default /opt/wine-stable/bin/wine), WINE_PREFIXES (default
-# $WEB_BUILD/desktop-wine).  platforms/desktop/scripts/build-desktop.sh --target win-x64 makes
-# what this runs.
+# $WEB_BUILD/desktop-wine), APP_CAPS (the HELLO caps bridge's protocol check
+# expects; default 0x703, ui's qemu, which the app ships: the qemu-native/
+# submodule.  0x77f for one built from qemu-wasm/, with the fork's relay).
+# platforms/desktop/scripts/build-desktop.sh --target win-x64 makes what this runs.
 set -euo pipefail
 
 WEB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -40,6 +42,7 @@ WINEHQ_FPR=D43F640145369C51D786DDEA76F1A20FF987672F
 WINE="${WINE:-/opt/wine-stable/bin/wine}"
 WINESERVER="$(dirname "$WINE")/wineserver"
 WINE_PREFIXES="${WINE_PREFIXES:-$BUILD/desktop-wine}"
+APP_CAPS="${APP_CAPS:-0x703}"
 export WINEDEBUG="${WINEDEBUG:--all}"
 # no Mono or Gecko install dialogs in a new prefix
 export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-mscoree,mshtml=}"
@@ -154,7 +157,9 @@ bridge() {
   wq="$("$WINE" winepath.exe -w "$qemu" | tr -d '\r')"
   # Windows' Node under wine fails to open a pipe as its stdout (EBADF): a file
   out="$(mktemp)"
-  for t in "desktop-bridge-check.mjs --qemu $wq" "page-proto-check.mjs --qemu $wq --mute"; do
+  # Without --caps the protocol check expects the fork's features and runs
+  # the relay, which ui's qemu has no gsm-bts option for
+  for t in "desktop-bridge-check.mjs --qemu $wq" "page-proto-check.mjs --qemu $wq --mute --caps $APP_CAPS"; do
     # shellcheck disable=SC2086
     (cd "$WEB_DIR" && "$WINE" "$node" tools\\platform\\$t > "$out" 2>&1) || rc=1
     grep -v "XDG_RUNTIME_DIR" "$out" || true
