@@ -25,7 +25,7 @@
     "artifactName": "${name}-${version}-${arch}.${ext}",
     "directories": { "output": "../../build/desktop-dist" },
     "toolsets": { "appimage": "1.0.3" },
-    "files": ["main.mjs", "preload.cjs", "bridge.mjs", "package.json"],
+    "files": ["main.mjs", "preload.cjs", "bridge.mjs", "package.json", "icons/window.png"],
     "extraResources": [{ "from": "../../build/desktop-site", "to": "site" }],
     "electronFuses": {
       "runAsNode": false,
@@ -37,6 +37,7 @@
     "linux": {
       "target": ["deb", "AppImage"],
       "executableName": "pmb887x-desktop",
+      "icon": "icons/icon.png",
       "extraResources": [{ "from": "../../build/desktop-qemu-linux-${arch}", "to": "qemu" }],
       "syncDesktopName": true,
       "category": "Development",
@@ -55,6 +56,7 @@
     "win": {
       "target": ["nsis", "zip"],
       "artifactName": "${name}-${version}-win-${arch}.${ext}",
+      "icon": "icons/icon.png",
       "extraResources": [{ "from": "../../build/desktop-qemu-win-${arch}", "to": "qemu" }]
     },
     "nsis": { "differentialPackage": false, "include": "installer.nsh" },
@@ -62,6 +64,7 @@
       "target": ["dmg", "zip"],
       "category": "public.app-category.developer-tools",
       "artifactName": "${name}-${version}-mac-${arch}.${ext}",
+      "icon": "icons/icon-mac.png",
       "extraResources": [{ "from": "../../build/desktop-qemu-mac-${arch}", "to": "qemu" }],
       "entitlements": "entitlements.mac.plist",
       "entitlementsInherit": "entitlements.mac.plist",

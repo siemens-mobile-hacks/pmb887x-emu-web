@@ -218,6 +218,10 @@ function createWindow() {
     // the installed app's name (package.json productName), as the launcher,
     // Start menu and installer call it, not the page's <title>
     title: app.getName(),
+    // Windows and macOS show the exe's and the bundle's icon; Linux finds the
+    // .desktop entry's, which an AppImage run without desktop integration
+    // does not have
+    ...(process.platform === "linux" && { icon: path.join(HERE, "icons", "window.png") }),
     backgroundColor: "#000000",
     autoHideMenuBar: true,
     webPreferences: {

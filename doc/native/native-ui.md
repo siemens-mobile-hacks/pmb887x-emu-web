@@ -729,7 +729,11 @@ are downloads pinned by URL and SHA-256 (`platforms/desktop/scripts/desktop-cros
   - On Windows `build.copyright` is the exe's LegalCopyright, and the
     shortcut's description is `package.json`'s "Siemens and LG phone
     emulator".
-  - The icon is still electron-builder's default.
+  - The icon is `scripts/icon/icon.svg`, drawn by `scripts/icon/icon.py`.
+    `scripts/icon/build-icons.sh` renders it into `platforms/desktop/icons/`:
+    `icon-mac.png` with macOS's margin, `icon.png` cropped close to the tile
+    for Windows and Linux (electron-builder makes the .icns, the .ico and
+    Linux's sizes from these), and `window.png`, the Linux window's.
 
 **Sizes (2026-11-29; the page is 1.5 MB in each):**
 

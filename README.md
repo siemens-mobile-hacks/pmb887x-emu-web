@@ -75,7 +75,7 @@ details.
 ```
 site/          the page: app.js, index.html, style.css, ui/, features/, engine/
 platforms/     web/ (build, deploy/ containers, gsmrelay/), desktop/, android/
-scripts/       shared and native build, run and gate scripts
+scripts/       shared and native build, run and gate scripts; icon/, the apps' icon
 tools/         node checks, benchmarks, probes and dev tools (playwright)
 tests/         unit tests, the native boot suite, guest op-suites
 site-src/      the C++ glue of the Siemens key module
@@ -117,7 +117,10 @@ fixes only the fork has, which the apps still lack, are listed under
 
 The Android release APKs are signed only when `PMB_KEYSTORE`,
 `PMB_KEYSTORE_PASSWORD`, `PMB_KEY_ALIAS` and `PMB_KEY_PASSWORD` are set,
-and unsigned otherwise; there is no release key yet. Deploying `dist/` on
+and unsigned otherwise. The release key is the owner's; its fingerprint is
+in [doc/native/android.md, section 8](doc/native/android.md#8-packaging).
+The apps' icon is drawn by `scripts/icon/icon.py`, and
+`scripts/icon/build-icons.sh` renders what the builds take. Deploying `dist/` on
 a server: [platforms/web/deploy/nginx/README.md](platforms/web/deploy/nginx/README.md).
 
 ## Development

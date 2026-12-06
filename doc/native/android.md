@@ -930,7 +930,8 @@ id and the same key forever, or users must uninstall first.
 | Versions | minSdk 29 (Android 10), since 2026-11-30: qemu's ELF TLS needs bionic's from 29 on (section 7, Speed); before, 28, where bionic's `iconv`, which glib needs, begins. Older phones can use the web page in Chrome. targetSdk 37. `PMB_VERSION`/`PMB_VERSION_CODE` set the version; by default the repository's `VERSION` X.Y.Z and X·10000 + Y·100 + Z. |
 | Contents | `assets/site/`: the page as `platforms/desktop/scripts/build-desktop.sh` stages it for desktop (site/ without its build outputs, so without the wasm engine), with `dist/boards.tar`, the key calculator and `version.json` (the app's version and the commit, for Help ▸ About and Copy diagnostics). `assets/host/pmb-native.js`. `lib/<abi>/libqemu-system-arm.so`. |
 | Size | qemu is 29.5 MB stripped per ABI and 5.9 MB gzipped (arm64) with PGO and ThinLTO, 30.6 and 6.1 MB without. The release APKs are 6.8 MB (arm64-v8a) and 7.1 MB (x86_64): R8 and resource shrinking take the dex from 3.6 MB to 128 KB (webkit's boundary interfaces are kept by the rules its AAR carries). The debug APKs, unshrunk, are 11 MB. Installed, about 35 MB, because the binary is extracted (measured 2026-11-29). |
-| Signing | A release build is signed when `PMB_KEYSTORE`, `PMB_KEYSTORE_PASSWORD`, `PMB_KEY_ALIAS` and `PMB_KEY_PASSWORD` name a key the owner holds outside the repo (later a CI secret), and left unsigned otherwise. Debug builds use the debug key. |
+| Icon | An adaptive icon (`res/mipmap-anydpi/ic_launcher.xml`): the phone of `scripts/icon/icon.svg` as the foreground, rendered per density by `scripts/icon/build-icons.sh`, on the tile's gradient, with a monochrome silhouette for Android 13's themed icons. |
+| Signing | A release build is signed when `PMB_KEYSTORE`, `PMB_KEYSTORE_PASSWORD`, `PMB_KEY_ALIAS` and `PMB_KEY_PASSWORD` name the release key, and left unsigned otherwise. The key, made 2026-12-06 (RSA 4096, alias `pmb887x`, valid until 2056), is the owner's and kept outside the repo (later a CI secret). Its certificate's SHA-256, which `apksigner verify --print-certs` prints for a genuine APK, is `46:C1:9B:A1:1E:0E:8A:87:75:05:5E:27:6D:C9:DC:E0:7A:CB:7C:3A:AD:92:BF:74:AB:B8:76:26:56:6F:15:96`. Debug builds use the debug key. |
 | The SDK licence | Using the SDK is subject to the Android SDK licence; the owner accepted it for this checkout (`$WEB_BUILD/android-sdk/licenses/android-sdk-license`, 2026-11-29), and the scripts accept nothing themselves. The platform zip, unlike build-tools', carries no `package.xml`: without one the Android Gradle plugin takes the platform for missing and sets out to install it, so `platforms/android/scripts/android-sdk.sh` writes the one an install records. |
 
 ## 9. Alternatives considered
@@ -981,7 +982,7 @@ over adb.
    - Gate: the JVM tests (they pass); `tools/platform/android-smoke.mjs` on a phone
      (all 26 checks pass on the Motorola, 2026-11-29), on every build.
 4. **Release:** `platforms/android/scripts/build-android.sh release` makes the per-ABI APKs
-   with R8, unsigned until the release key exists. The device gates run on
+   with R8, signed with the release key (section 8). The device gates run on
    the release APK too, since R8 has rewritten its code: signed with the
    debug key and installed over the debug build, it passes smoke's
    `release` checks on the Motorola (2026-11-29).
@@ -1004,15 +1005,16 @@ over adb.
   measured on the fork's qemu (caps `0x77f`).
 - **Go** (2026-11-30): the app is built on, section 10's step 0; real time
   on the scenes is no longer its bar.
+- **The application id and the release key** (2026-12-06):
+  `io.github.siemens_mobile_hacks.pmb887x`, after the desktop's
+  `io.github.siemens-mobile-hacks.pmb887x-desktop` (a Java package name has
+  no hyphens), and a release key the owner holds (section 8). Both are
+  permanent from 0.2.0, the first release, on: an update installs over the
+  old app only with the same id and key.
 
 ### Open
 
 1. **minSdk 29**, decided 2026-11-30 for ELF TLS: Android 9 and older are
    left to the page in Chrome.
-2. **The application id and the release key.** Who holds the key, and what
-   id the app gets. Both are permanent once users have installed it. The
-   build uses `io.github.siemens_mobile_hacks.pmb887x`, after the desktop's
-   `io.github.siemens-mobile-hacks.pmb887x-desktop` (a Java package name has
-   no hyphens).
-3. **The card's folder sync on Android** through the tree picker
+2. **The card's folder sync on Android** through the tree picker
    (`ACTION_OPEN_DOCUMENT_TREE`): wanted, or is a card image enough?
