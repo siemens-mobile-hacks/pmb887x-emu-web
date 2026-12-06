@@ -25,7 +25,7 @@
     "artifactName": "${name}-${version}-${arch}.${ext}",
     "directories": { "output": "../../build/desktop-dist" },
     "toolsets": { "appimage": "1.0.3" },
-    "files": ["main.mjs", "preload.cjs", "bridge.mjs", "package.json", "icons/window.png"],
+    "files": ["main.mjs", "preload.cjs", "bridge.mjs", "package.json", "icons/linux/256x256.png"],
     "extraResources": [{ "from": "../../build/desktop-site", "to": "site" }],
     "electronFuses": {
       "runAsNode": false,
@@ -37,7 +37,7 @@
     "linux": {
       "target": ["deb", "AppImage"],
       "executableName": "pmb887x-desktop",
-      "icon": "icons/icon.png",
+      "icon": "icons/linux",
       "extraResources": [{ "from": "../../build/desktop-qemu-linux-${arch}", "to": "qemu" }],
       "syncDesktopName": true,
       "category": "Development",

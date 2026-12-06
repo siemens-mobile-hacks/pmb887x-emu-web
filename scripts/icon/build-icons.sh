@@ -13,8 +13,12 @@
 #   platforms/desktop/icons/icon-mac.png  the phone as tall as macOS's grid
 #       has its tiles, so it stands as large as the Dock's other icons
 #   platforms/desktop/icons/icon.png  the phone filling the canvas, for
-#       Windows and Linux, whose 16 and 32 px sizes have no pixels to spare
-#   platforms/desktop/icons/window.png  the same at 256, the Linux window's
+#       Windows, whose 16 and 32 px sizes have no pixels to spare
+#   platforms/desktop/icons/linux/NxN.png  the same, one file a size from 16
+#       to 512, the sizes the hicolor theme lists: given one PNG,
+#       electron-builder installs only its size, and a 1024 alone is in a
+#       folder no index.theme names, so no desktop finds it.  256's is the
+#       Linux window's too
 #   site/img/favicon.png  the same at 256, which browsers scale down for
 #       tabs and keep sharp for bookmarks and shortcuts
 #   platforms/android/app/src/main/res/mipmap-*/ic_launcher_foreground.png
@@ -56,7 +60,11 @@ view "52 52 920 920" "$tmp/mac.svg"
 rsvg-convert -w 1024 -h 1024 "$tmp/mac.svg" -o "$DESK/icon-mac.png"
 view "117 117 790 790" "$tmp/tight.svg"
 rsvg-convert -w 1024 -h 1024 "$tmp/tight.svg" -o "$DESK/icon.png"
-rsvg-convert -w 256 -h 256 "$tmp/tight.svg" -o "$DESK/window.png"
+rm -rf "$DESK/linux"
+mkdir -p "$DESK/linux"
+for s in 16 24 32 48 64 128 256 512; do
+  rsvg-convert -w "$s" -h "$s" "$tmp/tight.svg" -o "$DESK/linux/${s}x${s}.png"
+done
 rsvg-convert -w 256 -h 256 "$tmp/tight.svg" -o "$FAVICON"
 
 # A window 1346 wide puts the phone at 55 % of the layer, its corners 30.3 %
@@ -70,7 +78,7 @@ done
 # Smaller files, the same pixels.  Not with --lossy_transparent: it recolours
 # the clear pixels, and those bleed into their neighbours wherever an icon is
 # scaled down, as electron-builder does to make every size from icon.png
-printf '%s\0' "$DESK"/{icon,icon-mac,window}.png "$FAVICON" "$RES"/mipmap-*/ic_launcher_foreground.png |
+printf '%s\0' "$DESK"/{icon,icon-mac}.png "$DESK"/linux/*.png "$FAVICON" "$RES"/mipmap-*/ic_launcher_foreground.png |
   xargs -0 -P "$(nproc)" -I{} zopflipng -y -m {} {} >/dev/null
 
-echo "build-icons: $DESK/{icon,icon-mac,window}.png, $FAVICON and $RES/mipmap-*/ic_launcher_foreground.png"
+echo "build-icons: $DESK/{icon,icon-mac}.png, $DESK/linux/, $FAVICON and $RES/mipmap-*/ic_launcher_foreground.png"

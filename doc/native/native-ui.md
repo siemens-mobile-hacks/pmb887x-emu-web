@@ -733,9 +733,12 @@ are downloads pinned by URL and SHA-256 (`platforms/desktop/scripts/desktop-cros
     `scripts/icon/icon.py`) without its tile, on transparency, as the page's
     favicon is. `scripts/icon/build-icons.sh` renders it into
     `platforms/desktop/icons/`: `icon-mac.png` as tall as macOS's grid has
-    its tiles, `icon.png` filling the canvas for Windows and Linux
-    (electron-builder makes the .icns, the .ico and Linux's sizes from
-    these), and `window.png`, the Linux window's.
+    its tiles and `icon.png` filling the canvas for Windows (electron-builder
+    makes the .icns and the .ico from these), and `linux/`, one PNG a size
+    from 16 to 512, the sizes the hicolor theme lists. Given one PNG,
+    electron-builder installs only its size, and a 1024 alone sits in a
+    folder no `index.theme` names: no desktop found it. The Linux window
+    takes `linux/256x256.png`.
 
 **Sizes (2026-11-29; the page is 1.5 MB in each):**
 
