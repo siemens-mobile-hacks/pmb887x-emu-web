@@ -103,7 +103,10 @@ fixes only the fork has, which the apps still lack, are listed under
 1. Bump `VERSION` (`X.Y.Z`) and commit it. The Android version name and
    code, the desktop packages' version and the `version.json` of the web
    bundle and of the apps' pages (Help ▸ About, Copy diagnostics) all
-   come from it.
+   come from it. In the same commit, put an entry for the version on top
+   of `platforms/desktop/debian-changelog` (the desktop build refuses a
+   .deb without one), and set `platforms/desktop/package.json`'s version
+   and its entry in `package-lock.json` to match.
 2. Tag that commit `vX.Y.Z`. No script reads the tag; it marks what the
    packages were built from.
 3. Build from a clean tree, with every submodule on its gitlink:
