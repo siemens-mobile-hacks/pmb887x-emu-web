@@ -1,14 +1,9 @@
 # pmb887x emulator
 
-An emulator of Siemens and LG phones built on Infineon's PMB8875 and
-PMB8876 basebands, made of [qemu-pmb887x](https://github.com/siemens-mobile-hacks/qemu-pmb887x)
-and its board configs. The bsp has boards for 26 Siemens phones, such as
-the S65, CX70, S75 and EL71, and for the LG KE800 and KE970. The page
-offers six phones ready to start (Siemens CX70, EL71, SL65 and S75, LG
-KE800 and KE970) and boots a fullflash of your own, with sound, a memory
-card and an optional GSM network.
-
-One page, `site/`, is the emulator's UI on every platform:
+An emulator of Siemens, LG and Panasonic phones built on Infineon's PMB8875 and
+PMB8876 basebands. This repository contains only the UI and everything necessary to build it for different platforms, 
+the emulation layer is in [qemu-pmb887x](https://github.com/siemens-mobile-hacks/qemu-pmb887x)
+and its board configs.
 
 | Platform | Where | qemu | Built with |
 |---|---|---|---|
